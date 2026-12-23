@@ -8,6 +8,7 @@ files:
   - out/**/*
   - skills/**/*
   - package.json
+  - LICENSE
   - "!**/*.map"
   - "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
 # the library that runs the speech model has to be a file of its own

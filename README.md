@@ -46,3 +46,7 @@ npm run build && npm start
 
 `npm run dev` reloads while you edit. `npm test` runs the checks without using any AI allowance.
 `npm run test:live` runs a few small steps on the real Claude, Codex and, if it is installed, Gemini.
+
+## License
+
+Trellis is under the [MIT License](LICENSE). Some parts are adapted from [Infinitary](https://github.com/infinitary-labs/infinitary-apps), also under the MIT License. The four skills in `skills` are not part of this: each has its own license in `skills/licenses`, and Scientific figure making may not be used commercially.

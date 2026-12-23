@@ -3,6 +3,7 @@
   "productName": "Trellis",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "Work with several AI agents in one place, with you in control and every result checked.",
   "type": "module",
   "main": "out/main/index.js",
