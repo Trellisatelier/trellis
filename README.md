@@ -1,52 +1,130 @@
-# Trellis 2
+<div align="center">
 
-One place to work with several AI agents. You stay in control, and every result shows how it was checked.
+<img src="build/icon.svg" alt="The Trellis logo: two interlocked loops" width="128">
 
-## What it sends
+# Trellis
 
-Steps send the files they may open to the agents you chose for them: Claude, Codex or Gemini under your own sign-in, or a service you connected. A step that finds sources also sends short search words to OpenAlex or Crossref and to the web search of Claude, Codex or Gemini, and opens the pages it finds. Nothing about you is sent with them. Programs that analyze your data run on your computer, without internet. Words in pictures and scans are recognized on your computer too, and agents get only the words. So is what you say into the microphone: a speech model (Whisper) turns it into text on your Mac, and the sound is neither sent nor saved. The first time, Trellis asks to download this model from Hugging Face (1.6 GB). Speaking needs a Mac with an Apple chip.
+**Work with several AI agents in one place. You stay in control, and every result shows how it was checked.**
 
-Four skills come with Trellis, each by its own author and under its own license (`skills/licenses/`): [Human writing](https://github.com/Artlands/human-writing), [Anti-defensive writing](https://github.com/Adkid-Zephyr/anti-defensive-writing-Skill), [Scientific figure making](https://github.com/ChenLiu-1996/figures4papers) (not for commercial use) and [Best-paper writing](https://github.com/gulucaptain/Best-Paper-Writing-Skill). Under Settings, Skills, you can take them out, and add others from an address on GitHub or from a folder. Trellis asks GitHub only when you press a button there. `node build/skills.ts` fetches the four again.
+[![License: MIT](https://img.shields.io/github/license/Trellisatelier/trellis?color=6d4c9f)](LICENSE)
+[![Version](https://img.shields.io/github/package-json/v/Trellisatelier/trellis?color=2f7f77)](package.json)
+![Platform: macOS 14 or newer, Apple chip](https://img.shields.io/badge/macOS-14%2B%20%7C%20Apple%20chip-1f1b33?logo=apple)
+![13 languages](https://img.shields.io/badge/languages-13-b8893b)
+![Built with TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 
-## Signing in
+[Features](#features) · [Get started](#get-started) · [Agents](#agents-and-services) · [Privacy](#privacy) · [Development](#development)
 
-Trellis uses the sign-in that Claude Code and Codex already have on your computer. Under Settings, Agents and models, you can disconnect an agent or sign in to another account, only for Trellis. The sign-in in your terminal is never signed out.
+<img src="docs/images/project.png" alt="A project in Trellis: its steps are joined by threads that show which result goes into which step, and one step waits for a decision" width="900">
 
-Gemini works through Google's [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli) and is used only after you connect it there. It does steps and checks them, but is never the coordinator, because of Google's terms.
+</div>
 
-You can also connect OpenRouter, Grok, Kimi Code, OpenCode Go, Amazon Bedrock, or any service that speaks the OpenAI chat format, with your own key. Steps that use one send their files there. The key is kept in a file only your user account can read.
+Trellis is a desktop app for research and writing with Claude, Codex, Gemini and other models. You ask a question and add your files. Trellis proposes a plan, gives each step to the agent you choose, and stops where a decision is yours. Everything is saved as ordinary files in a folder on your Mac.
 
-## Other devices
+## Features
 
-Under Settings, Devices, you can add a phone, a tablet or another computer. It uses Trellis in its browser, on the same network or, from anywhere, through [Tailscale](https://tailscale.com). Tailscale is built in, so this computer does not need its app; the other device does. The work stays on this computer, which has to be awake with Trellis open. On the same network the browser warns once about the certificate, because this computer made it itself. Nothing listens on the network until you add a device.
+### See the whole project
 
-## Build the Mac app
+Each step is a point, and each thread is a real connection: it shows which results a step may open. You can change any step, its agent, its checks and its limits. If you change something early on, Trellis marks what is out of date.
 
-`npm run app` makes `Trellis.app` in `dist/mac-arm64`. It is signed for this computer only. Before the first time, `npm run tailscale` builds the Tailscale part; it needs [Go](https://go.dev/dl/), and without it the app works but cannot use Tailscale. `cd tailscale && go test -tags ts_omit_logtail` tests it against a stand-in for Tailscale's servers. The test with the real speech model runs only if the model is on this computer, in Trellis's own folder or where `TRELLIS_MODEL` points. The icon is `build/icon.svg`; run `build/icon.sh` after changing it.
+### Know what a result rests on
 
-## Give it to others
+Under each statement, Trellis shows its evidence: calculated from your data, found in a source, reviewed by another model, or not supported by anything. A statement without support is marked, not hidden.
 
-`npm run release` makes `dist/Trellis-<version>-arm64.dmg`, for Macs with an Apple chip and macOS 14 or newer. Apple checks it, so it opens on other Macs without a warning. This needs, once:
+<img src="docs/images/results.png" alt="A page of results with a label under each statement that says what it rests on" width="900">
 
-1. A membership in the [Apple Developer Program](https://developer.apple.com/programs/).
-2. A "Developer ID Application" certificate: in Xcode, Settings, Accounts, Manage Certificates.
-3. An [app-specific password](https://support.apple.com/102654), kept in your keychain: `xcrun notarytool store-credentials trellis`. It asks for the password, your Apple ID and your team ID.
+### Check the numbers twice
 
-Without them it stops and makes no installer. The people who get it need Claude Code and Codex, installed and signed in, and the programs under "Run it" that their steps use.
+A second agent can write its own program for the same analysis. Trellis runs both and compares their numbers. The code, the numbers, the figures and the report stay together.
 
-## Run it
+<img src="docs/images/experiment.png" alt="An experiment with its program and the numbers of two independent programs side by side" width="900">
 
-Needs macOS, Node 24, and [Claude Code](https://claude.com/claude-code) and [Codex](https://github.com/openai/codex) installed and signed in. Antigravity CLI is optional, for Gemini.
-Steps that make a PDF also need [Tectonic](https://tectonic-typesetting.github.io): `brew install tectonic`. Steps that analyze data with code need [uv](https://docs.astral.sh/uv/): `brew install uv`. The first such step sets up a separate Python (about 250 MB).
+### Decide, or let an AI decide
 
-```
+<table>
+<tr>
+<td width="50%"><img src="docs/images/choice.png" alt="Three options for the next move, each with a button to choose it"></td>
+<td width="50%"><img src="docs/images/decisions.png" alt="A list of decisions made by an AI, each with the reason it claims"></td>
+</tr>
+<tr>
+<td valign="top"><b>You decide.</b> Trellis lays out the options with what speaks for and against each.</td>
+<td valign="top"><b>An AI decides.</b> If you allow it, agents take the project to the end. Each decision is listed with the reason the agent claims, and you can take over at any time.</td>
+</tr>
+</table>
+
+### And more
+
+- **Ready-made plans** for a research paper, from the literature to the slides, and for a grant proposal. You can also describe your own.
+- **Literature** from OpenAlex, Crossref and the web, with copies of the papers it could get.
+- **Brainstorming and reviews** by several models, each on its own.
+- **Papers, proposals and slides** in LaTeX, shown as PDF.
+- **Several projects at once**, and results from one project can be used in another.
+- **Writing and figure skills** come with the app, and you can add others from GitHub or a folder.
+- **Voice input** that is turned into text on your Mac.
+- **Your phone, tablet or another computer** can open Trellis in its browser.
+- **13 languages**, several themes and a choice of fonts.
+
+## Get started
+
+Trellis runs on Macs with an Apple chip and macOS 14 or newer. For now, you build it from its source.
+
+**1. Install what it needs**
+
+| | Needed for |
+|---|---|
+| [Node.js 24](https://nodejs.org) | Building Trellis |
+| [Claude Code](https://claude.com/claude-code) and [Codex](https://github.com/openai/codex), signed in | The agents |
+| [Tectonic](https://tectonic-typesetting.github.io): `brew install tectonic` | Steps that make a PDF |
+| [uv](https://docs.astral.sh/uv/): `brew install uv` | Steps that analyze data with code. The first one sets up a separate Python (about 250 MB). |
+| [Antigravity CLI](https://antigravity.google/docs/getting-started/?tab=cli), optional | Gemini |
+
+**2. Build and open it**
+
+```sh
+git clone https://github.com/Trellisatelier/trellis.git
+cd trellis
 npm install
-npm run build && npm start
+npm run app
+open dist/mac-arm64/Trellis.app
 ```
 
-`npm run dev` reloads while you edit. `npm test` runs the checks without using any AI allowance.
-`npm run test:live` runs a few small steps on the real Claude, Codex and, if it is installed, Gemini.
+**3. Begin a project**
+
+Type your question on the first page, add files if you have any, and choose who plans: the coordinator or a ready-made plan. Nothing runs until you approve the plan, unless you let an AI decide.
+
+## Agents and services
+
+| | How it connects | What it can do |
+|---|---|---|
+| **Claude**, **Codex** | The sign-in you already have on your Mac, or another account only for Trellis | Coordinate, do steps, check them |
+| **Gemini** | Antigravity CLI, once you connect it | Do steps and check them. Google's terms do not allow it to coordinate. |
+| **OpenRouter**, **Grok**, **Kimi Code**, **OpenCode Go**, **Amazon Bedrock**, or any service with the OpenAI chat format | Your own key | Depends on the model you choose |
+
+You choose the model for each step. Signing out in Trellis never signs you out in your terminal.
+
+## Privacy
+
+- **Your work stays in a folder on your Mac.** A step sends the files it may open only to the agents you chose for it.
+- **Searches for sources** send short search words to OpenAlex or Crossref and to the web search of the agent, and open the pages found. Nothing about you is sent with them.
+- **Programs that analyze your data** run on your Mac, without internet, unless you choose to run them on other hardware.
+- **Scans and speech** are read on your Mac. Agents get only the words, and the sound is not saved. For speech, Trellis first asks to download a model from Hugging Face (1.6 GB).
+- **Keys** are kept in a file that only your user account can read.
+- **Other devices** connect over your own network or through the built-in [Tailscale](https://tailscale.com). Nothing listens on the network until you add a device. Your Mac has to be awake with Trellis open.
+
+## Development
+
+```sh
+npm run dev         # reloads while you edit
+npm run build       # needed before the tests
+npm test            # uses no AI allowance
+npm run test:live   # small steps with the real agents
+```
+
+Trellis is written in TypeScript with Electron and React. [Building and releasing](docs/building.md) explains the Tailscale part, the icon and the signed installer. Bug reports and ideas are welcome under [Issues](https://github.com/Trellisatelier/trellis/issues).
 
 ## License
 
-Trellis is under the [MIT License](LICENSE). Some parts are adapted from [Infinitary](https://github.com/infinitary-labs/infinitary-apps), also under the MIT License. The four skills in `skills` are not part of this: each has its own license in `skills/licenses`, and Scientific figure making may not be used commercially.
+Trellis is under the [MIT License](LICENSE). Some parts are adapted from [Infinitary](https://github.com/infinitary-labs/infinitary-apps), also under the MIT License.
+
+The four skills that come with it belong to their authors and keep [their own licenses](skills/licenses): [Human writing](https://github.com/Artlands/human-writing), [Anti-defensive writing](https://github.com/Adkid-Zephyr/anti-defensive-writing-Skill), [Best-paper writing](https://github.com/gulucaptain/Best-Paper-Writing-Skill) and [Scientific figure making](https://github.com/ChenLiu-1996/figures4papers). The last one may not be used commercially.
+
+<sub>The pictures show an example project with placeholder content.</sub>
