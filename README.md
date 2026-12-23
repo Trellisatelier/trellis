@@ -4,7 +4,9 @@
 
 # Trellis
 
-**Work with several AI agents in one place. You stay in control, and every result shows how it was checked.**
+**An atelier of AI agents**
+
+Build custom workflows around each agent’s strengths. You choose who does the work, who checks it, and when to pause for your approval.
 
 [![License: MIT](https://img.shields.io/github/license/Trellisatelier/trellis?color=6d4c9f)](LICENSE)
 [![Version](https://img.shields.io/github/package-json/v/Trellisatelier/trellis?color=2f7f77)](package.json)
@@ -12,13 +14,19 @@
 ![13 languages](https://img.shields.io/badge/languages-13-b8893b)
 ![Built with TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?logo=typescript&logoColor=white)
 
+[Website](https://trellisatelier.com/) · [Interactive demo](https://trellisatelier.com/#workflows) · [Product tour](https://trellisatelier.com/#tour)
+
 [Features](#features) · [Get started](#get-started) · [Agents](#agents-and-services) · [Privacy](#privacy) · [Development](#development)
 
 <img src="docs/images/project.png" alt="A project in Trellis: its steps are joined by threads that show which result goes into which step, and one step waits for a decision" width="900">
 
 </div>
 
-Trellis is a desktop app for research and writing with Claude, Codex, Gemini and other models. You ask a question and add your files. Trellis proposes a plan, gives each step to the agent you choose, and stops where a decision is yours. Everything is saved as ordinary files in a folder on your Mac.
+Trellis is a macOS app for building workflows with Claude, Codex, Gemini, and other models. Describe your goal, add files, and edit the plan Trellis proposes. You choose which inputs each agent can use. Trellis saves the work as ordinary files in a folder on your Mac.
+
+For example, one agent can draft a launch email from a product brief. A second agent can flag promises the brief doesn’t support. You review the flagged claims and decide what goes into the final draft. Both agents can miss the same mistake, so check important claims against the original files.
+
+[Try the demo](https://trellisatelier.com/#workflows) with a product launch, meeting recap, data analysis, or research project. It uses sample responses in your browser. You can customize the steps and try an approval without signing in or installing the app.
 
 ## Features
 
@@ -89,7 +97,7 @@ open dist/mac-arm64/Trellis.app
 
 **3. Begin a project**
 
-Type your question on the first page, add files if you have any, and choose who plans: the coordinator or a ready-made plan. Nothing runs until you approve the plan, unless you let an AI decide.
+Describe your goal and add any files you want the agents to use. Ask the coordinator to propose a workflow or start from a ready-made plan. Review the steps, assign agents, and choose where to pause for your input. Trellis waits for your approval before it starts unless you delegate that decision.
 
 ## Agents and services
 
