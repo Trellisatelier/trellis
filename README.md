@@ -131,7 +131,7 @@ Trellis is written in TypeScript with Electron and React. [Building and releasin
 
 ## License
 
-Trellis is under the [MIT License](LICENSE). Some parts are adapted from [Infinitary](https://github.com/infinitary-labs/infinitary-apps), also under the MIT License.
+Trellis is under the [MIT License](LICENSE).
 
 The four skills that come with it belong to their authors and keep [their own licenses](skills/licenses): [Human writing](https://github.com/Artlands/human-writing), [Anti-defensive writing](https://github.com/Adkid-Zephyr/anti-defensive-writing-Skill), [Best-paper writing](https://github.com/gulucaptain/Best-Paper-Writing-Skill) and [Scientific figure making](https://github.com/ChenLiu-1996/figures4papers). The last one may not be used commercially.
 
