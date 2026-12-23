@@ -1,0 +1,68 @@
+/* the loom: every strand is a real connection */
+.map { flex: 1 1 0; min-height: 250px; display: flex; padding: 62px 26px 84px; transition: flex-basis .7s cubic-bezier(.32, .72, 0, 1), padding .7s cubic-bezier(.32, .72, 0, 1); }
+.map.band { flex: 0 0 188px; min-height: 0; padding: 38px 26px 28px; }
+.wv { container-type: inline-size; position: relative; flex: 1; margin: auto 0; height: 100%; }
+.wv > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; animation: weave 1.5s cubic-bezier(.4, .1, .2, 1) both; }
+.wv > svg path { vector-effect: non-scaling-stroke; }
+.th { stroke-width: 1.5; }
+.th path:nth-child(2), .th path:nth-child(4) { opacity: .62; }
+.base .th { stroke: var(--faint); stroke-width: 1.2; }
+.band .th { stroke-width: 1.15; }
+.cs { stroke: var(--bg); stroke-width: 13; }
+.band .cs { stroke-width: 7; }
+.st .th { stroke: var(--sp); }
+.st .th, .st .cs { stroke-dasharray: var(--l) var(--l); stroke-dashoffset: var(--o); transition: stroke-dashoffset 1.5s cubic-bezier(.4, .1, .3, 1); }
+.st[data-lit=false] { visibility: hidden; transition: visibility 0s 1.5s; }
+.fl { stroke: var(--spark); stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 16 204; animation: flow 2.4s linear infinite; }
+.band .fl { stroke-width: 1.8; }
+.nd { position: absolute; transform: translate(-50%, -50%); padding: 0; width: 20px; height: calc(20px + var(--s)); text-align: center; color: var(--ink); }
+.nd:disabled { opacity: 1; }
+.nd::before { content: ""; position: absolute; inset: -30px -48px; }
+.band .nd::before { inset: -22px -34px -8px; }
+.nd > i { position: absolute; inset: 0; border-radius: 10px; background: var(--bg); border: 2px solid var(--ring); transition: background .5s, border-color .5s; }
+.nd.on > i { background: var(--c); border-color: var(--bg); box-shadow: 0 0 0 1.5px var(--c); animation: tie .55s cubic-bezier(.3, 1.5, .5, 1) var(--d) both; }
+.nd.work > i, .nd.ask > i { border-color: var(--c); }
+.nd.ask > i { background: var(--ask); }
+.nd.work > i::after, .nd.ask > i::after { content: ""; position: absolute; inset: -3px; border-radius: 14px; border: 2px solid var(--c); animation: ring 1.9s ease-out infinite; }
+.nd.redo > i { border: 2px dashed var(--c); }
+.nd.sel > i { outline: 2px solid var(--ink); outline-offset: 4px; }
+.nd > b, .nd > span { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; text-shadow: 0 0 3px var(--bg), 0 0 3px var(--bg), 0 0 5px var(--bg), 0 0 5px var(--bg); }
+.nd > b { bottom: calc(100% + 9px); font-size: 15px; line-height: 1.2; max-width: min(240px, calc(var(--g) * 1cqw - 8px)); overflow: hidden; text-overflow: ellipsis; padding: 2px 4px; }
+.band .nd > b { font-size: 12.5px; bottom: calc(100% + 5px); max-width: min(170px, calc(var(--g) * 1cqw - 6px)); }
+.band .nd.sel > b { bottom: calc(100% + 9px); }
+.nd.off > b { color: var(--mut); }
+.nd > span { top: calc(100% + 9px); display: flex; flex-direction: column; align-items: center; line-height: 1.4; }
+.band .nd > span { visibility: hidden; }
+.nd small { font-size: 13px; color: var(--mut); }
+.nd em { font-style: normal; font-weight: 600; font-size: 13px; }
+.nd em:empty { display: none; }
+.nd.off em { color: var(--low); font-weight: 500; }
+.nd.ask em { background: #f1c251; color: #211a40; border-radius: 6px; padding: 1px 9px; margin-bottom: 3px; font-weight: 700; text-shadow: none; }
+.nd:hover:enabled > b { text-decoration: underline; text-underline-offset: 3px; }
+@keyframes weave { from { clip-path: inset(-60px 100% -60px -10px); } to { clip-path: inset(-60px -60px -60px -10px); } }
+@keyframes tie { from { transform: scale(0); } }
+@keyframes ring { 0% { inset: -3px; opacity: .75; } 70%, 100% { inset: -9px; opacity: 0; } }
+@keyframes flow { from { stroke-dashoffset: 220; } to { stroke-dashoffset: 0; } }
+.nd small { max-width: min(calc(var(--g) * 1cqw - 6px), calc(var(--e) * 2cqw + 44px)); overflow: hidden; text-overflow: ellipsis; }
+/* many items above each other leave no room for a second line under those that need nothing */
+.many .nd.on small, .many .nd.off small { display: none; }
+.many .nd > b { font-size: 13px; bottom: calc(100% + 4px); }
+.many .nd > span { top: calc(100% + 3px); }
+/* a change that is not saved. New strands look as the person chose, in the color of whoever makes the result. The dashed step at their end says they are new, so they are dashed only between two steps that are there already. Dotted is cut */
+.base .new .th { stroke: var(--sp); stroke-width: 1.5; } .base .new.alone .th { stroke-dasharray: 9 6; }
+.base .cut .th { stroke: var(--mut); stroke-dasharray: 1.5 7; stroke-linecap: round; stroke-width: 1.8; }
+.nd.new > i { border: 2px dashed var(--c); } .nd.new > b { color: var(--ink); }
+.nd.cut > i { border: 2px dotted var(--mut); background: var(--bg); box-shadow: none; } .nd.cut > b { text-decoration: line-through; color: var(--mut); }
+/* how the person wants strands and steps to look */
+:root:is([data-strand=solid], [data-strand=fine]) .th path { opacity: 0; } :root:is([data-strand=solid], [data-strand=fine]) .th path:nth-child(3) { opacity: 1; }
+[data-strand=solid] .th path:nth-child(3) { stroke-width: 9; } [data-strand=solid] .base :where(:not(.new)) > .th path:nth-child(3) { stroke-width: 4; } [data-strand=solid] .band .th path:nth-child(3) { stroke-width: 3.6; } [data-strand=solid] .fl { stroke-width: 3.2; }
+[data-strand=fine] .th path:nth-child(3) { stroke-width: 2.6; } [data-strand=fine] .band .th path:nth-child(3) { stroke-width: 1.8; }
+[data-info=names] .nd small { display: none; }
+[data-motion=calm] .nd > i::after { animation-duration: 4.5s; } [data-motion=calm] :is(.fl, .kl path) { animation-duration: 9s; } [data-motion=off] .fl { display: none; }
+/* on a light stage a bead of the strand's own color moves along it */
+[data-tone=light] .fl { stroke: var(--sp); stroke-width: 4.6; } [data-tone=light] .band .fl { stroke-width: 3.4; } [data-tone=light] :is(.st, .new) .th { stroke-width: 1.7; }
+[data-tone=light]:not([data-strand=solid], [data-strand=fine]) :is(.st, .new) .th path:nth-child(even) { opacity: .78; }
+/* what a change would run along; and a finished project, which glows slowly */
+.map .st.spread { visibility: visible; } .st.spread .th { stroke: var(--ac); stroke-dasharray: 9 6; stroke-dashoffset: 0; stroke-width: 2; transition: none; } .st.spread .th path { opacity: 0; } .st.spread .th path:nth-child(3) { opacity: 1; }
+.whole .st .th { animation: glow 7s ease-in-out infinite; } @keyframes glow { 50% { opacity: .62; } } [data-motion=calm] .whole .st .th { animation-duration: 14s; } [data-motion=off] .whole .st .th { animation: none; }
+@media (prefers-reduced-motion: reduce) { .whole .st .th { animation: none; } }

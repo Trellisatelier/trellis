@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { Plain, Store, sha } from '../src/engine/project.ts';
+import type { Result } from '../src/shared/types.ts';
+import { claude, codex, make as project, step } from './make.ts';
+
+const fresh = () => mkdtempSync(join(tmpdir(), 'trellis-'));
+const make = (folder = join(fresh(), 'School'), files: string[] = []) => project(folder, files);
+/** Pretends an agent wrote this and it was checked. */
+function drafted(s: Store, text: string, results: Result[] = [], id = 'report') {
+  const a = s.begin(id);
+  writeFileSync(join(s.attemptDir(a), s.step(id).file), text);
+  s.update(a, { state: 'ready', sha: sha(text), results });
+  return a.sha!;
+}
+const bad: Result = { check: 'c', by: 'codex', pass: false, reason: 'no' };
+
+test('a project is ordinary files, and only approved work is among them', () => {
+  const csv = join(fresh(), 'data.csv'); writeFileSync(csv, 'school,change\nA,1.8\n');
+  const s = make(undefined, [csv]);
+  assert.deepEqual(readdirSync(s.folder, { recursive: true }).map(String).filter((f) => !f.startsWith('.')).sort(), ['data', 'data/data.csv', 'steps', 'steps/Question.md']);
+  assert.equal(s.state('report'), 'waiting');
+  const id = drafted(s, 'It rose.');
+  assert.equal(s.state('report'), 'needs-you');
+  assert.ok(!existsSync(join(s.folder, 'steps/Report.md')), 'a draft is not in the folder');
+  s.approve('report', id);
+  assert.equal(readFileSync(join(s.folder, 'steps/Report.md'), 'utf8'), 'It rose.');
+  assert.equal(s.state('report'), 'accepted');
+  assert.deepEqual(Store.open(s.folder).view().states, { question: 'accepted', data: 'accepted', report: 'accepted' });
+});
+
+test('files already in the folder are never replaced', () => {
+  const folder = fresh(); mkdirSync(join(folder, 'steps')); writeFileSync(join(folder, 'steps/Question.md'), 'mine'); writeFileSync(join(folder, 'steps/Report.md'), 'mine too'); writeFileSync(join(folder, 'steps/notes.txt'), 'n');
+  const s = make(folder, [join(folder, 'steps/notes.txt')]);
+  assert.equal(readFileSync(join(folder, 'steps/Question.md'), 'utf8'), 'mine');
+  s.approve('report', drafted(s, 'new'));
+  assert.equal(readFileSync(join(folder, 'steps/Report.md'), 'utf8'), 'mine too');
+  assert.equal(readFileSync(join(folder, 'steps/Report-2.md'), 'utf8'), 'new');
+  assert.ok(!existsSync(join(folder, 'steps/notes-2.txt')), 'a file already there is used in place');
+  assert.throws(() => make(folder), Plain);
+});
+
+test('a changed input makes later work out of date, and restoring keeps every version', () => {
+  const s = make(); s.approve('report', drafted(s, 'one'));
+  writeFileSync(join(s.folder, 'steps/Question.md'), 'A different question?');
+  assert.deepEqual(s.outside(), { question: 'edited' });
+  assert.throws(() => s.begin('report'), /outside Trellis/);
+  assert.equal(s.state('report'), 'accepted', 'nothing changes until the person decides');
+  s.useMine('question');
+  assert.equal(s.state('report'), 'out-of-date');
+  s.approve('report', drafted(s, 'two'));
+  assert.equal(s.state('report'), 'accepted');
+  s.restore('report', 1);
+  assert.equal(readFileSync(join(s.folder, 'steps/Report.md'), 'utf8'), 'one');
+  assert.equal(s.state('report'), 'out-of-date', 'version 1 answered the old question');
+  assert.deepEqual(s.versions('report').map((v) => v.n), [1, 2, 3]);
+  assert.equal(s.read('report', 2), 'two');
+});
+
+test('keeping our version saves the edited one first', () => {
+  const s = make(); s.approve('report', drafted(s, 'ours'));
+  writeFileSync(join(s.folder, 'steps/Report.md'), 'theirs'); s.putBack('report');
+  assert.equal(readFileSync(join(s.folder, 'steps/Report.md'), 'utf8'), 'ours');
+  const dir = join(s.folder, '.trellis/versions/report'), kept = readdirSync(dir).find((f) => f.startsWith('set-aside'));
+  assert.equal(readFileSync(join(dir, kept!), 'utf8'), 'theirs');
+  rmSync(join(s.folder, 'steps/Report.md')); assert.deepEqual(s.outside(), { report: 'missing' }); s.putBack('report'); assert.deepEqual(s.outside(), {});
+});
+
+test('approval covers exactly the draft that was checked', () => {
+  const s = make(), id = drafted(s, 'checked');
+  assert.throws(() => s.approve('report', sha('something else')), /not the draft/);
+  writeFileSync(join(s.attemptDir(s.project.attempts.report!), 'Report.md'), 'swapped');
+  assert.throws(() => s.approve('report', id), /changed after it was checked/);
+  assert.equal(s.versions('report').length, 0);
+});
+
+test('a failed check needs a reason, and the reason stays', () => {
+  const s = make(), id = drafted(s, 'weak', [bad]);
+  assert.throws(() => s.approve('report', id), /Say why/);
+  assert.throws(() => s.approve('report', id, '  '), /Say why/);
+  s.approve('report', id, 'Good enough for a first look');
+  assert.equal(s.current('report')?.override, 'Good enough for a first look');
+});
+
+test('an edited result is not replaced by approving a new draft', () => {
+  const s = make(); s.approve('report', drafted(s, 'one')); const id = drafted(s, 'two');
+  writeFileSync(join(s.folder, 'steps/Report.md'), 'my edit');
+  assert.throws(() => s.approve('report', id), /edited outside/);
+  assert.equal(readFileSync(join(s.folder, 'steps/Report.md'), 'utf8'), 'my edit');
+});
+
+test('closing while an agent works leaves the step stopped', () => {
+  const s = make(); s.begin('report'); assert.throws(() => s.begin('report'), /running/);
+  const again = Store.open(s.folder);
+  assert.equal(again.state('report'), 'stopped'); assert.match(again.project.attempts.report!.note, /closed/);
+  again.begin('report');
+});
+
+test('stopping between saving and copying repairs itself', () => {
+  const s = make(); s.approve('report', drafted(s, 'one')); s.approve('report', drafted(s, 'two'));
+  writeFileSync(join(s.folder, 'steps/Report.md'), 'one'); // as if the last copy never happened
+  assert.deepEqual(s.outside(), {}); assert.equal(readFileSync(join(s.folder, 'steps/Report.md'), 'utf8'), 'two');
+});
+
+test('a moved folder is reported, and never made again', () => {
+  const s = make(), to = `${s.folder} moved`; renameSync(s.folder, to);
+  assert.throws(() => s.begin('report'), Plain); assert.ok(!existsSync(s.folder));
+  assert.throws(() => Store.open(s.folder), /moved/); assert.equal(Store.open(to).state('question'), 'accepted');
+});
+
+test('a damaged or hostile record is refused', () => {
+  const s = make(), rec = join(s.folder, '.trellis/project.json'), good = readFileSync(rec, 'utf8');
+  for (const hurt of ['{', '{}', good.replace('"Report.md"', '"../../evil.md"'), good.replace('"file": "Question.md"', '"file": ".zshrc"'), good.replace('"needs": []', '"needs": ["report"]'), good.replace('"id": "report"', '"id": "../x"')]) {
+    assert.notEqual(hurt, good); writeFileSync(rec, hurt); assert.throws(() => Store.open(s.folder), /damaged/);
+  }
+  writeFileSync(rec, good); writeFileSync(join(s.folder, '.trellis/versions/question/1.md'), 'changed history'); assert.throws(() => Store.open(s.folder), /missing or was changed/);
+});
+
+test('only readable text can be added, and nothing is written when a file is refused', () => {
+  const dir = fresh(), png = join(dir, 'a.zip'); writeFileSync(png, Buffer.from([0x89, 0x50, 0xff, 0xfe]));
+  const folder = join(dir, 'P'); assert.throws(() => make(folder, [png]), /cannot be read/); assert.ok(!existsSync(folder));
+  mkdirSync(join(dir, 'sub')); assert.throws(() => make(folder, [join(dir, 'sub')]), /not a file/);
+});
+
+test('the checker is never from the same company as the worker', () => {
+  assert.throws(() => project(fresh(), [], { checker: claude }), /different company/); assert.throws(() => project(fresh(), [], { worker: codex }), /different company/);
+});
+
+/** Question -> Sources -> Method -> Report, and Report also opens Question. */
+function chain() {
+  const s = make(); s.change([
+    { do: 'add', id: 'a', set: step({ name: 'Sources' }) }, { do: 'add', id: 'b', set: step({ name: 'Method', needs: ['a'] }) },
+    { do: 'change', id: 'report', set: { needs: ['question', 'b'] } }]);
+  return s;
+}
+const finish = (s: Store, ...ids: string[]) => { for (const id of ids) s.approve(id, drafted(s, `${id} ${Math.random()}`, [], id)); };
+
+test('new steps join the plan in an order that works, whatever order they were given in', () => {
+  const s = chain(); assert.deepEqual(s.project.steps.map((x) => x.id), ['question', 'sources', 'method', 'report']);
+  assert.deepEqual(s.step('report').needs, ['question', 'method']); assert.equal(s.step('sources').file, 'Sources.md');
+  assert.deepEqual(Store.open(s.folder).project.steps, s.project.steps);
+});
+
+test('a plan that cannot work changes nothing', () => {
+  const s = chain(), before = JSON.stringify(s.project);
+  for (const [changes, why] of [
+    [[{ do: 'change', id: 'sources', set: { needs: ['report'] } }], /circle/],
+    [[{ do: 'add', id: 'x', set: step({ name: 'method' }) }], /already an item called method/],
+    [[{ do: 'add', id: 'x', set: step({ name: 'X', needs: ['nothing'] }) }], /not in the project/],
+    [[{ do: 'add', id: 'x', set: step({ name: 'X', needs: [] }) }], /what X can open/],
+    [[{ do: 'add', id: 'x', set: step({ name: 'X', auto: true, checks: [' '] }) }], /has to wait for your approval/],
+    [[{ do: 'change', id: 'question', set: { goal: 'x' } }], /You provide Question/],
+    [[{ do: 'add', id: 'x', set: step({ name: 'Fine' }) }, { do: 'remove', id: 'gone' }], /no step called gone/],
+  ] as const) { assert.throws(() => s.change(changes as never), why); assert.equal(JSON.stringify(s.project), before); }
+});
+
+test('removing a step passes on what it used, and putting it back brings its versions', () => {
+  const s = chain(); finish(s, 'sources', 'method', 'report'); s.change([{ do: 'remove', id: 'method' }]);
+  assert.deepEqual(s.step('report').needs, ['question', 'sources']); assert.equal(s.state('report'), 'out-of-date'); assert.equal(s.state('sources'), 'accepted');
+  assert.ok(existsSync(join(s.folder, 'steps/Method.md')), 'its file stays');
+  s.change([{ do: 'add', id: 'm', set: step({ name: 'Method' }) }]); assert.deepEqual([s.project.steps.at(-1)!.id, s.project.steps.at(-1)!.file], ['method-2', 'Method-2.md'], 'a new step never takes over old versions');
+  assert.throws(() => s.returnStep('method'), /already an item called Method/); s.change([{ do: 'remove', id: 'method-2' }]);
+  const again = Store.open(s.folder); again.returnStep('method'); assert.equal(again.versions('method').length, 1); assert.equal(again.state('method'), 'accepted');
+  const one = make(); assert.throws(() => one.change([{ do: 'remove', id: 'question' }]), /nothing left to open/);
+});
+
+test('only what is built on a change is out of date', () => {
+  const s = chain(); finish(s, 'sources', 'method', 'report');
+  s.change([{ do: 'change', id: 'sources', set: { name: 'Reading', minutes: 60, auto: true } }]); assert.equal(s.state('report'), 'accepted', 'a name, a limit or an approval rule redoes nothing');
+  s.change([{ do: 'change', id: 'method', set: { goal: 'Something else.' } }]); assert.deepEqual(['sources', 'method', 'report'].map((x) => s.state(x)), ['accepted', 'out-of-date', 'out-of-date']);
+});
+
+test('a running step cannot be changed under the agent', () => {
+  const s = chain(); s.begin('sources');
+  assert.throws(() => s.change([{ do: 'change', id: 'sources', set: { goal: 'x' } }]), /Stop it before/); assert.throws(() => s.change([{ do: 'remove', id: 'sources' }]), /Stop it before/);
+  s.change([{ do: 'change', id: 'report', set: { goal: 'x' } }]);
+});
+
+test('a proposal is real only after your click, and only for the plan it was made for', () => {
+  const s = chain(), plan = (name: string) => s.tell({ who: 'coordinator', text: 'How about this?', plan: { state: 'open', changes: [{ do: 'add', id: 'x', set: step({ name }) }] } });
+  const one = plan('One'); assert.equal(s.project.steps.length, 4); const two = plan('Two'); assert.throws(() => s.decide(one.id, true), /has changed since/);
+  s.decide(two.id, true); assert.equal(s.project.steps.length, 5); assert.equal(two.plan!.state, 'approved'); assert.throws(() => s.decide(two.id, true), /has changed since/);
+  const three = plan('Three'); s.change([{ do: 'remove', id: 'two' }]); assert.throws(() => s.decide(three.id, true), /has changed since/);
+  const four = plan('Four'); s.decide(four.id, false); assert.equal(s.project.steps.length, 4); assert.equal(Store.open(s.folder).project.chat.at(-1)!.plan!.state, 'declined');
+});
+
+test('names of files have no spaces, and names of steps keep theirs', () => {
+  const at = fresh(), s = make(undefined, ['My data.csv', 'My  data.csv', 'Call for ideas.pdf.md', 'tool.py'].map((f, i) => { mkdirSync(join(at, String(i))); writeFileSync(join(at, String(i), f), 'x'); return join(at, String(i), f); }));
+  s.change([{ do: 'add', id: 'x', set: step({ name: 'Research plan' }) }]); assert.deepEqual(s.project.steps.slice(1).map((x) => [x.name, s.at(x).slice(s.folder.length + 1)]), [['My data', 'data/My-data.csv'], ['My data 2', 'data/My-data-2.csv'], ['Call for ideas.pdf', 'steps/Call-for-ideas.pdf.md'], ['tool', 'code/tool.py'], ['Report', 'steps/Report.md'], ['Research plan', 'steps/Research-plan.md']]);
+});
+
+test('a project from before there were folders stays as it is, until its files are put into folders', () => {
+  const s = make(), at = s.folder, rec = join(at, '.trellis/project.json'); s.step('report').runs = true;
+  (s as unknown as { add: (...a: unknown[]) => void }).add(s.step('report'), { data: Buffer.from('# R'), files: { 'results.json': Buffer.from('{}'), 'second program.py': Buffer.from('1'), 'change.png': Buffer.from('p') } }, { by: 'claude', model: 'M', from: { question: 1 }, results: [] }, 'x'); s.save();
+  // as an earlier Trellis left it
+  const p = JSON.parse(readFileSync(rec, 'utf8')); delete p.grouped; p.steps[1].file = 'My report.md'; writeFileSync(rec, JSON.stringify(p)); for (const d of ['steps', 'code', 'results']) rmSync(join(at, d), { recursive: true });
+  writeFileSync(join(at, 'Question.md'), readFileSync(join(at, '.trellis/versions/question/1.md'))); writeFileSync(join(at, 'My report.md'), '# R'); mkdirSync(join(at, 'My report files')); for (const [f, x] of [['results.json', '{}'], ['second program.py', '1'], ['change.png', 'p']] as const) writeFileSync(join(at, 'My report files', f), x); writeFileSync(join(at, 'other.txt'), 'mine');
+  const flat = readdirSync(at).sort(), old = Store.open(at); assert.deepEqual([old.outside(), old.others(), readdirSync(at).sort()], [{}, ['other.txt'], flat], 'opening moves nothing');
+  mkdirSync(join(at, 'steps')); writeFileSync(join(at, 'steps/Question.md'), 'mine'); assert.throws(() => old.group(), /already a file steps\/Question\.md/); assert.deepEqual([old.outside(), old.project.grouped], [{}, undefined]); rmSync(join(at, 'steps'), { recursive: true });
+  writeFileSync(join(at, 'My report.md'), 'edited'); assert.throws(() => old.group(), /edited outside/); writeFileSync(join(at, 'My report.md'), '# R');
+  old.group(); for (const x of [old, Store.open(at)]) assert.deepEqual([x.outside(), x.others(), Object.keys(x.made('report', 1)).sort()], [{}, ['other.txt'], ['change.png', 'results.json', 'second-program.py']]);
+  assert.deepEqual(readdirSync(at, { recursive: true }).map(String).filter((f) => !f.startsWith('.') && /\./.test(f)).sort(), ['code/My-report/second-program.py', 'other.txt', 'results/My-report/change.png', 'results/My-report/results.json', 'steps/My report.md', 'steps/Question.md']);
+});
+
+test('files can be added later, and a project from the first version still opens', () => {
+  const s = make(), csv = join(fresh(), 'Report.csv'); writeFileSync(csv, 'a,b'); s.addFiles([csv, csv]);
+  assert.deepEqual(s.project.steps.slice(2).map((x) => [x.id, x.name, x.file]), [['report-csv', 'Report.csv', 'Report.csv'], ['report-2', 'Report 2', 'Report-2.csv']]); assert.equal(s.state('report'), 'waiting');
+  const rec = join(s.folder, '.trellis/project.json'), p = JSON.parse(readFileSync(rec, 'utf8')); delete p.chat; delete p.removed; delete p.coordinator; writeFileSync(rec, JSON.stringify(p)); assert.deepEqual(Store.open(s.folder).project.chat, []);
+});
+
+test('a new version is announced only when its file is in the folder', () => {
+  const s = make(), id = drafted(s, 'It rose.'), seen: (string | undefined)[] = []; s.onChange = () => { seen.push(s.current('report') && s.outside().report); };
+  s.approve('report', id); assert.deepEqual(new Set(seen), new Set([undefined])); assert.ok(seen.length);
+});

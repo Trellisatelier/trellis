@@ -1,0 +1,36 @@
+# npm run app makes dist/mac-arm64/Trellis.app, signed for this computer only.
+# npm run release makes the installer for other people: signed with an Apple developer certificate and checked by Apple.
+appId: org.trellis.desktop
+productName: Trellis
+directories:
+  output: dist
+files:
+  - out/**/*
+  - skills/**/*
+  - package.json
+  - "!**/*.map"
+  - "!node_modules/onnxruntime-node/bin/napi-v6/{linux,win32}/**"
+# the library that runs the speech model has to be a file of its own
+asarUnpack:
+  - node_modules/onnxruntime-node/bin/**
+# Trellis's own Tailscale device, made by build/tailscale.sh
+extraResources:
+  - from: vendor/tailscale
+    to: tailscale
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  # the speech library needs macOS 14
+  minimumSystemVersion: "14.0"
+  hardenedRuntime: true
+  entitlements: build/entitlements.plist
+  entitlementsInherit: build/entitlements.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Trellis writes down what you say when you press the microphone. This happens on your Mac, and the sound is not saved.
+# the app cannot be turned into a plain Node, and it loads only its own sealed code
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true

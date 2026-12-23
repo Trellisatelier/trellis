@@ -1,0 +1,43 @@
+{
+  "name": "trellis2",
+  "productName": "Trellis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Work with several AI agents in one place, with you in control and every result checked.",
+  "type": "module",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "app": "electron-vite build && electron-builder --mac dir --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false",
+    "release": "electron-vite build && APPLE_KEYCHAIN_PROFILE=trellis electron-builder --mac dmg --arm64 --publish never -c.forceCodeSigning=true",
+    "tailscale": "build/tailscale.sh",
+    "types": "tsc --noEmit",
+    "words": "node build/words.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "test:live": "TRELLIS_LIVE=1 node --test 'test/live/*.test.ts'"
+  },
+  "devDependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@huggingface/transformers": "4.2.0",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "onnxruntime-common": "1.24.3",
+    "onnxruntime-node": "1.24.3"
+  }
+}

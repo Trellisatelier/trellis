@@ -1,0 +1,178 @@
+// Each kind of work has a page of its own. Which one a step gets follows from what it does, so it is the same in every plan.
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { readCode, RESULTS } from '../shared/code.ts';
+import { heading, modelsOf, near, RECOMPUTED, verdict } from '../shared/plan.ts';
+import { parse } from '../shared/sources.ts';
+import { isTex, type Job, type Result, type Section, type Step, type There } from '../shared/types.ts';
+import { app, away, list } from './bridge.ts';
+import { Words } from './Sheet.tsx';
+import { colorOf } from './Weave.tsx';
+
+export type Kind = 'library' | 'review' | 'plan' | 'program' | 'running' | 'coding' | 'results' | 'choice' | 'ideas' | 'reviews' | 'paper' | 'slides' | 'text' | 'given';
+export function kindOf(s: Step, steps: Step[], text = ''): Kind {
+  const opens = (what: 'finds' | 'runs') => steps.some((x) => x[what] && s.needs.includes(x.id));
+  return s.finds ? 'library' : s.codes ? 'program' : s.runs ? (steps.some((x) => x.codes && s.needs.includes(x.id)) ? 'running' : 'coding') : s.ideas ? 'ideas' : s.reviews ? 'reviews' : s.picks ? 'choice' : s.kind === 'you' ? 'given' : s.slides || /\\documentclass(\[[^\]]*\])?\{beamer\}/.test(text) ? 'slides' : isTex(s.file) ? 'paper' : opens('runs') ? 'results' : s.lock ? 'plan' : opens('finds') ? 'review' : 'text';
+}
+
+type Draw = 'lines' | 'code' | 'table' | 'chart' | 'list' | 'cards' | 'page' | 'slide' | 'lock' | 'timeline';
+type Part = [Draw, string, string];
+/** What is on each page: the name of its tab, the main part, and what stands beside it. {worker} and {checker} are the models. */
+export const PAGES: Record<Kind, { tab: string; main: Part[]; side: Part[] }> = {
+  library: { tab: 'Sources', main: [['list', 'The sources it found', 'Each with authors, year, how often it is cited and why it was chosen. You keep the ones you want.']], side: [['lines', 'The source you select', 'Its abstract, its page on the web, and a free copy if there is one.']] },
+  review: { tab: 'Review', main: [['lines', 'The text', 'Beside each paragraph you see what it rests on.']], side: [['list', 'Sources it uses', 'How often each one is cited, and which are not used at all.']] },
+  plan: { tab: 'Plan', main: [['cards', 'The plan, part by part', 'For example the question, the data, the method, the main measure, and what would speak against the idea.']], side: [['lock', 'Locked once you approve', 'Results that come later cannot change the plan. Only you can unlock it, and the reason is kept.']] },
+  program: { tab: 'Program', main: [['code', 'The program', 'Written by {worker} and read by {checker}. You read it too, and nothing runs until you approve it.']], side: [['lines', 'What it does', 'Step by step, in plain words.'], ['list', 'Where it runs', 'In Trellis on this Mac, or on your own hardware, and what has to be installed there.']] },
+  running: { tab: 'Run', main: [['chart', 'Figures', 'Drawn by the approved program. It is run exactly as it is.'], ['lines', 'The report', 'Written from the results only. A program compares every number in it.']], side: [['table', 'Numbers', 'If the program runs here, {checker} writes one of its own and both must agree. If it needs your own hardware, you run it there and bring the results back.']] },
+  coding: { tab: 'Code', main: [['code', 'The program', 'Written by {worker}. {checker} writes a second one without seeing it, and you can read both.'], ['lines', 'What it printed', 'Remarks about the data, as the program ran.']], side: [['table', 'Numbers, calculated twice', 'Each number from both programs, side by side. A difference is marked.'], ['chart', 'Figures', 'Drawn by the program.']] },
+  results: { tab: 'Results', main: [['lines', 'The findings', 'Beside each paragraph you see which calculation it rests on.']], side: [['table', 'Numbers it can use', 'All numbers of the program. Those in the text are marked.'], ['chart', 'Figures', 'The figures of the program.']] },
+  choice: { tab: 'Options', main: [['cards', 'Two to four options', 'Each with what speaks for it and its risk. You choose one with a click.']], side: [['lines', 'What the agents would choose', '{worker} and {checker} each say what they would choose, without seeing the other’s answer first.']] },
+  ideas: { tab: 'Ideas', main: [['cards', 'Three ideas from each model', '{models} do not see each other’s ideas. Each idea says what it would add and what could go wrong. You choose one with a click.']], side: [['lines', 'What they would choose', 'Each then names the best one, without being told who proposed it.']] },
+  reviews: { tab: 'Reviews', main: [['cards', 'One review from each model', '{models} review the same files, and none sees what the others say. Each says what is good, what must be fixed and how, and what it recommends.']], side: [['list', 'Reviewers', 'All reviews are kept, under the name of their model.']] },
+  paper: { tab: 'Paper', main: [['page', 'The finished pages', 'You can switch to the evidence for each paragraph, and to the LaTeX.']], side: [['list', 'Contents', 'A click leads to the part and what it rests on.'], ['list', 'References', 'A program looks each one up in your files.']] },
+  slides: { tab: 'Slides', main: [['slide', 'One slide at a time', 'Go through them with the arrow keys.']], side: [['list', 'All slides', 'The titles in order, so you can see the thread of the talk.']] },
+  text: { tab: 'Document', main: [['lines', 'The text', 'Beside each paragraph you see what it rests on.']], side: [] },
+  given: { tab: 'Document', main: [['page', 'What you provide', 'A file, or something you write here.']], side: [] },
+};
+
+/** The same where no second agent checks the step. */
+const ALONE: Partial<Record<Kind, { tab: string; main: Part[]; side: Part[] }>> = {
+  program: { ...PAGES.program, main: [['code', 'The program', 'Written by {worker}. You read it, and nothing runs until you approve it.']] },
+  running: { ...PAGES.running, side: [['table', 'Numbers', 'From the approved program. If it runs here, it runs twice and must give the same numbers. If it needs your own hardware, you run it there and bring the results back.']] },
+  coding: { ...PAGES.coding, main: [['code', 'The program', 'Written by {worker}. You can read it.'], PAGES.coding.main[1]!], side: [['table', 'Numbers', 'Each number that the program calculated.'], PAGES.coding.side[1]!] },
+  choice: { ...PAGES.choice, side: [['lines', 'What the agent would choose', '{worker} says what it would choose, and why.']] },
+};
+
+type Box = [number, number, number, number, 1?];
+const rows = (list: [number, number, 1?][], gap = 13): Box[] => list.map(([x, w, on], i) => [x, 8 + i * gap, w, 5, on]);
+const DRAWN: Record<Draw, Box[]> = {
+  lines: rows([[8, 150], [8, 178], [8, 166], [8, 120], [8, 172], [8, 90]]), code: rows([[8, 60, 1], [8, 92], [8, 74, 1], [22, 110], [22, 84], [36, 70, 1]]),
+  table: [0, 1, 2, 3, 4].flatMap((r): Box[] => [[8, 8 + r * 16, 70, 5], [104, 8 + r * 16, 30, 5, 1], [150, 8 + r * 16, 30, 5, 1]]), chart: [[14, 6, 2, 74], [14, 78, 172, 2], [34, 44, 22, 34, 1], [72, 26, 22, 52, 1], [110, 36, 22, 42, 1], [148, 14, 22, 64, 1]],
+  list: [0, 1, 2, 3].flatMap((r): Box[] => [[8, 8 + r * 20, 9, 9, 1], [26, 7 + r * 20, 130 - r * 14, 5], [26, 15 + r * 20, 70, 3]]), cards: [[8, 6, 86, 36], [106, 6, 86, 36], [8, 50, 86, 36], [106, 50, 86, 36], [16, 13, 40, 4, 1], [114, 13, 40, 4, 1], [16, 57, 40, 4, 1], [114, 57, 40, 4, 1]],
+  page: [[62, 2, 76, 88], [76, 12, 48, 4, 1], [70, 24, 60, 3], [70, 31, 60, 3], [70, 38, 44, 3], [70, 50, 60, 22, 1], [70, 78, 52, 3]], slide: [[22, 4, 156, 84], [36, 16, 84, 6, 1], [36, 34, 62, 4], [36, 46, 70, 4], [36, 58, 54, 4], [122, 34, 42, 40, 1]], timeline: [[13, 8, 1.5, 76], ...[0, 1, 2, 3].flatMap((r): Box[] => [[9, 7 + r * 21, 9, 9, 1], [28, 6 + r * 21, 36, 5, 1], [28, 14 + r * 21, 130 - r * 16, 4]])], lock: [[84, 38, 32, 26, 1], [90, 20, 4, 18], [106, 20, 4, 18], [90, 18, 20, 4]],
+};
+const FRAME = new Set<Draw>(['cards', 'page', 'slide']);
+export const Sketch = ({ d }: { d: Draw }) => <svg className="sketch" viewBox="0 0 200 92" preserveAspectRatio="xMinYMid" aria-hidden="true">{DRAWN[d].map(([x, y, w, h, on], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={h > 20 ? 4 : 1.500} className={h > 30 && FRAME.has(d) && !on ? 'fr' : on ? 'on' : ''} />)}</svg>;
+
+const AS: Record<Section['show'], Draw> = { text: 'lines', list: 'list', table: 'table', cards: 'cards', timeline: 'timeline' };
+/** The page of a step that has made nothing yet: what it will do, and how the page will look. */
+export function Blank({ s, kind, steps, head, says, onOpen, onAdd }: { s: Step; kind: Kind; steps: Step[]; head: string; says: string; /** Missing while the step is not in the plan. */ onOpen?: (id: string) => void; /** Adds a file that this step can open. */ onAdd?: () => void }) {
+  const fill = (t: string) => t.replaceAll('{models}', list(modelsOf(s).map((c) => c.name))).replaceAll('{worker}', s.worker?.name ?? 'One agent').replaceAll('{checker}', s.checker?.name ?? 'Another'), own = (beside: boolean) => s.page!.filter((p) => p.beside === beside).map((p): Part => [AS[p.show], p.title, p.what]), { main, side } = s.page ? { main: own(false), side: own(true) } : (!s.checker && ALONE[kind]) || PAGES[kind];
+  const pane = ([d, title, what]: Part) => <section key={title} className="pane"><h3>{title}</h3><p className="g">{fill(what)}</p><Sketch d={d} /></section>;
+  return <div className="blank">{head && <h2>{head}</h2>}<p className="todo">{says}</p>
+    <div className="row"><span className="g">It can open</span>{steps.filter((x) => s.needs.includes(x.id)).map((x) => (onOpen ? <button key={x.id} className="chip" onClick={() => onOpen(x.id)}><i className="dot" style={{ background: colorOf(x) }} />{x.name}</button> : <span key={x.id} className="chip"><i className="dot" style={{ background: colorOf(x) }} />{x.name}</span>))}{onAdd && <button className="b sm" onClick={onAdd}>Add a file</button>}</div>
+    <h2>How this page will look</h2><div className={side.length && main.length ? 'desk' : 'alone'}><div>{main.map(pane)}</div>{side.length > 0 && <aside>{side.map(pane)}</aside>}</div></div>;
+}
+
+/** The files of a program step: its programs, numbers and figures. */
+export function useMade(id: string | undefined, which: number | 'draft' | undefined, sha = '') {
+  const [files, setFiles] = useState<Record<string, Uint8Array>>({}), [figures, setFigures] = useState<Record<string, string>>({});
+  useEffect(() => { let live = true; setFiles({}); if (id && which !== undefined) void app.files(id, which).then((f) => live && setFiles(f), () => {}); return () => { live = false; }; }, [id, which, sha]);
+  useEffect(() => { const made = Object.fromEntries(Object.entries(files).filter(([n]) => n.endsWith('.png')).map(([n, d]) => [n, URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>], { type: 'image/png' }))])); setFigures(made); return () => Object.values(made).forEach((u) => URL.revokeObjectURL(u)); }, [files]);
+  const text = (n: string) => (files[n] ? new TextDecoder().decode(files[n]) : '');
+  return { figures, text, ...useMemo(() => { const read = (n: string) => { try { return JSON.parse(text(n)) as Made; } catch { return null; } }; return { first: read('results.json'), second: read('second-results.json') }; }, [files]) };
+}
+type Made = { on?: string; rules?: string; values: { name: string; value: number; meaning: string }[]; figures?: { name: string; caption: string }[] };
+const short = (n: number) => String(Number(n.toPrecision(6)));
+const Figures = ({ made, urls }: { made: Made | null; urls: Record<string, string> }) => made?.figures?.length ? <section className="pane"><h3>{made.figures.length > 1 ? 'Figures' : 'Figure'}</h3>{made.figures.map((f) => urls[`${f.name}.png`] && <span key={f.name} className="fig"><img src={urls[`${f.name}.png`]} alt={f.caption} /><small>{f.caption}</small></span>)}</section> : null;
+
+const PY = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(and|as|assert|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|not|or|pass|raise|return|True|try|while|with|yield)\b/g;
+/** A program with line numbers. */
+export function Code({ text }: { text: string }) {
+  const out: ReactNode[] = []; let at = 0;
+  for (const m of text.matchAll(PY)) { out.push(text.slice(at, m.index), <span key={m.index} className={m[1] ? 'cm' : m[2] ? 'st' : 'kw'}>{m[0]}</span>); at = m.index + m[0].length; }
+  return <div className="code"><pre className="ln" aria-hidden="true">{text.split('\n').map((_, i) => i + 1).join('\n')}</pre><pre>{out}{text.slice(at)}</pre></div>;
+}
+
+/** A program that has not been run: what it does and where, beside its text. */
+export function Written({ text, onSave }: { text: string; /** Saves everything it needs to run somewhere else. */ onSave?: (() => void) | undefined }) {
+  const { says, apart, packages, hands, differs } = readCode(text);
+  return <div className="desk"><div><Code text={text} /></div><aside>{differs.length > 0 && <section className="pane differs"><h3>Where it differs from the plan</h3><ul>{differs.map((d) => <li key={d}>{d}</li>)}</ul><p className="g">By approving the program you agree to this.</p></section>}{says && <section className="pane"><h3>What it does</h3><p className="said">{says}</p></section>}
+    <section className="pane"><h3>Where it runs</h3><p>{apart ? 'On your own hardware. You run it there and bring the results back.' : 'In Trellis, on this Mac. It can open only its files, and not the internet.'}</p>{packages && <p className="g">It needs {packages}.</p>}{onSave && <><p className="g">To run it without Trellis, save a folder with the program, its files, the exact versions it needs, and how to run it.</p><button className="b" onClick={onSave}>Save the folder</button></>}</section>{hands.length > 0 && <section className="pane"><h3>What it hands over</h3><p>{list(hands.map((h) => h.replaceAll('_', ' ')))}</p><p className="g">A run that ends without one of these does not count.</p></section>}</aside></div>;
+}
+
+/** For a program that runs on the person's own hardware: take it there, and bring the results back. */
+const PREPARE = 'python3 -m venv env\n. env/bin/activate\npython -m pip install -q -r requirements.txt';
+/** Runs it on a computer the person reaches with ssh, and shows how that goes. */
+function Far({ id, job, act }: { id: string; job?: Job | undefined; act: (f: () => Promise<unknown>) => Promise<boolean> }) {
+  const [x, setX] = useState<There>({ host: job?.host ?? '', slurm: job?.slurm ?? false, options: job?.options || '--time=01:00:00\n--gres=gpu:1', setup: job?.setup ?? PREPARE, folder: job?.folder ?? '~/trellis-runs' }), [busy, setBusy] = useState(false), set = (y: Partial<There>) => setX((z) => ({ ...z, ...y })), wait = (f: () => Promise<unknown>) => { setBusy(true); void act(f).finally(() => setBusy(false)); };
+  const area = (k: 'options' | 'setup', label: string, about: string) => <div className="fld"><label htmlFor={`far-${k}`}>{label}</label><small className="g">{about}</small><textarea id={`far-${k}`} className="inp mono" rows={3} spellCheck={false} value={x[k]} onChange={(e) => set({ [k]: e.target.value })} /></div>;
+  if (job && job.state !== 'ended') return <section className="far on"><h3>{job.note.replace(/\.$/, '')}</h3><p className="g">Run {job.id}{job.job ? `, ${job.slurm ? `job ${job.job}` : `process ${job.job}`} on ${job.host}` : ''}.{job.seen ? ` Last looked at ${new Date(job.seen).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.` : ''} You can close Trellis. The run goes on, and is found again.</p>
+    {job.said && <pre className="printed">{job.said}</pre>}<div className="row left"><button className="b" disabled={busy} onClick={() => wait(() => app.lookJob(id))}>Look now</button><button className="b" disabled={busy} onClick={() => wait(() => app.stopJob(id))}>Stop it there</button></div></section>;
+  return <section className="far">{job && <div className={job.failed ? 'why err' : 'why'}>{job.note}{job.failed && <> <button className="lk" disabled={busy} onClick={() => wait(() => app.lookJob(id))}>Look again</button></>}</div>}
+    <div className="fld"><label htmlFor="far-host">Computer</label><small className="g">The name you use with ssh. It has to let you in without a password, for example with a key.</small><input id="far-host" className="inp" value={x.host} placeholder="me@cluster.example.edu" spellCheck={false} onChange={(e) => set({ host: e.target.value })} /></div>
+    <label className="tick"><input type="checkbox" checked={x.slurm} onChange={(e) => set({ slurm: e.target.checked })} /> It starts jobs with Slurm</label>
+    {x.slurm && area('options', 'What to ask Slurm for', 'One setting on each line, as after #SBATCH.')}
+    <details><summary>Preparation and folder</summary>{area('setup', 'Before the program starts', 'These lines run there first, in the folder of the run. Use them to load modules and to install what the program needs.')}<div className="fld"><label htmlFor="far-folder">Folder there</label><small className="g">Each run gets a folder of its own in it.</small><input id="far-folder" className="inp mono" value={x.folder} spellCheck={false} onChange={(e) => set({ folder: e.target.value })} /></div></details>
+    <p className="g">The program and the files it opens are copied to that computer. Trellis uses your own ssh and never sees a password.</p>
+    <button className="b k" disabled={busy || !x.host.trim()} onClick={() => wait(() => app.sendJob(id, x))}>{busy ? 'Sending…' : 'Send it and start it there'}</button></section>;
+}
+
+export function Bring({ id, code, n, apart, job, act, onDone, onHere }: { id: string; code: Step; n: number; apart: boolean; job?: Job | undefined; act: (f: () => Promise<unknown>) => Promise<boolean>; onDone: () => void; onHere: () => void }) {
+  const [text, setText] = useState(''); useEffect(() => { let live = true; void app.read(code.id, n).then((t) => live && setText(t), () => {}); return () => { live = false; }; }, [code.id, n]);
+  const { packages } = readCode(text), still = !job || job.state === 'ended';
+  return <div className="none give"><h2>Run it on your own hardware</h2><p>{apart ? `${code.name} is made for hardware that Trellis cannot use itself.` : `Trellis can run ${code.name} here. If you would rather run it yourself, this is how.`}</p>
+    {still && <h3 className="or">With ssh</h3>}<Far key={job?.id ?? ''} id={id} job={job} act={act} />
+    {still && <><h3 className="or">By hand</h3><ol className="steps"><li><b>Take the program there.</b> The folder holds the program, its files, and how to run it.{away ? <p className="g">Save it at the computer where Trellis runs.</p> : <div><button className="b k" onClick={() => void act(() => app.kit(id))}>Save the folder</button></div>}</li>
+      <li><b>Run it.</b> In that folder, run <code>python -m pip install -r requirements.txt</code> once, and then <code>python run.py</code>{packages && <p className="g">It installs {packages}.</p>}</li>
+      <li><b>Bring the results back.</b> A run that finished leaves one file, called “{RESULTS}”. If it stopped with an error, choose “run.json” in the newest folder under “runs” instead, and the program can be corrected.<div><button className="b" onClick={() => void act(() => app.give(id, null)).then((ok) => ok && onDone())}>Choose the results</button></div></li></ol></>}
+    {!apart && <p><button className="lk" onClick={onHere}>Let Trellis run it here</button></p>}</div>;
+}
+
+export function Coding({ id, which, sha, s, by, results }: { /** Who wrote the program. */ by?: string; id: string; which: number | 'draft'; sha: string; s: Step; results: Result[] }) {
+  const { figures, text, first, second } = useMade(id, which, sha), [other, setOther] = useState(false), printed = text('printed.txt'), agree = results.find((r) => r.check === RECOMPUTED);
+  const theirs = (n: string) => second?.values.find((v) => v.name === n)?.value;
+  return <div className="desk"><div>
+      <div className="seg" role="group" aria-label="Which program" hidden={!second && (!!first?.on || !s.checker)}><button aria-pressed={!other} onClick={() => setOther(false)}>The program{by ? `, by ${by}` : ''}</button><button aria-pressed={other} onClick={() => setOther(true)}>The second{s.checker ? `, by ${s.checker.name}` : ''}</button></div>
+      <Code text={text(other ? 'second-program.py' : 'program.py') || (other ? '# It did not finish.' : '')} />
+      {!other && printed && <section className="pane"><h3>What it printed</h3><pre className="printed">{printed.trim()}</pre></section>}
+      {first?.on && <p>It ran on your own hardware: {first.on}.</p>}<p className="g">{!second && (first?.on || !s.checker) ? 'The program is saved in the project folder. It runs' : 'Both programs are saved in the project folder. They run'} on any computer with Python, without Trellis.</p></div>
+    <aside>{first && <section className="pane"><h3>Numbers</h3>{agree && <p className={agree.pass ? 'g' : 'err'}>{verdict(agree) === 'passed' ? 'Both programs agree.' : agree.reason}</p>}
+      <table className="nums"><thead><tr><th>Name</th><th className="n">First</th>{second && <th className="n">Second</th>}</tr></thead><tbody>{first.values.map((v) => { const w = theirs(v.name), ok = w !== undefined && near(v.value, w); return <tr key={v.name} className={second && !ok ? 'off' : ''}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="n">{short(v.value)}</td>{second && <td className="n">{w === undefined ? 'missing' : short(w)}{!ok && <small>differs</small>}</td>}</tr>; })}</tbody></table>
+      {first.rules && <p className="g">{first.rules}</p>}</section>}<Figures made={first} urls={figures} /></aside></div>;
+}
+
+/** Findings, beside the numbers and figures they can use. */
+export function Findings({ text, run, which, onOpen, children }: { text: string; run: Step; which: number | undefined; onOpen: (id: string) => void; children: ReactNode }) {
+  const { figures, first } = useMade(run.id, which), said = useMemo(() => [...text.matchAll(/\d[\d,]*(?:\.(\d+))?/g)].map((m) => ({ n: Number(m[0].replaceAll(',', '')), by: 0.5001 * 10 ** -(m[1]?.length ?? 0) })), [text]);
+  const used = (v: number) => said.some(({ n, by }) => [Math.abs(v), Math.abs(v) * 100].some((x) => Math.abs(x - n) <= by));
+  return <div className="desk"><div>{children}</div><aside>{first && <section className="pane"><h3>Numbers from {run.name}</h3><table className="nums"><tbody>{first.values.map((v) => <tr key={v.name} className={used(v.value) ? '' : 'un'}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="n">{short(v.value)}<small>{used(v.value) ? 'in the text' : 'not used'}</small></td></tr>)}</tbody></table><button className="lk" onClick={() => onOpen(run.id)}>See the programs</button></section>}<Figures made={first} urls={figures} /></aside></div>;
+}
+
+/** A text about sources, beside the sources. */
+export function Review({ text, list, which, act, children }: { text: string; list: Step; which: number | undefined; act: (f: () => Promise<unknown>) => Promise<boolean>; children: ReactNode }) {
+  const [from, setFrom] = useState(''); useEffect(() => { let live = true; if (which) void app.read(list.id, which).then((t) => live && setFrom(t), () => {}); return () => { live = false; }; }, [list.id, which]);
+  const all = useMemo(() => parse(from).list.map((f) => ({ ...f, times: text.split(new RegExp(`(?<![\\w-])${f.key.replace(/[^\w-]/g, '\\$&')}(?![\\w-])`)).length - 1 })).sort((a, b) => b.times - a.times), [from, text]), used = all.filter((f) => f.times).length;
+  return <div className="desk"><div>{children}</div><aside>{all.length > 0 && <section className="pane"><h3>Sources</h3><p className="g">It uses {used} of {all.length}.</p><ul className="cites">{all.map((f) => <li key={f.key} className={f.times ? '' : 'un'}><button className="lk" disabled={!f.url} onClick={() => void act(() => app.visit(list.id, which!, f.key))}>{f.title}</button><small>{[f.authors[0] && (f.authors.length > 1 ? `${f.authors[0]} and others` : f.authors[0]), f.year].filter(Boolean).join(', ').replace(/$/, '. ').replace(/^\. $/, '')}{f.times ? `Cited ${f.times === 1 ? 'once' : `${f.times} times`}` : 'Not used'}</small></li>)}</ul></section>}</aside></div>;
+}
+
+/** The parts of a text with headings. */
+export const partsOf = (text: string) => { const out: { title: string; text: string }[] = []; for (const l of text.split('\n')) { const h = /^#{1,3}\s+(.+?)\s*#*$/.exec(l); if (h) out.push({ title: h[1]!.replace(/[*_`]/g, ''), text: '' }); else if (out.length) out.at(-1)!.text += `${l}\n`; else if (l.trim()) out.push({ title: '', text: `${l}\n` }); } return out.filter((p) => p.text.trim()); };
+/** A finished text, laid out in the parts this step was given. Whatever else is in it is shown too. */
+function Laid({ text, page }: { text: string; page: Section[] }) {
+  const [top = '', ...rest] = text.split(/^##(?=\s)/m), parts = rest.map((p) => { const i = p.search(/\n|$/), title = p.slice(0, i).replace(/[#*_`]/g, '').trim(); return { title, text: p.slice(i + 1), as: page.find((x) => heading(x.title) === heading(title)) }; });
+  const one = (p: (typeof parts)[number], i: number) => { const [lead = '', ...cards] = p.as?.show === 'cards' ? p.text.split(/^###(?=\s)/m) : [p.text]; return <section key={i} className={`pane as-${p.as?.show ?? 'text'}`}><h3>{p.title}</h3>{lead.trim() && <Words text={lead} />}{cards.length > 0 && <div className="cds">{cards.map((c, j) => <Words key={j} text={`###${c}`} />)}</div>}</section>; };
+  const side = parts.filter((p) => p.as?.beside), main = parts.filter((p) => !p.as?.beside);
+  return <>{top.trim() && <Words text={top} />}<div className={side.length && main.length ? 'desk' : 'alone'}><div>{main.map(one)}</div>{side.length > 0 && <aside>{side.map(one)}</aside>}</div></>;
+}
+export const Plan = ({ text, says, page }: { text: string; /** Empty if it is not locked. */ says: string; page?: Section[] }) => <>{says && <p className="why seal"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>{says}</p>}{page ? <Laid text={text} page={page} /> : <div className="parts">{partsOf(text).map((p, i) => <section key={i} className="pane">{p.title && <h3>{p.title}</h3>}<Words text={p.text} /></section>)}</div>}</>;
+
+const plainTex = (t: string) => t.replace(/\\(?:emph|text\w*)\{([^{}]*)\}/g, '$1').replace(/\\([%&$#_])/g, '$1').replace(/\\[a-zA-Z]+\*?|[{}~]/g, ' ').replace(/\s+/g, ' ').trim();
+/** What stands beside a paper: its parts, and the works it cites. */
+export function Contents({ tex, says, onPart }: { tex: string; says: string; onPart: (title: string) => void }) {
+  const body = tex.replace(/(?<!\\)%.*$/gm, ''), heads = [...body.matchAll(/\\(sub)*section\*?\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => ({ sub: !!m[1], title: plainTex(m[2]!) })), refs = [...body.matchAll(/\\bibitem\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}([\s\S]*?)(?=\\bibitem|\\end\{thebibliography\}|$)/g)].map((m) => ({ key: m[1]!, says: plainTex(m[2]!), times: [...body.matchAll(/\\\w*cite\w*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].filter((c) => c[1]!.split(',').some((k) => k.trim() === m[1]!.trim())).length }));
+  return <aside><section className="pane"><h3>Contents</h3>{says && <p className="g">{says}</p>}<ol className="heads">{heads.map((h, i) => <li key={i} className={h.sub ? 'sub' : ''}><button className="lk" onClick={() => onPart(h.title)}>{h.title}</button></li>)}</ol></section>
+    {refs.length > 0 && <section className="pane"><h3>References</h3><ul className="cites">{refs.map((r) => <li key={r.key} className={r.times ? '' : 'un'}>{r.says}<small>{r.times ? `Cited ${r.times === 1 ? 'once' : `${r.times} times`}` : 'Listed, but not cited'}</small></li>)}</ul></section>}</aside>;
+}
+
+/** The titles of the slides, if the document has one page for each. */
+export function titlesOf(tex: string, pages: number): string[] {
+  const body = tex.replace(/(?<!\\)%.*$/gm, ''), main = plainTex(/\\title(?:\[[^\]]*\])?\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(body)?.[1] ?? '') || 'Title';
+  const all = [...body.matchAll(/\\maketitle|\\begin\{frame\}(?:<[^>]*>)?(?:\[[^\]]*\])*(?:\{((?:[^{}]|\{[^{}]*\})*)\})?([\s\S]*?)\\end\{frame\}/g)].map((m) => plainTex(m[1] ?? /\\frametitle\{((?:[^{}]|\{[^{}]*\})*)\}/.exec(m[2] ?? '')?.[1] ?? '') || (/^\\maketitle|\\titlepage/.test(m[0]) || /\\titlepage/.test(m[2] ?? '') ? main : ''));
+  if (/\\begin\{thebibliography\}/.test(body.slice(body.lastIndexOf('\\end{frame}')))) all.push('References'); // outside a frame it becomes a page of its own
+  return Array.from({ length: pages || all.length || 1 }, (_, i) => (all.length === pages || !pages ? all[i] : '') || `Slide ${i + 1}`);
+}
+export function Slides({ tex, pages, children }: { tex: string; pages: number; children: (page: number) => ReactNode }) {
+  const [at, setAt] = useState(1), titles = titlesOf(tex, pages), go = (n: number) => setAt((x) => Math.min(titles.length, Math.max(1, x + n)));
+  useEffect(() => { const h = (e: KeyboardEvent) => { if ((e.target as Element).closest?.('input, textarea, select, [role=tablist]') || e.metaKey || e.altKey) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1); } }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [titles.length]);
+  return <div className="deck"><ol>{titles.map((t, i) => <li key={i}><button aria-current={at === i + 1} onClick={() => setAt(i + 1)}><i>{i + 1}</i>{t}</button></li>)}</ol><div>{children(at)}<p className="row"><button className="b sm" disabled={at === 1} onClick={() => go(-1)}>Back</button><span className="g">{at} of {titles.length}</span><button className="b sm" disabled={at === titles.length} onClick={() => go(1)}>Next</button></p></div></div>;
+}

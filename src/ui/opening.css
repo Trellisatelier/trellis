@@ -1,0 +1,42 @@
+.load { position: fixed; inset: 0; z-index: 8; overflow: hidden; -webkit-app-region: drag; background: repeating-linear-gradient(90deg, transparent 0 27px, var(--warp) 27px 28px), var(--bg); transition: opacity .45s .45s; }
+.load button { -webkit-app-region: no-drag; }
+.load.out { opacity: 0; pointer-events: none; }
+.lat, .core { position: absolute; left: 50%; top: 43%; width: 2108px; height: 2108px; transform: translate(-50%, -50%); }
+.lat { mask: radial-gradient(42% 32%, #000 20%, transparent); transition: opacity 1.2s; opacity: .95; }
+.lat path { stroke: var(--faint); stroke-width: .17; }
+.lat g { animation: la 1.5s cubic-bezier(.3, .1, .2, 1) var(--d) both; }
+.lat .z { animation-name: lz; }
+@keyframes la { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+@keyframes lz { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+.lw { position: absolute; left: 50%; top: 43%; width: 0; height: 0; transition: transform .5s cubic-bezier(.5, 0, .2, 1); /* it lands before the page shows, so there is never a second logo */ }
+.core { left: 0; top: 0; transition: opacity .4s; }
+.ls { visibility: hidden; }
+.ls.on { visibility: visible; }
+.ls path { stroke-width: .66; stroke-dasharray: 0 var(--a) var(--w) 999px; }
+.ls path:nth-child(odd) { opacity: .72; }
+.ls path.lk0 { stroke: var(--bg); stroke-width: 6.6; opacity: 1; }
+.ls.on path { animation: ls 1.3s both; }
+@keyframes ls {
+  0% { stroke-dasharray: 0 0 0 999px; animation-timing-function: cubic-bezier(.4, 0, .7, .6); }
+  42% { stroke-dasharray: 0 0 var(--L) 999px; animation-timing-function: cubic-bezier(.5, 0, .1, 1); }
+  100% { stroke-dasharray: 0 var(--a) var(--w) 999px; }
+}
+.lw .knot { position: absolute; left: -111.6px; top: -111.6px; width: 223.2px; height: 223.2px; opacity: 0; transition: opacity .4s; }
+.full .lw .knot { opacity: 1; transition-delay: 1.15s; }
+.full .core { opacity: 0; transition-delay: 1.3s; }
+.full .lat { opacity: .3; }
+.out .lt0, .out .lg, .out .lat { opacity: 0; }
+.lt0, .lg { transition: opacity .3s; }
+.lt0 { position: absolute; left: 24px; right: 24px; top: calc(43% + 138px); text-align: center; }
+.lt0 h1 { font-size: 34px; letter-spacing: -.03em; opacity: 0; transform: translateY(8px); transition: opacity .5s .9s, transform .5s .9s; }
+.full .lt0 h1, .halt .lt0 h1 { opacity: 1; transform: none; }
+.lt0 p { display: table; margin: 6px auto 0; color: var(--mut); font-size: 15px; }
+.lt0 p, .lg li { background: var(--bg); border-radius: 8px; padding: 2px 9px; box-shadow: 0 0 10px 5px var(--bg); }
+.halt .lt0 p { color: var(--ink); }
+.lt0 > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+.lg { position: absolute; left: 24px; right: 24px; bottom: 34px; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 8px; padding: 0; list-style: none; font-size: 13px; }
+.lg li { display: flex; align-items: center; gap: 9px; color: var(--low); transition: color .5s; }
+.lg li.on { color: var(--ink); }
+.lg li.no { color: var(--ink); font-weight: 600; }
+.lg i { width: 3px; height: 15px; border-radius: 2px; background: var(--faint); transform: rotate(var(--r)); transition: background .5s; }
+.lg li.on i { background: var(--c); }

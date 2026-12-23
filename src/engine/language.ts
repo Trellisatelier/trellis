@@ -1,0 +1,5 @@
+/** The language the person reads, if they chose one other than English. The app speaks it, and agents write to the person in it. */
+let reads = '';
+export const writeIn = (tag: string | undefined) => { reads = tag && tag !== 'en' ? new Intl.DisplayNames(['en'], { type: 'language' }).of(tag) ?? '' : ''; };
+/** Added to what an agent is told. Documents keep their own language, because they are not always for the person alone. */
+export const forReader = () => (reads ? `\n\nTHE LANGUAGE OF THE PERSON\nThe person reads ${reads}. Write to them in ${reads}: everything you say to them, reasons, remarks, options, ideas, and the names, goals and checks of new steps. If they write to you in another language, use that one. This is about what you say to the person, not about documents: a document, its title and its headings are written in the language that its goal asks for, or else in the language that the project's question or goal is written in, even if that is not ${reads}. Never translate quotes, names of files, ids, code, or the fixed words of a form.` : '');

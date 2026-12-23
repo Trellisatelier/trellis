@@ -1,0 +1,25 @@
+// The project folder: every file, what it is, and where it came from.
+import { Fragment } from 'react';
+import { dash, filesOf, GROUPS, homeOf, isPdf, isTex, origin, type Group, type ProjectView, type Step, type Version } from '../shared/types.ts';
+import { app, list, place } from './bridge.ts';
+import { colorOf } from './Weave.tsx';
+
+export const Folder = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M3 18.5v-13h6l2.2 2.7H21v10.3z" /></svg>;
+const kind = (s: Step) => (s.finds ? 'List of sources' : s.codes ? 'Program' : s.runs ? 'Results of a program' : s.slides ? 'Slides' : isPdf(s.file) ? 'PDF' : isTex(s.file) ? 'LaTeX document' : /\.(csv|tsv)$/i.test(s.file) ? 'Data' : /\.(md|txt)$/i.test(s.file) ? 'Text' : /\.(png|jpe?g|heic|tiff?)$/i.test(s.file) ? 'Picture' : 'File');
+const HOLDS: Record<Group, string> = { steps: 'What the steps wrote, and your notes', papers: 'Papers you added, and copies of papers from your lists of sources', code: 'Every program', documents: 'LaTeX documents, their PDFs and their figures', data: 'Tables, pictures and other files', results: 'Numbers and figures that the programs made' };
+export function Files({ view, act, onOpen, onClose, onLeave }: { onLeave: () => void; view: ProjectView; act: (f: () => Promise<unknown>) => Promise<boolean>; onOpen: (id: string) => void; onClose: () => void }) {
+  const p = view.project, there = p.steps.filter((s) => p.versions[s.id]?.length), name = (id: string) => p.steps.find((s) => s.id === id)?.name ?? id, stem = (s: Step) => dash(s.file.replace(/\.[^.]+$/, ''));
+  /** The folders beside the file that belong to it, too. */
+  const more = (s: Step, v: Version) => (!v.files ? [] : !p.grouped ? [filesOf(s.file)] : s.runs ? [`results/${stem(s)}`, `code/${stem(s)}`] : []);
+  const row = (s: Step) => { const v = p.versions[s.id]!.at(-1)!, from = Object.keys(v.from), beside = more(s, v); return <tr key={s.id}><td><button className="lk" onClick={() => onOpen(s.id)}><i className="dot" style={{ background: colorOf(s) }} /> {s.file}</button>{v.pdf && <><br /><small className="g">and {s.file.replace(/tex$/i, 'pdf')}</small></>}{beside.length > 0 && <><br /><small className="g">{beside.length > 1 ? `and the folders ${list(beside)}` : `and the folder ${beside[0]}`}</small></>}</td><td>{kind(s)}{view.outside[s.id] && <><br /><small className="err">{view.outside[s.id] === 'edited' ? 'Changed outside Trellis' : 'No longer in the folder'}</small></>}</td><td>{v.n}</td>
+    <td className="g">{s.link ? `${origin(s)}, version ${v.origin}` : v.by === 'you' ? (v.n > 1 && s.kind === 'agent' ? 'Edited by you' : 'Added by you') : `Made by ${v.model}${from.length ? ` from ${list(from.map(name))}` : ''}`}</td></tr>; };
+  const copies = (p.papers ?? []).filter((x) => !p.steps.some((s) => s.file === x.file)), ran = there.some((s) => s.runs && p.versions[s.id]!.at(-1)!.files);
+  const copy = (x: { file: string }) => <tr key={x.file}><td>{x.file}</td><td>Paper</td><td /><td className="g">A copy that Trellis kept. No agent has read it.</td></tr>;
+  return (
+    <main className="sheet"><div className="edge" /><div className="dh plain"><div className="r"><div><h1>Project folder</h1><p className="g">{place(view.folder)}</p></div><div className="row"><button className="b here" onClick={() => void act(() => app.show(null))}>Show in Finder</button><button className="b" onClick={onLeave}>Remove project</button><button className="ib" aria-label="Close" onClick={onClose}>×</button></div></div></div>
+      <div className="scr"><div className="bd">{!p.grouped && <p className="why row">This project keeps its files side by side. Trellis can put them into folders: {list(GROUPS.map(String))}. Every file keeps its name, because programs and documents use it. <button className="b sm" onClick={() => void act(() => app.group())}>Put them into folders</button></p>}<table className="fls"><thead><tr><th>File</th><th>What it is</th><th>Version</th><th>Where it came from</th></tr></thead><tbody>
+        <tr><td>.trellis</td><td>Project record</td><td /><td className="g">Connections, versions and approvals. It is a hidden folder. Please keep it with the files.</td></tr>
+        {p.grouped ? GROUPS.map((g) => { const of = there.filter((s) => homeOf(s) === g), own = g === 'papers' ? copies : []; return (of.length > 0 || own.length > 0 || (g === 'results' && ran)) && <Fragment key={g}><tr className="grp"><th colSpan={4} scope="rowgroup"><Folder /> {g} <small className="g">{HOLDS[g]}</small></th></tr>{of.map(row)}{own.map(copy)}{g === 'results' && there.filter((s) => s.runs && p.versions[s.id]!.at(-1)!.files).map((s) => <tr key={s.id}><td>{stem(s)}</td><td>Folder</td><td>{p.versions[s.id]!.at(-1)!.n}</td><td className="g">From the program of {s.name}</td></tr>)}</Fragment>; }) : <>{there.map(row)}{copies.map(copy)}</>}
+      </tbody></table><p className="g">Drafts that wait for you are not here yet. A file you change here yourself is noticed, and nothing runs until you choose what counts.</p></div></div></main>
+  );
+}

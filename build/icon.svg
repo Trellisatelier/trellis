@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d2458"/><stop offset="1" stop-color="#130e27"/></linearGradient><clipPath id="c"><rect x="100" y="100" width="824" height="824" rx="185.4"/></clipPath></defs>
+<rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#g)"/>
+<path d="M134 100V924M176 100V924M218 100V924M260 100V924M302 100V924M344 100V924M386 100V924M428 100V924M470 100V924M512 100V924M554 100V924M596 100V924M638 100V924M680 100V924M722 100V924M764 100V924M806 100V924M848 100V924M890 100V924" clip-path="url(#c)" stroke="#ffffff" stroke-opacity=".045" stroke-width="3"/>
+<g transform="translate(231.2 231.2) scale(15.6)" stroke-linecap="round" stroke-width="4.6"><path d="M3 12 24 33M12 3 33 24M3 24 12 33M24 3 33 12" stroke="#7263e6"/><path d="M3 12 12 3M3 24 24 3M12 33 33 12M24 33 33 24" stroke="#b3a8ff"/></g>
+</svg>
