@@ -30,6 +30,7 @@ import { kit, Runner } from '../engine/run.ts';
 import { Pilot } from '../engine/pilot.ts';
 import { propose } from '../engine/template.ts';
 import { usualOf } from '../shared/plan.ts';
+import { buildUpdateInfo, checkForUpdates, detectInstallMethod, isTrustedReleaseUrl } from '../shared/updates.ts';
 import { leads, maker, PROGRAMS, SERVICES } from '../shared/who.ts';
 import type { AgentInfo, Api, Card, Choice, Part, ProjectView, Program, Provider, Ready, Signing, Skill, Usual } from '../shared/types.ts';
 import { dash } from '../shared/types.ts';
@@ -42,7 +43,7 @@ const deciders = (s: Store): Choice[] => { const u = usualOf(known, readSettings
 /** One open window: the one on this computer, or a page on another device. Each has its own open project. */
 type Seat = { tell: (channel: string, value: unknown) => void; away: boolean; store?: Store | undefined; /** Folders and files the person picked, or the app suggested. */ allowed: Set<string> };
 /** What only the person at this computer can do: its windows, its sign-ins and its devices. */
-const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear']);
+const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'openUpdatePage']);
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 type Kept = { /** Runs on other computers that were started here. */ jobs?: string[]; last?: string; home?: string; /** What the person reads. */ language?: string; usual?: Usual; accounts?: Signs; /** Projects opened on this computer, the latest first. */ recent?: { id: string; folder: string; name: string }[] };
@@ -50,7 +51,13 @@ const readSettings = (): Kept => { try { return JSON.parse(readFileSync(settings
 const keep = (x: Kept) => { const all = { ...readSettings(), ...x }; mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(settingsFile(), JSON.stringify(all)); };
 const remember = ({ folder, project: { id, name } }: Store, away: boolean) => keep({ ...(away ? {} : { last: folder }), recent: [{ id, folder, name }, ...(readSettings().recent ?? []).filter((r) => r.folder !== folder && (r.id !== id || existsSync(r.folder)))] }); // a project that moved is listed once, a copy twice
 const homeFolder = () => readSettings().home ?? process.env.TRELLIS_HOME ?? join(homedir(), 'Documents', 'Trellis');
-const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear']);
+const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'openUpdatePage']);
+const installMethodOf = () => {
+  let resolved = process.execPath;
+  try { resolved = realpathSync(process.execPath); } catch { /* ignore */ }
+  const caskroomExists = existsSync('/opt/homebrew/Caskroom/trellis') || existsSync('/usr/local/Caskroom/trellis');
+  return detectInstallMethod({ isPackaged: app.isPackaged, execPath: process.execPath, resolvedExecPath: resolved, caskroomExists });
+};
 
 export const busy = () => runner.busy || pilot.busy;
 let devices: Devices;
@@ -344,6 +351,12 @@ export function answer(window: () => BrowserWindow | undefined) {
     async microphoneSettings() { await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'); },
     async voice(get) { if (get) void voice.download(); const v = voice.view(); if (v.state === 'ready') voice.warm(); return v; },
     async hear(sound) { return voice.hear(sound); },
+    async updateInfo() { return buildUpdateInfo(app.getVersion(), installMethodOf()); },
+    async checkUpdates() { return checkForUpdates({ currentVersion: app.getVersion(), installMethod: installMethodOf() }); },
+    async openUpdatePage(url) {
+      if (!isTrustedReleaseUrl(url)) throw new Plain('That link is not a trusted Trellis release page.');
+      await shell.openExternal(url);
+    },
   };
 
   return api;

@@ -316,6 +316,17 @@ textarea::placeholder, input::placeholder { color: var(--mut); opacity: 1; }
 /* other devices */
 .pair { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 18px 26px; align-items: start; padding: 20px; border: 1px solid var(--ac); border-radius: 12px; background: var(--card); margin-bottom: 22px; } .pair > img { width: 208px; image-rendering: pixelated; background: #fff; border-radius: 8px; padding: 8px; } .pair > :is(.seg, .row, h2, .dfl, p) { grid-column: 1 / -1; justify-self: start; } .pair > .dfl { justify-self: stretch; background: var(--bg); } .pair > div:not([class]) { display: grid; gap: 10px; justify-items: start; } .pair .why { margin: 0; } .why.come { border-inline-start: 3px solid var(--codex); } .pair .code { display: inline-block; padding: 1px 8px; border-radius: 6px; background: var(--tint); font: 700 17px/1.35 var(--mono); letter-spacing: .06em; white-space: nowrap; } .addr { font: 14px/1.4 var(--mono); overflow-wrap: anywhere; user-select: all; } .row.start { justify-content: flex-start; margin-top: 10px; }
 .devs { margin-top: 6px; } .tailscale-sec { margin-top: 24px; } .tailscale-sec > h2 { margin: 0 0 10px; } .pair .tailscale-sec { margin-top: 0; } .join form { display: grid; gap: 14px; width: min(400px, 100%); text-align: start; margin-top: 8px; } .join .b { text-align: center; }
+.upd-card { margin-top: 0; display: grid; gap: 8px; }
+.upd-state { margin-top: 16px; display: grid; gap: 10px; justify-items: start; }
+.upd-avail { border-color: var(--ac); }
+.upd-meta { width: 100%; display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
+.upd-notes { width: 100%; display: grid; gap: 6px; }
+.upd-notes h3, .upd-how h3 { font-size: 14.5px; margin: 0; }
+.upd-notes ul { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; font-size: 13.5px; }
+.upd-how { width: 100%; display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.upd-cmd { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 12px; border-radius: 8px; background: var(--tint); border: 1px solid var(--line); }
+.upd-cmd code { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
+.upd-caveat { margin: 2px 0 0; width: 100%; display: grid; gap: 4px; font-size: 13px; }
 p.cut { position: fixed; z-index: 20; inset: auto 12px calc(12px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 560px; padding: 11px 16px; border-radius: 10px; background: #f1c251; color: #211a40; font: 600 14px/1.45 var(--ui); text-align: center; } p.cut[hidden] { display: none; }
 [data-away] :is(.here, .mic[aria-label^=Speak]) { display: none; } [data-away] .top { padding-inline-start: 18px; } /* only at the computer where Trellis runs; a phone has a microphone on its keyboard */
 .bin { position: absolute; inset-inline-end: 8px; display: grid; place-items: center; }

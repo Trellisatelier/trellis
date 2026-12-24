@@ -13,6 +13,7 @@ import { CHOICES, choose, chosen, colors, fontOf, FONTS, isFamily, still, THEMES
 import { previewPreset, type PresetDiffRow, type PresetPreview } from './review.ts';
 import { focusSettingInContainer, nextSearchIndex, searchSettings, type SettingEntry } from './settingsSearch.ts';
 import { Library } from './Skills.tsx';
+import { UpdatesPanel } from './Updates.tsx';
 import { Weave } from './Weave.tsx';
 import { hue, nameOf, PROGRAMS } from '../shared/who.ts';
 import { Add, Models } from './Connect.tsx';
@@ -26,7 +27,7 @@ type Props = {
   /** How many projects there are, so that the list is read again. */ count: number;
   begin: keyof typeof SECTIONS; onLanguage: (tag: string) => void;
 };
-const SECTIONS = { agents: 'Agents and models', skills: 'Skills', look: 'Appearance', folders: 'Project folders', ...(away ? {} : { devices: 'Devices' }) };
+const SECTIONS = { agents: 'Agents and models', skills: 'Skills', look: 'Appearance', folders: 'Project folders', ...(away ? {} : { devices: 'Devices' }), updates: 'Updates' };
 const K = (s: TemplateStringsArray) => s[0]!;
 
 export { previewPreset, type PresetDiffRow, type PresetPreview };
@@ -195,7 +196,7 @@ export function Settings(p: Props) {
         {Object.entries(SECTIONS).map(([k, name]) => <button key={k} aria-pressed={at === k} onClick={() => { setAt(k as typeof at); setHighlightedId(null); }}>{name}</button>)}
       </nav>
       <div className="in" ref={contentRef}>{p.error && <p className="err" role="alert">{p.error}</p>}
-        {at === 'agents' ? <Agents {...p} hit={hit} /> : at === 'skills' ? <Library view={p.view} act={p.act} highlightedId={highlightedId} /> : at === 'look' ? <Appearance onLanguage={p.onLanguage} act={p.act} hit={hit} /> : at === 'devices' ? <DeviceList highlightedId={highlightedId} /> : <Places {...p} hit={hit} />}</div>
+        {at === 'agents' ? <Agents {...p} hit={hit} /> : at === 'skills' ? <Library view={p.view} act={p.act} highlightedId={highlightedId} /> : at === 'look' ? <Appearance onLanguage={p.onLanguage} act={p.act} hit={hit} /> : at === 'devices' ? <DeviceList highlightedId={highlightedId} /> : at === 'updates' ? <UpdatesPanel highlightedId={highlightedId} /> : <Places {...p} hit={hit} />}</div>
     </div></main>
   );
 }

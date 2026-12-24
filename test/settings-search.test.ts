@@ -39,6 +39,7 @@ test('Settings search matches named settings across all categories with accurate
     { query: 'skills', topId: 'skills-library', category: 'skills' },
     { query: 'default project folder', topId: 'folders-home', category: 'folders' },
     { query: 'tailscale', topId: 'devices-tailscale', category: 'devices' },
+    { query: 'updates', topId: 'updates-app', category: 'updates' },
   ];
 
   for (const c of cases) {
@@ -99,7 +100,8 @@ test('Every searchable setting ID maps to a real data-setting-id target in Setti
   const settingsSrc = readFileSync(new URL('../src/ui/Settings.tsx', import.meta.url), 'utf8');
   const skillsSrc = readFileSync(new URL('../src/ui/Skills.tsx', import.meta.url), 'utf8');
   const devicesSrc = readFileSync(new URL('../src/ui/Devices.tsx', import.meta.url), 'utf8');
-  const combined = `${settingsSrc}\n${skillsSrc}\n${devicesSrc}`;
+  const updatesSrc = readFileSync(new URL('../src/ui/Updates.tsx', import.meta.url), 'utf8');
+  const combined = `${settingsSrc}\n${skillsSrc}\n${devicesSrc}\n${updatesSrc}`;
 
   const dynamicLookIds = new Set(Object.keys(CHOICES).map((k) => `look-${k}`));
   for (const entry of SETTINGS_INDEX) {

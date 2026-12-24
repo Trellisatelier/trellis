@@ -506,6 +506,42 @@ export type Api = {
   voice(get?: boolean): Promise<VoiceView>;
   /** What was said, as text. sound: 16 kHz, one channel. It is recognized on this computer and never saved. */
   hear(sound: Float32Array): Promise<string>;
+  /** Current Trellis app version and installation method (no network request). */
+  updateInfo(): Promise<UpdateInfo>;
+  /** User-initiated check against Trellisatelier/trellis GitHub Releases (never downloads or installs). */
+  checkUpdates(): Promise<UpdateCheckResult>;
+  /** Opens a strictly validated Trellisatelier release or Homebrew tap page in the user's browser. */
+  openUpdatePage(url: string): Promise<void>;
+};
+
+export type InstallMethod = 'homebrew' | 'homebrew-likely' | 'dmg' | 'source';
+export type UpdateInfo = {
+  currentVersion: string;
+  installMethod: InstallMethod;
+  releasesUrl: string;
+  homebrewTapUrl: string;
+  upgradeCommand: string;
+  autoInstallSupported: false;
+};
+export type ReleaseSummary = {
+  version: string;
+  tag: string;
+  name: string;
+  publishedAt: string;
+  url: string;
+  highlights: string[];
+  dmgAsset: { name: string; url: string; size: number; sha256?: string } | null;
+  adhocNotice: boolean;
+};
+export type UpdateCheckResult = {
+  status: 'up-to-date' | 'update-available' | 'offline' | 'error';
+  currentVersion: string;
+  installMethod: InstallMethod;
+  checkedAt: string;
+  latest: ReleaseSummary | null;
+  message: string;
+  releasesUrl: string;
+  homebrewTapUrl: string;
 };
 
 /** The speech model. part: how much of it is downloaded, from 0 to 1. */

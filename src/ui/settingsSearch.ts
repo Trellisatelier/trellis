@@ -1,7 +1,7 @@
 // Searchable registry and keyboard navigation helpers for Trellis Settings.
 // Pure logic (no DOM/Electron runtime required for matching/ranking) so every path is unit-testable.
 
-export type SettingsCategory = 'agents' | 'skills' | 'look' | 'folders' | 'devices';
+export type SettingsCategory = 'agents' | 'skills' | 'look' | 'folders' | 'devices' | 'updates';
 
 export const CATEGORY_LABELS: Record<SettingsCategory, string> = {
   agents: 'Agents and models',
@@ -9,6 +9,7 @@ export const CATEGORY_LABELS: Record<SettingsCategory, string> = {
   look: 'Appearance',
   folders: 'Project folders',
   devices: 'Devices',
+  updates: 'Updates',
 };
 
 export type SettingEntry = {
@@ -72,6 +73,9 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   // Devices (only on the host computer)
   entry('devices-add', 'devices', 'Add a device', 'Connect a phone, tablet, or other computer to use this Trellis', kw`device|phone|tablet|remote|qr|network|mobile|pair|connect`, true),
   entry('devices-tailscale', 'devices', 'Tailscale', 'Reach Trellis from anywhere over your private Tailscale network', kw`tailscale|vpn|anywhere|remote|private network`, true),
+
+  // Updates
+  entry('updates-app', 'updates', 'App updates', 'Check for newer stable Trellis releases and see how to update safely', kw`update|updates|version|upgrade|release|releases|homebrew|brew|dmg|latest|new version|check for updates`),
 ];
 
 const QUICK_IDS = ['look-theme', 'look-size', 'look-motion', 'look-language', 'agents-defaults', 'folders-home'];
