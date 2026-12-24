@@ -71,16 +71,20 @@ function pdfText(name: string, data: Buffer): string {
   return text;
 }
 
-const SIDE = 1200, PAGES = `ObjC.import('PDFKit');ObjC.import('AppKit');function run(a){const d=$.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(a[0])),n=Number(d.pageCount),out=[];for(let i=0;i<n;i++){const p=d.pageAtIndex(i);out.push(ObjC.unwrap(p.string)||'');if(i<Number(a[1])){const b=p.boundsForBox(0),k=${SIDE}/Math.max(b.size.width,b.size.height),r=$.NSBitmapImageRep.imageRepWithData(p.thumbnailOfSizeForBox($.NSMakeSize(b.size.width*k,b.size.height*k),0).TIFFRepresentation);r.representationUsingTypeProperties(4,$({})).writeToFileAtomically(a[0]+'-'+(i+1)+'.png',false)}}return JSON.stringify(out)}`;
+const SIDE = 1200, PAGES = `ObjC.import('PDFKit');ObjC.import('AppKit');function run(a){const d=$.PDFDocument.alloc.initWithURL($.NSURL.fileURLWithPath(a[0])),n=Number(d.pageCount),out=[];for(let i=0;i<n;i++){const p=d.pageAtIndex(i);out.push(ObjC.unwrap(p.string)||'');if(i<Number(a[1])){const b=p.boundsForBox(0),k=(Number(a[2])||${SIDE})/Math.max(b.size.width,b.size.height),r=$.NSBitmapImageRep.imageRepWithData(p.thumbnailOfSizeForBox($.NSMakeSize(b.size.width*k,b.size.height*k),0).TIFFRepresentation);r.representationUsingTypeProperties(4,$({})).writeToFileAtomically(a[0]+'-'+(i+1)+'.png',false)}}return JSON.stringify(out)}`;
 /** The text of every page of a PDF that a program here made, and pictures of the first ones. Nothing if macOS cannot read it. */
-export async function seePages(pdf: Buffer, most: number, signal: AbortSignal): Promise<{ texts: string[]; pictures: Buffer[] }> {
+export async function seePages(pdf: Buffer, most: number, signal: AbortSignal, side = SIDE): Promise<{ texts: string[]; pictures: Buffer[] }> {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'trellis-look-'))), at = join(dir, 'a.pdf');
   try {
     writeFileSync(at, pdf);
-    const { out } = await run('/usr/bin/sandbox-exec', ['-p', box([dir]), '/usr/bin/osascript', '-l', 'JavaScript', '-e', PAGES, at, String(most)], { cwd: dir, signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) }), texts = JSON.parse(out) as string[], pictures: Buffer[] = [];
+    const { out } = await run('/usr/bin/sandbox-exec', ['-p', box([dir]), '/usr/bin/osascript', '-l', 'JavaScript', '-e', PAGES, at, String(most), String(side)], { cwd: dir, signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]) }), texts = JSON.parse(out) as string[], pictures: Buffer[] = [];
     for (let i = 1; i <= Math.min(most, texts.length); i++) try { pictures.push(readFileSync(`${at}-${i}.png`)); } catch { break; }
     return { texts, pictures };
   } catch { signal.throwIfAborted(); return { texts: [], pictures: [] }; } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+/** Renders every slide of a PDF deck as PNG images for scroll-synchronized slide viewing. */
+export async function renderSlides(pdf: Buffer, signal: AbortSignal): Promise<Buffer[]> {
+  return (await seePages(pdf, 120, signal, 1600)).pictures;
 }
 
 const SCANNED = '(The words on this page were recognized in a picture of it. Some may be wrong.)';

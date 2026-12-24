@@ -40,11 +40,17 @@ export const DATA = 'school,group,before,after\nAdams,moved,90.0,92.0\nBaker,mov
 /** Two programs that calculate the same two numbers in different ways. The first also draws a figure. */
 export const FIRST = `import pandas as pd, matplotlib.pyplot as plt
 from trellis import rules, value, figure
+# %% Read the data
+# Every row is used. The change is after minus before, in percentage points.
 rules('All rows of attendance.csv are used. A change is after minus before, in percentage points.')
 d = pd.read_csv('attendance.csv'); d['change'] = d.after - d.before
+# %% Compare the two groups
+# The mean change of the schools that moved, minus the mean change of those that stayed.
 m = d.groupby('group').change.mean()
 value('moved_change', m['moved'], 'Mean change in rows with group = moved', metric='change', unit='points', condition='moved')
 value('difference', m['moved'] - m['stayed'], 'moved_change minus the same mean for group = stayed', metric='difference', unit='points', condition='moved', baseline='stayed')
+# %% Draw the result
+# One bar for each group shows its mean change.
 fig, ax = plt.subplots(figsize=(5, 3)); ax.bar(m.index, m.values, color=['#2f6f8f', '#b9853b']); ax.set_ylabel('Change in attendance (points)')
 figure(fig, 'change', 'Mean change in attendance by group')
 `;

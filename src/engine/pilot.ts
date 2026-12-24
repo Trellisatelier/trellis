@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { agentOf, form, type Agents } from '../agents/agent.ts';
 import { readCode } from '../shared/code.ts';
 import { letter, readChoice } from '../shared/choice.ts';
-import { ALLOWED, apply, lacking, leftToYou, NUMBERS, PDF_MADE, QUOTES, RAN, READS, RECOMPUTED, REFERENCES, settingsOf, SOURCES, verdict, VERDICTS } from '../shared/plan.ts';
+import { ALLOWED, apply, lacking, leftToYou, NUMBERS, ofStages, PDF_MADE, QUOTES, RAN, READS, RECOMPUTED, REFERENCES, settingsOf, SOURCES, verdict, VERDICTS } from '../shared/plan.ts';
 import { parse } from '../shared/sources.ts';
 import { maker } from '../shared/who.ts';
 import { Plain, type Attempt, type Choice, type Decision, type Step } from '../shared/types.ts';
@@ -109,7 +109,7 @@ export class Pilot {
   }
 
   private async draft(store: Store, step: Step, a: Attempt, by: Choice, signal: AbortSignal, job: Job) {
-    const id = step.id, s = store.told(a), doc = store.draft(id), planning = plansProgram(s, store.project.steps), mine = a.results.some((r) => r.by !== 'program') ? [] : [...(s.checks ?? []), ...(planning ? [ALLOWED] : [])];
+    const id = step.id, s = store.told(a), doc = store.draft(id), planning = plansProgram(s, store.project.steps), mine = a.results.some((r) => r.by !== 'program') ? [] : [...(s.checks ?? []), ...(planning ? [ALLOWED] : []), ...ofStages(s, store.project.steps)];
     const found = s.finds ? parse(doc).list.map((f) => f.key) : [], options = s.picks ? (readChoice(doc)?.options ?? []).map((_, i) => letter(i)) : [], away = !!s.codes && !!readCode(doc).apart, hard = a.results.filter((r) => !r.pass && HARD.has(r.check)).map((r) => r.check), back = this.since(store, id, 'change') < CHANGES;
     const files = s.runs ? store.made(id, 'draft') : {}, mark = newMark(), question = store.project.steps.find((x) => x.file.endsWith('Question.md') && store.current(x.id));
     const can = [

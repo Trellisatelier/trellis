@@ -1,10 +1,13 @@
 // Each kind of work has a page of its own. Which one a step gets follows from what it does, so it is the same in every plan.
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { readCode, RESULTS } from '../shared/code.ts';
-import { heading, modelsOf, near, RECOMPUTED, verdict } from '../shared/plan.ts';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { opened, readCode, readResults, readStages, RESULTS } from '../shared/code.ts';
+import { COVERED, DESCRIBED, heading, modelsOf, near, RECOMPUTED, STAGED, verdict } from '../shared/plan.ts';
 import { parse } from '../shared/sources.ts';
-import { isTex, type Job, type Result, type Section, type Step, type There } from '../shared/types.ts';
+import { isTex, type Job, type RegionBox, type Result, type RevisionTarget, type Section, type Step, type There } from '../shared/types.ts';
+import { describeRegion } from '../shared/revision.ts';
+import { REGION_PRESETS } from './DeckEditor.tsx';
 import { app, away, list } from './bridge.ts';
+import { mostVisibleSlide, standalonePythonNote } from './review.ts';
 import { Words } from './Sheet.tsx';
 import { colorOf } from './Weave.tsx';
 
@@ -21,7 +24,7 @@ export const PAGES: Record<Kind, { tab: string; main: Part[]; side: Part[] }> = 
   library: { tab: 'Sources', main: [['list', 'The sources it found', 'Each with authors, year, how often it is cited and why it was chosen. You keep the ones you want.']], side: [['lines', 'The source you select', 'Its abstract, its page on the web, and a free copy if there is one.']] },
   review: { tab: 'Review', main: [['lines', 'The text', 'Beside each paragraph you see what it rests on.']], side: [['list', 'Sources it uses', 'How often each one is cited, and which are not used at all.']] },
   plan: { tab: 'Plan', main: [['cards', 'The plan, part by part', 'For example the question, the data, the method, the main measure, and what would speak against the idea.']], side: [['lock', 'Locked once you approve', 'Results that come later cannot change the plan. Only you can unlock it, and the reason is kept.']] },
-  program: { tab: 'Program', main: [['code', 'The program', 'Written by {worker} and read by {checker}. You read it too, and nothing runs until you approve it.']], side: [['lines', 'What it does', 'Step by step, in plain words.'], ['list', 'Where it runs', 'In Trellis on this Mac, or on your own hardware, and what has to be installed there.']] },
+  program: { tab: 'Program', main: [['lines', 'How it works', 'Stage by stage, in plain words, with the part of the plan that each one carries out. {checker} compares the words with the code. Nothing runs until you approve it.'], ['list', 'What comes out', 'Every number and figure, with its meaning.']], side: [['code', 'The program', 'Written by {worker}. You can open the code of each stage, or read all of it.'], ['list', 'Where it runs', 'In Trellis on this Mac, or on your own hardware, and what has to be installed there.']] },
   running: { tab: 'Run', main: [['chart', 'Figures', 'Drawn by the approved program. It is run exactly as it is.'], ['lines', 'The report', 'Written from the results only. A program compares every number in it.']], side: [['table', 'Numbers', 'If the program runs here, {checker} writes one of its own and both must agree. If it needs your own hardware, you run it there and bring the results back.']] },
   coding: { tab: 'Code', main: [['code', 'The program', 'Written by {worker}. {checker} writes a second one without seeing it, and you can read both.'], ['lines', 'What it printed', 'Remarks about the data, as the program ran.']], side: [['table', 'Numbers, calculated twice', 'Each number from both programs, side by side. A difference is marked.'], ['chart', 'Figures', 'Drawn by the program.']] },
   results: { tab: 'Results', main: [['lines', 'The findings', 'Beside each paragraph you see which calculation it rests on.']], side: [['table', 'Numbers it can use', 'All numbers of the program. Those in the text are marked.'], ['chart', 'Figures', 'The figures of the program.']] },
@@ -36,7 +39,7 @@ export const PAGES: Record<Kind, { tab: string; main: Part[]; side: Part[] }> = 
 
 /** The same where no second agent checks the step. */
 const ALONE: Partial<Record<Kind, { tab: string; main: Part[]; side: Part[] }>> = {
-  program: { ...PAGES.program, main: [['code', 'The program', 'Written by {worker}. You read it, and nothing runs until you approve it.']] },
+  program: { ...PAGES.program, main: [['lines', 'How it works', 'Stage by stage, in plain words, with the part of the plan that each one carries out. Nothing runs until you approve it.'], PAGES.program.main[1]!] },
   running: { ...PAGES.running, side: [['table', 'Numbers', 'From the approved program. If it runs here, it runs twice and must give the same numbers. If it needs your own hardware, you run it there and bring the results back.']] },
   coding: { ...PAGES.coding, main: [['code', 'The program', 'Written by {worker}. You can read it.'], PAGES.coding.main[1]!], side: [['table', 'Numbers', 'Each number that the program calculated.'], PAGES.coding.side[1]!] },
   choice: { ...PAGES.choice, side: [['lines', 'What the agent would choose', '{worker} says what it would choose, and why.']] },
@@ -45,13 +48,13 @@ const ALONE: Partial<Record<Kind, { tab: string; main: Part[]; side: Part[] }>> 
 type Box = [number, number, number, number, 1?];
 const rows = (list: [number, number, 1?][], gap = 13): Box[] => list.map(([x, w, on], i) => [x, 8 + i * gap, w, 5, on]);
 const DRAWN: Record<Draw, Box[]> = {
-  lines: rows([[8, 150], [8, 178], [8, 166], [8, 120], [8, 172], [8, 90]]), code: rows([[8, 60, 1], [8, 92], [8, 74, 1], [22, 110], [22, 84], [36, 70, 1]]),
-  table: [0, 1, 2, 3, 4].flatMap((r): Box[] => [[8, 8 + r * 16, 70, 5], [104, 8 + r * 16, 30, 5, 1], [150, 8 + r * 16, 30, 5, 1]]), chart: [[14, 6, 2, 74], [14, 78, 172, 2], [34, 44, 22, 34, 1], [72, 26, 22, 52, 1], [110, 36, 22, 42, 1], [148, 14, 22, 64, 1]],
-  list: [0, 1, 2, 3].flatMap((r): Box[] => [[8, 8 + r * 20, 9, 9, 1], [26, 7 + r * 20, 130 - r * 14, 5], [26, 15 + r * 20, 70, 3]]), cards: [[8, 6, 86, 36], [106, 6, 86, 36], [8, 50, 86, 36], [106, 50, 86, 36], [16, 13, 40, 4, 1], [114, 13, 40, 4, 1], [16, 57, 40, 4, 1], [114, 57, 40, 4, 1]],
-  page: [[62, 2, 76, 88], [76, 12, 48, 4, 1], [70, 24, 60, 3], [70, 31, 60, 3], [70, 38, 44, 3], [70, 50, 60, 22, 1], [70, 78, 52, 3]], slide: [[22, 4, 156, 84], [36, 16, 84, 6, 1], [36, 34, 62, 4], [36, 46, 70, 4], [36, 58, 54, 4], [122, 34, 42, 40, 1]], timeline: [[13, 8, 1.5, 76], ...[0, 1, 2, 3].flatMap((r): Box[] => [[9, 7 + r * 21, 9, 9, 1], [28, 6 + r * 21, 36, 5, 1], [28, 14 + r * 21, 130 - r * 16, 4]])], lock: [[84, 38, 32, 26, 1], [90, 20, 4, 18], [106, 20, 4, 18], [90, 18, 20, 4]],
+  lines: rows([[11, 150], [11, 178], [11, 166], [11, 120], [11, 172], [11, 90]]), code: rows([[36, 60, 1], [36, 92], [36, 74, 1], [50, 110], [50, 84], [64, 70, 1]]),
+  table: [0, 1, 2, 3, 4].flatMap((r): Box[] => [[14, 8 + r * 16, 70, 5], [110, 8 + r * 16, 30, 5, 1], [156, 8 + r * 16, 30, 5, 1]]), chart: [[14, 6, 2, 74], [14, 78, 172, 2], [34, 44, 22, 34, 1], [72, 26, 22, 52, 1], [110, 36, 22, 42, 1], [148, 14, 22, 64, 1]],
+  list: [0, 1, 2, 3].flatMap((r): Box[] => [[26, 8 + r * 20, 9, 9, 1], [44, 7 + r * 20, 130 - r * 14, 5], [44, 15 + r * 20, 70, 3]]), cards: [[8, 6, 86, 36], [106, 6, 86, 36], [8, 50, 86, 36], [106, 50, 86, 36], [16, 13, 40, 4, 1], [114, 13, 40, 4, 1], [16, 57, 40, 4, 1], [114, 57, 40, 4, 1]],
+  page: [[62, 2, 76, 88], [76, 12, 48, 4, 1], [70, 24, 60, 3], [70, 31, 60, 3], [70, 38, 44, 3], [70, 50, 60, 22, 1], [70, 78, 52, 3]], slide: [[22, 4, 156, 84], [36, 16, 84, 6, 1], [36, 34, 62, 4], [36, 46, 70, 4], [36, 58, 54, 4], [122, 34, 42, 40, 1]], timeline: [[29, 8, 1.5, 76], ...[0, 1, 2, 3].flatMap((r): Box[] => [[25, 7 + r * 21, 9, 9, 1], [44, 6 + r * 21, 36, 5, 1], [44, 14 + r * 21, 130 - r * 16, 4]])], lock: [[84, 38, 32, 26, 1], [90, 20, 4, 18], [106, 20, 4, 18], [90, 18, 20, 4]],
 };
 const FRAME = new Set<Draw>(['cards', 'page', 'slide']);
-export const Sketch = ({ d }: { d: Draw }) => <svg className="sketch" viewBox="0 0 200 92" preserveAspectRatio="xMinYMid" aria-hidden="true">{DRAWN[d].map(([x, y, w, h, on], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={h > 20 ? 4 : 1.500} className={h > 30 && FRAME.has(d) && !on ? 'fr' : on ? 'on' : ''} />)}</svg>;
+export const Sketch = ({ d }: { d: Draw }) => <svg className="sketch" viewBox="0 0 200 92" preserveAspectRatio="xMidYMid meet" aria-hidden="true">{DRAWN[d].map(([x, y, w, h, on], i) => <rect key={i} x={x} y={y} width={w} height={h} rx={h > 20 ? 4 : 1.500} className={h > 30 && FRAME.has(d) && !on ? 'fr' : on ? 'on' : ''} />)}</svg>;
 
 const AS: Record<Section['show'], Draw> = { text: 'lines', list: 'list', table: 'table', cards: 'cards', timeline: 'timeline' };
 /** The page of a step that has made nothing yet: what it will do, and how the page will look. */
@@ -77,17 +80,30 @@ const Figures = ({ made, urls }: { made: Made | null; urls: Record<string, strin
 
 const PY = /(#[^\n]*)|("""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|\b(and|as|assert|break|class|continue|def|del|elif|else|except|False|finally|for|from|global|if|import|in|is|lambda|None|not|or|pass|raise|return|True|try|while|with|yield)\b/g;
 /** A program with line numbers. */
-export function Code({ text }: { text: string }) {
+export function Code({ text, from = 1 }: { text: string; /** The number of its first line. */ from?: number }) {
   const out: ReactNode[] = []; let at = 0;
   for (const m of text.matchAll(PY)) { out.push(text.slice(at, m.index), <span key={m.index} className={m[1] ? 'cm' : m[2] ? 'st' : 'kw'}>{m[0]}</span>); at = m.index + m[0].length; }
-  return <div className="code"><pre className="ln" aria-hidden="true">{text.split('\n').map((_, i) => i + 1).join('\n')}</pre><pre>{out}{text.slice(at)}</pre></div>;
+  return <div className="code"><pre className="ln" aria-hidden="true">{text.split('\n').map((_, i) => i + from).join('\n')}</pre><pre>{out}{text.slice(at)}</pre></div>;
 }
 
-/** A program that has not been run: what it does and where, beside its text. */
-export function Written({ text, onSave }: { text: string; /** Saves everything it needs to run somewhere else. */ onSave?: (() => void) | undefined }) {
-  const { says, apart, packages, hands, differs } = readCode(text);
-  return <div className="desk"><div><Code text={text} /></div><aside>{differs.length > 0 && <section className="pane differs"><h3>Where it differs from the plan</h3><ul>{differs.map((d) => <li key={d}>{d}</li>)}</ul><p className="g">By approving the program you agree to this.</p></section>}{says && <section className="pane"><h3>What it does</h3><p className="said">{says}</p></section>}
-    <section className="pane"><h3>Where it runs</h3><p>{apart ? 'On your own hardware. You run it there and bring the results back.' : 'In Trellis, on this Mac. It can open only its files, and not the internet.'}</p>{packages && <p className="g">It needs {packages}.</p>}{onSave && <><p className="g">To run it without Trellis, save a folder with the program, its files, the exact versions it needs, and how to run it.</p><button className="b" onClick={onSave}>Save the folder</button></>}</section>{hands.length > 0 && <section className="pane"><h3>What it hands over</h3><p>{list(hands.map((h) => h.replaceAll('_', ' ')))}</p><p className="g">A run that ends without one of these does not count.</p></section>}</aside></div>;
+const DOUBTS: Record<string, string> = { [COVERED]: 'What is missing from the plan', [DESCRIBED]: 'A description does not fit its code', [STAGED]: 'Something is not described' };
+/** What goes into a program, what happens there stage by stage, and what comes out. What goes in and out is read from the program itself. */
+function Works({ text, files, results, by, onFix }: { text: string; files: string[]; results: Result[]; by: string | undefined; onFix?: ((r: Result) => void) | undefined }) {
+  const { stages } = readStages(text), { values, figures, rules, open } = readResults(text), uses = opened(text, files), doubts = results.filter((r) => !r.pass && DOUBTS[r.check]), judged = results.find((r) => r.check === DESCRIBED), planned = stages.some((s) => s.plan.length);
+  return <>
+    {doubts.map((r) => <section key={r.check} className="pane doubt"><h3>{DOUBTS[r.check]}</h3><p>{r.reason}</p>{r.quote && <p className="g">“{r.quote}”</p>}{onFix && <div className="row"><button className="b sm" onClick={() => onFix(r)}>Ask {by ?? 'author'} to fix this</button></div>}</section>)}
+    <section className="pane"><h3>What goes in</h3><p>{uses.length ? list(uses) : 'The program names none of the files it was given.'}</p></section>
+    {stages.length > 0 && <><ol className="stages">{stages.map((s, i) => <li key={i}><h3>{s.title}</h3><p>{s.says}</p>{planned && <p className="g">{s.plan.length ? <>From the plan: {s.plan.map((p) => `“${p}”`).join(' ')}</> : 'It names no part of the plan.'}</p>}<details><summary>Show the code</summary><Code text={s.code} from={s.from} /></details></li>)}</ol>
+      <p className="g">{by ?? 'An agent'} wrote these descriptions. {!judged ? 'Nobody has compared them with the code.' : judged.pass ? `${judged.model} compared them with the code and found no difference. It can be wrong.` : `${judged.model} compared them with the code and found a difference.`}</p></>}
+    <section className="pane"><h3>What comes out</h3>{rules.map((r) => <p key={r} className="g">{r}</p>)}<table className="nums"><tbody>{values.map((v) => <tr key={v.name}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="g">Number</td></tr>)}{figures.map((v) => <tr key={v.name}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="g">Figure</td></tr>)}{open.map((n) => <tr key={n}><td>{n.replaceAll('_', ' ')}<small>What it means is put together while the program runs.</small></td><td /></tr>)}</tbody></table>
+      {!values.length && !figures.length && !open.length && <p>Its results get their names while the program runs.</p>}<p className="g">The values are in the step that runs this program.</p></section></>;
+}
+
+/** A program that has not been run: how it works or its text, and beside it where it runs. */
+export function Written({ text, code, files, results, by, onSave, onFix }: { text: string; /** Its text is shown, not how it works. */ code: boolean; /** The names of the files it was given. */ files: string[]; results: Result[]; /** Who wrote it. */ by: string | undefined; /** Saves everything it needs to run somewhere else. */ onSave?: (() => void) | undefined; /** Opens Ask for a change prefilled with a failed check. */ onFix?: ((r: Result) => void) | undefined }) {
+  const { says, apart, packages, hands, differs } = readCode(text), staged = readStages(text).stages.length > 0;
+  return <div className="desk"><div>{!code && <Works {...{ text, files, results, by, onFix }} />}{(code || !staged) && <Code text={text} />}</div><aside>{differs.length > 0 && <section className="pane differs"><h3>Where it differs from the plan</h3><ul>{differs.map((d) => <li key={d}>{d}</li>)}</ul><p className="g">By approving the program you agree to this.</p></section>}{says && <section className="pane"><h3>What it does</h3><p className="said">{says}</p></section>}
+    <section className="pane"><h3>Where it runs</h3><p>{apart ? 'On your own hardware. You run it there and bring the results back.' : 'In Trellis, on this Mac. It can open only its files, and not the internet.'}</p>{packages && <p className="g">It needs {packages}.</p>}{onSave && <><p className="g">To run it without Trellis, save a folder with the program, its files, the exact versions it needs, and how to run it.</p><button className="b" onClick={onSave}>Save the folder</button></>}</section>{code && hands.length > 0 && <section className="pane"><h3>What it hands over</h3><p>{list(hands.map((h) => h.replaceAll('_', ' ')))}</p><p className="g">A run that ends without one of these does not count.</p></section>}</aside></div>;
 }
 
 /** For a program that runs on the person's own hardware: take it there, and bring the results back. */
@@ -121,11 +137,14 @@ export function Bring({ id, code, n, apart, job, act, onDone, onHere }: { id: st
 export function Coding({ id, which, sha, s, by, results }: { /** Who wrote the program. */ by?: string; id: string; which: number | 'draft'; sha: string; s: Step; results: Result[] }) {
   const { figures, text, first, second } = useMade(id, which, sha), [other, setOther] = useState(false), printed = text('printed.txt'), agree = results.find((r) => r.check === RECOMPUTED);
   const theirs = (n: string) => second?.values.find((v) => v.name === n)?.value;
+  const firstCode = text('program.py'), secondCode = text('second-program.py');
+  const single = !second && (!!first?.on || !s.checker);
+  const runNote = standalonePythonNote({ single, programs: single ? [firstCode] : [firstCode, secondCode] });
   return <div className="desk"><div>
-      <div className="seg" role="group" aria-label="Which program" hidden={!second && (!!first?.on || !s.checker)}><button aria-pressed={!other} onClick={() => setOther(false)}>The program{by ? `, by ${by}` : ''}</button><button aria-pressed={other} onClick={() => setOther(true)}>The second{s.checker ? `, by ${s.checker.name}` : ''}</button></div>
-      <Code text={text(other ? 'second-program.py' : 'program.py') || (other ? '# It did not finish.' : '')} />
+      <div className="seg" role="group" aria-label="Which program" hidden={single}><button aria-pressed={!other} onClick={() => setOther(false)}>The program{by ? `, by ${by}` : ''}</button><button aria-pressed={other} onClick={() => setOther(true)}>The second{s.checker ? `, by ${s.checker.name}` : ''}</button></div>
+      <Code text={(other ? secondCode : firstCode) || (other ? '# It did not finish.' : '')} />
       {!other && printed && <section className="pane"><h3>What it printed</h3><pre className="printed">{printed.trim()}</pre></section>}
-      {first?.on && <p>It ran on your own hardware: {first.on}.</p>}<p className="g">{!second && (first?.on || !s.checker) ? 'The program is saved in the project folder. It runs' : 'Both programs are saved in the project folder. They run'} on any computer with Python, without Trellis.</p></div>
+      {first?.on && <p>It ran on your own hardware: {first.on}.</p>}<p className="g">{runNote}</p></div>
     <aside>{first && <section className="pane"><h3>Numbers</h3>{agree && <p className={agree.pass ? 'g' : 'err'}>{verdict(agree) === 'passed' ? 'Both programs agree.' : agree.reason}</p>}
       <table className="nums"><thead><tr><th>Name</th><th className="n">First</th>{second && <th className="n">Second</th>}</tr></thead><tbody>{first.values.map((v) => { const w = theirs(v.name), ok = w !== undefined && near(v.value, w); return <tr key={v.name} className={second && !ok ? 'off' : ''}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="n">{short(v.value)}</td>{second && <td className="n">{w === undefined ? 'missing' : short(w)}{!ok && <small>differs</small>}</td>}</tr>; })}</tbody></table>
       {first.rules && <p className="g">{first.rules}</p>}</section>}<Figures made={first} urls={figures} /></aside></div>;
@@ -171,8 +190,109 @@ export function titlesOf(tex: string, pages: number): string[] {
   if (/\\begin\{thebibliography\}/.test(body.slice(body.lastIndexOf('\\end{frame}')))) all.push('References'); // outside a frame it becomes a page of its own
   return Array.from({ length: pages || all.length || 1 }, (_, i) => (all.length === pages || !pages ? all[i] : '') || `Slide ${i + 1}`);
 }
-export function Slides({ tex, pages, children }: { tex: string; pages: number; children: (page: number) => ReactNode }) {
-  const [at, setAt] = useState(1), titles = titlesOf(tex, pages), go = (n: number) => setAt((x) => Math.min(titles.length, Math.max(1, x + n)));
-  useEffect(() => { const h = (e: KeyboardEvent) => { if ((e.target as Element).closest?.('input, textarea, select, [role=tablist]') || e.metaKey || e.altKey) return; if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); go(e.key === 'ArrowRight' ? 1 : -1); } }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [titles.length]);
-  return <div className="deck"><ol>{titles.map((t, i) => <li key={i}><button aria-current={at === i + 1} onClick={() => setAt(i + 1)}><i>{i + 1}</i>{t}</button></li>)}</ol><div>{children(at)}<p className="row"><button className="b sm" disabled={at === 1} onClick={() => go(-1)}>Back</button><span className="g">{at} of {titles.length}</span><button className="b sm" disabled={at === titles.length} onClick={() => go(1)}>Next</button></p></div></div>;
+
+export { mostVisibleSlide };
+
+export function Slides({ id, which, sha, tex, pages, initialPage = 1, onPageChange, onMarkTarget, children }: { id: string; which: number | 'draft'; sha: string; tex: string; pages: number; initialPage?: number; onPageChange?: (page: number) => void; onMarkTarget?: ((target: RevisionTarget) => void) | undefined; children: (page: number) => ReactNode }) {
+  const [urls, setUrls] = useState<string[] | null>(null);
+  const titles = titlesOf(tex, urls?.length || pages);
+  const clamp = (n: number) => Math.min(titles.length, Math.max(1, n));
+  const [at, setAt] = useState(() => clamp(initialPage));
+  const [marking, setMarking] = useState(false);
+  const [region, setRegion] = useState<RegionBox | null>(null);
+  const drag = useRef<{ x: number; y: number } | null>(null);
+  const stageRef = useRef<HTMLDivElement>(null), lockRef = useRef<number>(0), restoredRef = useRef(false);
+
+  useEffect(() => {
+    let live = true, made: string[] = [];
+    setUrls(null); restoredRef.current = false;
+    void app.slideImages(id, which).then((imgs) => {
+      if (!live) return;
+      made = imgs.map((d) => URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>], { type: 'image/png' })));
+      setUrls(made);
+    }, () => live && setUrls([]));
+    return () => { live = false; made.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [id, which, sha]);
+
+  useEffect(() => { setAt(clamp(initialPage)); }, [id, which, initialPage]);
+  useEffect(() => { setAt((x) => clamp(x)); }, [titles.length]);
+  useEffect(() => { onPageChange?.(at); }, [at, onPageChange]);
+
+  const scrollToSlide = (n: number, instant = false) => {
+    const stage = stageRef.current; if (!stage) return;
+    const el = stage.querySelector<HTMLElement>(`[data-page="${n}"]`); if (!el) return;
+    lockRef.current = Date.now() + (instant ? 120 : 420);
+    stage.scrollTo({ top: Math.max(0, el.offsetTop - stage.offsetTop - 8), behavior: instant ? 'auto' : 'smooth' });
+  };
+
+  useEffect(() => {
+    if (!urls?.length || restoredRef.current) return;
+    restoredRef.current = true;
+    if (at > 1) requestAnimationFrame(() => scrollToSlide(at, true));
+  }, [urls, at]);
+
+  const jumpTo = (n: number) => {
+    const next = clamp(n);
+    setAt(next);
+    if (urls?.length) scrollToSlide(next, false);
+  };
+  const go = (delta: number) => jumpTo(at + delta);
+
+  const onScroll = () => {
+    if (Date.now() < lockRef.current) return;
+    const stage = stageRef.current; if (!stage) return;
+    const frames = [...stage.querySelectorAll<HTMLElement>('[data-page]')];
+    if (!frames.length) return;
+    const vp = stage.getBoundingClientRect();
+    const visible = mostVisibleSlide(frames.map((el) => el.getBoundingClientRect()), { top: vp.top, bottom: vp.bottom });
+    setAt((cur) => (cur === visible ? cur : visible));
+  };
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if ((e.target as Element).closest?.('input, textarea, select, [role=tablist]') || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape' && marking) { e.preventDefault(); setMarking(false); setRegion(null); return; }
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+    };
+    window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h);
+  }, [at, titles.length, urls?.length, marking]);
+
+  const multi = !!urls?.length;
+  const relPoint = (e: React.PointerEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) };
+  };
+  const submitRegion = () => {
+    if (!region || !onMarkTarget) return;
+    onMarkTarget({ kind: 'region', page: at, label: titles[at - 1], region, version: which });
+    setMarking(false);
+    setRegion(null);
+  };
+  return <div className="deck">
+    <ol aria-label="Slide outline">{titles.map((t, i) => <li key={i}><button aria-current={at === i + 1 ? 'page' : undefined} onClick={() => jumpTo(i + 1)}><i>{i + 1}</i>{t}</button></li>)}</ol>
+    <div className="deck-main">
+      {marking && multi && <div className="region-bar" role="region" aria-label="Mark slide region for revision">
+        <span>Drag on Slide {at} or pick a region:</span>
+        <div className="row">
+          {REGION_PRESETS.map((p) => <button key={p.label} type="button" className="b sm" onClick={() => setRegion(p.box)}>{p.label}</button>)}
+          {region && <button type="button" className="b sm k" onClick={submitRegion}>Revise {describeRegion(region)}</button>}
+        </div>
+      </div>}
+      {urls === null ? <div className="slide-loading g">Preparing slides…</div>
+        : multi ? <div className="slide-stage" ref={stageRef} onScroll={onScroll} tabIndex={0} aria-label="Slides preview">
+          {urls.map((u, i) => <figure key={i} className={at === i + 1 ? 'slide-frame cur' : 'slide-frame'} data-page={i + 1}>
+            <div className={`slide-img-wrap${marking && at === i + 1 ? ' marking' : ''}`}
+              onPointerDown={(e) => { if (!marking || at !== i + 1) return; const p = relPoint(e); drag.current = p; setRegion({ x: p.x, y: p.y, w: 0.02, h: 0.02 }); e.currentTarget.setPointerCapture(e.pointerId); }}
+              onPointerMove={(e) => { if (!marking || at !== i + 1 || !drag.current) return; const p = relPoint(e), a = drag.current; setRegion({ x: Math.min(a.x, p.x), y: Math.min(a.y, p.y), w: Math.max(0.02, Math.abs(p.x - a.x)), h: Math.max(0.02, Math.abs(p.y - a.y)) }); }}
+              onPointerUp={() => { drag.current = null; }}>
+              <img src={u} alt={`${titles[i] ?? `Slide ${i + 1}`} (${i + 1} of ${titles.length})`} draggable={false} />
+              {marking && at === i + 1 && region && <div className="region-box" style={{ left: `${region.x * 100}%`, top: `${region.y * 100}%`, width: `${region.w * 100}%`, height: `${region.h * 100}%` }} />}
+            </div>
+            <figcaption className="g">Slide {i + 1} of {titles.length}{titles[i] && titles[i] !== `Slide ${i + 1}` ? ` · ${titles[i]}` : ''}</figcaption>
+          </figure>)}
+        </div> : children(at)}
+      <p className="row deck-nav"><button className="b sm" disabled={at <= 1} onClick={() => go(-1)}>Back</button><span className="g" aria-live="polite">{at} of {titles.length}</span><button className="b sm" disabled={at >= titles.length} onClick={() => go(1)}>Next</button>{onMarkTarget && multi && <button type="button" className={`b sm${marking ? ' k' : ''}`} aria-pressed={marking} onClick={() => { setMarking((m) => !m); setRegion(null); }}>{marking ? 'Cancel marking' : 'Mark region to revise'}</button>}</p>
+    </div>
+  </div>;
 }

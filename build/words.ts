@@ -9,7 +9,7 @@ import { TEMPLATES } from '../src/shared/templates.ts';
 const ROOT = join(import.meta.dirname, '..'), WORDS = join(ROOT, 'src/words');
 type Node = { type: string; start: number; end: number; [k: string]: any };
 /** Attributes and calls whose text is for the program, not for a person. */
-const NOT = /^(className|style|d|viewBox|type|id|key|href|src|transform|rel|target|autoComplete|accept|role|name|points|preserveAspectRatio|sandbox|htmlFor|tab|kind)$/, CALLS = /^(startsWith|endsWith|includes|indexOf|querySelector|querySelectorAll|getElementById|closest|matches|split|join|replace|test|exec|match|addEventListener|removeEventListener|setAttribute|getAttribute|setProperty|createElement|getContext|matchMedia|replaceSync|error|t|tx|said)$/;
+const NOT = /^(className|style|d|viewBox|type|id|key|href|src|transform|rel|target|autoComplete|accept|role|name|points|preserveAspectRatio|sandbox|htmlFor|tab|kind|aria-keyshortcuts)$/, CALLS = /^(startsWith|endsWith|includes|indexOf|querySelector|querySelectorAll|getElementById|closest|matches|split|join|replace|test|exec|match|addEventListener|removeEventListener|setAttribute|getAttribute|setProperty|createElement|getContext|matchMedia|replaceSync|error|t|tx|said)$/;
 /** What a program of Trellis says, wherever the window shows it. */
 const TOLD = new Set(['reason', 'check', 'note', 'says', 'problem', 'about', 'lacks']), LISTS = new Set(['PRESETS', 'SERVICES', 'TEMPLATES']), TELLS = new Set(['tally', 'progress', 'counted', 'atMost', 'need', 'span', 'plain']);
 /** Single words that are part of a sentence when they are one of two, as in x ? 'writes' : 'checks'. Anywhere else such a word is an id. */
@@ -18,6 +18,8 @@ const isText = (s: string) => { const w = s.replace(/\{\d+\}/g, ' ').trim(); ret
 const parse = (code: string, file: string): Node[] => (parseAst(code, { lang: file.endsWith('x') ? 'tsx' : 'ts', sourceType: 'module' }) as unknown as Node).body;
 const templ = (n: Node) => n.quasis.map((q: any, i: number) => (i ? `{${i - 1}}` : '') + q.value.cooked).join('');
 const kids = (n: Node, f: (c: Node, k: string) => void) => { for (const k in n) { const v = n[k]; if (k === 'type' || !v || typeof v !== 'object') continue; if (Array.isArray(v)) v.forEach((c) => c?.type && f(c, k)); else if (v.type) f(v, k); } };
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+const decodeJsx = (s: string) => s.replace(/&(?:(amp|lt|gt|quot|apos|nbsp)|#(\d+)|#x([0-9a-f]+));/gi, (m, name, dec, hex) => (name ? ENTITIES[name.toLowerCase()]! : dec ? String.fromCodePoint(Number(dec)) : hex ? String.fromCodePoint(parseInt(hex, 16)) : m));
 const strip = (n: Node): Node => (/^TS(As|NonNull|Satisfies)Expression$/.test(n.type) ? strip(n.expression) : n.type === 'ParenthesizedExpression' ? strip(n.expression) : n);
 
 /** The code with its texts looked up, and the texts themselves. */
@@ -34,7 +36,7 @@ export function translate(code: string, file: string): { code: string; keys: str
       if (n.openingElement) walk(n.openingElement, e, false);
       let run: Node[] = []; const end = () => {
         const all = run; run = []; if (!all.some((c) => c.type === 'JSXText' && /\p{L}/u.test(c.value))) { all.forEach((c) => walk(c, e, true)); return; }
-        const xs: string[] = [], raw = all.map((c) => (c.type === 'JSXText' ? c.value.replace(/[ \t]*\n\s*/g, '') : `{${xs.push(part(c.expression, true)) - 1}}`)).join(''), key = raw.trim();
+        const xs: string[] = [], raw = all.map((c) => (c.type === 'JSXText' ? decodeJsx(c.value).replace(/[ \t]*\n\s*/g, '') : `{${xs.push(part(c.expression, true)) - 1}}`)).join(''), key = raw.trim();
         if (!isText(key) && !/^\p{L}[\p{L}’]*[.:?…]?$/u.test(key) && !/\p{L}{3}/u.test(key.replace(/\{\d+\}/g, ''))) { all.forEach((c) => walk(c, e, true)); return; }
         keys.add(key); const a = raw.slice(0, raw.indexOf(key)), b = raw.slice(raw.indexOf(key) + key.length);
         e.push([all[0]!.start, all.at(-1)!.end, `${a ? `{${q(a)}}` : ''}{_x(${[q(key), ...xs].join(', ')})}${b ? `{${q(b)}}` : ''}`]);
@@ -42,7 +44,7 @@ export function translate(code: string, file: string): { code: string; keys: str
       for (const c of n.children as Node[]) if (c.type === 'JSXText' || (c.type === 'JSXExpressionContainer' && c.expression.type !== 'JSXEmptyExpression')) run.push(c); else { end(); walk(c, e, false); }
       end(); return;
     }
-    if (n.type === 'JSXAttribute') { if (!NOT.test(n.name.name) && n.value) { if (n.value.type === 'Literal') { if (isText(n.value.value) || /^(aria-label|title|placeholder|label|alt)$/.test(n.name.name)) { keys.add(n.value.value); e.push([n.value.start, n.value.end, `{_t(${q(n.value.value)})}`]); } } else walk(n.value, e, /^(aria-label|title|placeholder|label|alt)$/.test(n.name.name)); } else if (n.value?.type === 'JSXExpressionContainer' && NOT.test(n.name.name)) { /* for the program */ } return; }
+    if (n.type === 'JSXAttribute') { if (!NOT.test(n.name.name) && n.value) { if (n.value.type === 'Literal') { const val = typeof n.value.value === 'string' ? decodeJsx(n.value.value) : n.value.value; if (isText(val) || /^(aria-label|title|placeholder|label|alt)$/.test(n.name.name)) { keys.add(val); e.push([n.value.start, n.value.end, `{_t(${q(val)})}`]); } } else walk(n.value, e, /^(aria-label|title|placeholder|label|alt)$/.test(n.name.name)); } else if (n.value?.type === 'JSXExpressionContainer' && NOT.test(n.name.name)) { /* for the program */ } return; }
     if (n.type === 'Literal') { if (typeof n.value === 'string' && (isText(n.value) || (shows && /^\p{Ll}{2,}$/u.test(n.value)))) { keys.add(n.value); e.push([n.start, n.end, `_t(${q(n.value)})`]); } return; }
     if (n.type === 'TemplateLiteral') { const key = templ(n); if (isText(key)) { keys.add(key); e.push([n.start, n.end, `_t(${[q(key), ...n.expressions.map((x: Node) => part(x, true))].join(', ')})`]); } else n.expressions.forEach((x: Node) => walk(x, e, false)); return; }
     if (n.type === 'TaggedTemplateExpression') return;

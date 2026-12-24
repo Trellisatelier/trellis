@@ -8,14 +8,14 @@ import type { Agents } from '../src/agents/agent.ts';
 import { find } from '../src/agents/process.ts';
 import { compare, RULES } from '../src/engine/analysis.ts';
 import { evidence } from '../src/engine/evidence.ts';
-import { checkMeant, checkNumbers } from '../src/engine/checks.ts';
+import { checkMeant, checkNumbers, checkStages } from '../src/engine/checks.ts';
 import { provided } from '../src/engine/files.ts';
 import { Plain, Store } from '../src/engine/project.ts';
 import { orderOf, readBrought } from '../src/engine/handover.ts';
 import { helper, HELPER_API, lookAtProgram, python, runProgram, type Value } from '../src/engine/python.ts';
 import { kit, plansProgram, Runner } from '../src/engine/run.ts';
-import { readCode, RESULTS, writeCode } from '../src/shared/code.ts';
-import { ALLOWED, tally, verdict } from '../src/shared/plan.ts';
+import { opened, readCode, readResults, readStages, RESULTS, writeCode } from '../src/shared/code.ts';
+import { ALLOWED, COVERED, DESCRIBED, STAGED, tally, verdict } from '../src/shared/plan.ts';
 import type { Result } from '../src/shared/types.ts';
 import { claude, codex, DATA, FIRST, make, PYTHON, REPORT, SECOND, step } from './make.ts';
 
@@ -145,6 +145,8 @@ test('only a run that ended well and handed over everything counts, however ofte
   // what the program does is decided by the environment, so that the program itself stays the approved one
   const program = `import os, time
 from trellis import value
+# %% Hand over two numbers
+# It stops where the test says.
 how = os.environ.get('HOW')
 if how == 'early': raise RuntimeError('no graphics card')
 value('first', 1, 'The first number')
@@ -204,6 +206,44 @@ test('results you brought stay when you ask only for a change, also if Trellis c
   const t = apart(); await t.runner.start(t.store, 'code'); t.store.approve('code', t.last('code').sha!); const dir = mkdtempSync(join(tmpdir(), 'trellis-kit-')); for (const [f, d] of Object.entries(kit(t.store, 'experiment'))) writeFileSync(join(dir, f), d);
   execFileSync(join(process.env.TRELLIS_PYTHON!, 'bin/python'), ['-B', 'run.py'], { cwd: dir, stdio: 'pipe' }); t.runner.bring(t.store, 'experiment', readFileSync(join(dir, RESULTS))); await t.idle(); assert.ok(t.last('experiment').results.every((r) => r.pass), JSON.stringify(t.last('experiment').results)); assert.ok(t.store.made('experiment', 'draft')['second-program.py'], 'the checker still writes one of its own');
   const on = () => 'on' in JSON.parse(t.store.made('experiment', 'draft')['results.json']!.toString()); assert.ok(on()); t.runner.revise(t.store, 'experiment', 'Shorter, please.'); await t.idle(); assert.equal(t.last('experiment').state, 'ready', t.last('experiment').note); assert.ok(on()); await t.runner.start(t.store, 'experiment'); assert.ok(!on(), 'run again means here');
+});
+
+test('a program explains itself: its stages, what goes in and what comes out', () => {
+  const text = writeCode({ says: 'It reads "old.csv".', apart: false, packages: '', hands: ['gain', 'late'], differs: [] }, `from trellis import (value,
+    figure as f)
+import trellis, numpy as np
+# %% Read the "data"
+# Rows without a date
+# are left out.
+# Plan: compare the
+# mean change
+# Plan: “Six schools”
+
+d = open('in/a b.csv').read(); note = """
+# %% this is text, not a stage
+x = 1
+"""
+# %% Hand over
+# It gives the numbers.
+trellis.value('gain', max(1, 2), "It's (b, c) " 'of all\\n rows', unit='points')
+for g in 'ab': value(f'{g}_x', 1, f'Mean of {g}')
+trellis.figure(fig, caption='One, two', name="plot"); np.value('no', 1, 'x'); trellis.rules('All rows.') # value('no2', 1, 'x')`), { stages, loose } = readStages(text);
+  assert.equal(loose, undefined); assert.deepEqual(stages.map(({ title, says, plan }) => ({ title, says, plan })), [{ title: 'Read the "data"', says: 'Rows without a date are left out.', plan: ['compare the mean change', 'Six schools'] }, { title: 'Hand over', says: 'It gives the numbers.', plan: [] }]);
+  for (const s of stages) assert.equal(text.split('\n')[s.from - 1], s.code.split('\n')[0]); assert.match(stages[0]!.code, /^d = open[\s\S]*x = 1\n"""$/);
+  assert.deepEqual(readResults(text), { values: [{ name: 'gain', meaning: "It's (b, c) of all rows" }], figures: [{ name: 'plot', meaning: 'One, two' }], rules: ['All rows.'], open: ['late'] }); assert.deepEqual(opened(text, ['a b.csv', 'old.csv', 'c.csv']), ['a b.csv']);
+  const src = [{ file: 'Plan.md', text: 'We *compare* the mean change. Six schools take part.' }], ok = checkStages(text, src); assert.ok(ok.pass, ok.reason);
+  const bad = (p: string, why: RegExp) => { const r = checkStages(writeCode({ says: 's', apart: false, packages: '', hands: [], differs: [] }, p), src); assert.ok(!r.pass, p); assert.match(r.reason, why); };
+  bad('x = 1', /not divided/); bad('import os\nx = 1\n# %% A\n# b\ny = 1', /^Line \d+ stands before/); bad('# %% A\nx = 1', /Stage 1 has no description/); bad('# %% A\n# b\n# %% B\n# c\nx = 1', /Stage 1 has no code/); bad('# %%\n# b\nx = 1', /Stage 1 has no title/); bad('# %% A\n# b\n# Plan: seven schools\nx = 1', /none of its files/);
+  assert.equal(readStages(writeCode({ says: 's', apart: false, packages: '', hands: [], differs: [] }, 'import os\nx = 1\n# %% A\n# b\ny = 1')).loose! , 7);
+});
+
+test('the stages of a program are compared with its code and with the plan', { skip }, async () => {
+  const none = FIRST.replace(/^# .*\n/gm, ''), t = setup({ paper: 'Compare both groups.', code: [{ program: none }, { program: FIRST.replace('mean change.\nfig', 'mean change.\n# Plan: compare both groups\nfig') }, { program: FIRST }] }); t.store.change([{ do: 'add', id: 'plan', set: step({ name: 'Research plan', needs: ['question'], lock: true, worker: codex, checker: claude }) }, { do: 'add', id: 'code', set: step({ name: 'Code', format: 'code', needs: ['plan', 'attendance'], checks: [] }) }]);
+  const id = (n: string) => t.store.project.steps.find((s) => s.name === n)!.id, last = (s: string) => t.store.project.attempts[s]!; await t.runner.start(t.store, id('Research plan')); t.store.approve(id('Research plan'), last(id('Research plan')).sha!); await t.runner.start(t.store, id('Code'));
+  const a = last(id('Code')), asked = t.asked.filter((x) => x.kind === 'checks').at(-1)!.prompt; assert.equal(a.tryNo, 2, 'a program without stages goes back'); assert.ok(a.results.every((r) => r.pass), JSON.stringify(a.results)); assert.ok([STAGED, DESCRIBED, COVERED].every((c) => a.results.some((r) => r.check === c))); assert.match(asked, /name each missing part/); assert.match(t.asked.filter((x) => x.kind === 'packages')[1]!.prompt, /not divided into stages/);
+  // new checks on a program from before: it is not held to what nobody asked of it
+  const o = apart({ code: [{ program: none }] }); o.store.change([{ do: 'change', id: 'code', set: { tries: 1 } }]); await o.runner.start(o.store, 'code'); o.store.approve('code', o.last('code').sha!, 'From before.'); o.store.change([{ do: 'change', id: 'code', set: { checks: ['It is short'] } }]); assert.deepEqual(o.store.view().tryable, ['code']); await o.runner.start(o.store, 'code', true);
+  const now = o.store.project.attempts.code?.results ?? o.store.current('code')!.results; assert.ok(now.some((r) => r.check === 'It is short')); assert.ok(!now.some((r) => [STAGED, DESCRIBED].includes(r.check)), JSON.stringify(now));
 });
 
 test('a program is read before anyone approves it', { skip }, async () => {

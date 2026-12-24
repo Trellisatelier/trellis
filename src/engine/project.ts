@@ -7,13 +7,15 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
-import { amend, apply, coreText, limitOf, newId, open, rulesText } from '../shared/plan.ts';
+import { amend, apply, coreText, limitOf, newId, open, rulesText, stale } from '../shared/plan.ts';
 import { optionOf, readChoice, writeChoice } from '../shared/choice.ts';
 import { keepOnly, paperId, paperName, parse, type Found } from '../shared/sources.ts';
 import { library, parseSkill } from './skills.ts';
 import { provided, readText, take, textName, type Provided } from './files.ts';
 import { readCode } from '../shared/code.ts';
-import { dash, filesOf, GROUPS, homeOf, isPdf, isPicture, isTex, Plain, type Attempt, type Change, type Choice, type Decider, type Event, type Job, type Link, type Message, type NewProject, type Outside, type Project, type ProjectView, type Section, type Skill, type SkillRef, type Step, type StepState, type Try, type Version } from '../shared/types.ts';
+import { deckToHtml, formatSlideDeck, parseSlideDeck } from '../shared/slides.ts';
+import { dash, filesOf, GROUPS, homeOf, isPdf, isPicture, isSlideDeck, isTex, isYours, Plain, type Attempt, type Change, type Choice, type Decider, type Event, type FlagCounts, type Job, type Link, type Message, type NewProject, type Outside, type Project, type ProjectView, type RevisionTarget, type Section, type Skill, type SkillRef, type Step, type StepState, type Try, type Version, type Places } from '../shared/types.ts';
+import { evidence, flagCounts } from './evidence.ts';
 
 export { Plain };
 
@@ -34,8 +36,11 @@ export function write(path: string, data: string | Buffer) {
   renameSync(tmp, path);
 }
 
+/** Compound extension helper so editable slide decks (*.slides.json) keep their full suffix. */
+const fileExt = (name: string) => (/\.slides\.json$/i.test(name) ? '.slides.json' : extname(name));
+
 /** What an item is called after its file: without what a file name cannot have. */
-const tidy = (name: string) => name.slice(0, name.length - extname(name).length).replace(/[/\\\0:\s]+/g, ' ').replace(/^[. ]+/, '').slice(0, 80).trim() || 'File';
+const tidy = (name: string) => name.slice(0, name.length - fileExt(name).length).replace(/[/\\\0:\s]+/g, ' ').replace(/^[. ]+/, '').slice(0, 80).trim() || 'File';
 
 /** The fingerprint of a file in the folder, or nothing if there is no such file. */
 function onDisk(path: string): string | undefined {
@@ -46,6 +51,7 @@ const safeLink = (l?: Link) => !l || (SAFE_ID.test(l.step) && /^[a-z0-9-]{1,40}$
 /** project.json can come from someone else, so names that could point outside the folder are refused. */
 const safeSkill = (k?: SkillRef) => !k || (SAFE_ID.test(k.id) && typeof k.name === 'string' && /^[0-9a-f]{64}$/.test(k.sha));
 const safeFiles = (f: Record<string, string> = {}) => Object.entries(f).every(([name, x]) => SAFE_NAME.test(name.replace(/^figures\//, '')) && /^[0-9a-f]{64}$/.test(x));
+const safePlaces = (p: Places) => p?.h >= 50 && p.h <= 10_000 && !!p.at && typeof p.at === 'object' && Object.values(p.at).every((q) => [q?.x, q?.y].every((n) => typeof n === 'number' && n >= 0 && n <= 1));
 const safePage = (p?: Section[]) => !p || (Array.isArray(p) && p.every((x) => typeof x?.title === 'string' && typeof x.what === 'string' && ['text', 'list', 'table', 'cards', 'timeline'].includes(x.show)));
 function valid(p: Project): Project {
   const ids = new Set<string>(), files = new Set<string>();
@@ -57,6 +63,7 @@ function valid(p: Project): Project {
     ids.add(s.id); files.add(s.file.toLowerCase());
     p.versions[s.id]?.forEach((v, i) => { if (v.n !== i + 1 || ![v.sha, v.text ?? v.sha, v.pdf ?? v.sha].every((x) => /^[0-9a-f]{64}$/.test(x))) throw new Error('version'); if (v.remarks !== undefined && typeof v.remarks !== 'string') throw new Error('remarks'); if (!safeFiles(v.files)) throw new Error('files'); });
   }
+  if (p.places && !safePlaces(p.places)) delete p.places; // only the picture, so it never keeps a project from opening
   p.removed ??= []; p.chat ??= []; // projects made before these existed
   if (!Array.isArray(p.removed) || !Array.isArray(p.chat)) throw new Error('shape');
   for (const s of p.removed) { if (!SAFE_ID.test(s.id) || !SAFE_NAME.test(s.file) || ids.has(s.id) || files.has(s.file.toLowerCase()) || !safeSkill(s.skill) || !safeLink(s.link) || !safePage(s.page)) throw new Error('removed'); ids.add(s.id); files.add(s.file.toLowerCase()); }
@@ -94,6 +101,10 @@ export class Store {
   readonly enough = new Set<string>();
   /** What you asked to change, until the step starts. */
   readonly asks = new Map<string, string>();
+  /** Strict targeted revision context (marked passage or slide region), until the step starts. */
+  readonly targets = new Map<string, { spec: RevisionTarget; comment: string }>();
+  /** Locked steps that may be done again, because the person changed what they were made from. Until they are approved, or the app closes. */
+  private readonly reopened = new Set<string>();
   private saved = false;
 
   private constructor(folder: string, project: Project) { this.folder = folder; this.project = project; }
@@ -138,7 +149,7 @@ export class Store {
 
   private provide(items: (Provided & { name: string; from?: string })[], paper = '') {
     for (const { name, data, text, from } of items) {
-      const file = this.freeName(name, from && resolve(from), paper ? { paper: true } : {}), all = [...this.project.steps, ...this.project.removed], base = paper || tidy(name); let label = paper || `${base}${file.slice(dash(base).length, file.length - extname(file).length).replace('-', ' ')}`;
+      const file = this.freeName(name, from && resolve(from), paper ? { paper: true } : {}), all = [...this.project.steps, ...this.project.removed], base = paper || tidy(name); let label = paper || `${base}${file.slice(dash(base).length, file.length - fileExt(file).length).replace('-', ' ')}`;
       while (all.some((s) => s.name.toLowerCase() === label.toLowerCase())) label = file === label ? `${label} file` : file; // data.csv beside a step called Data
       const step: Step = { id: newId(label, [...all.map((s) => s.id), ...Object.keys(this.project.versions)]), name: label, file, kind: 'you', needs: [], ...(paper ? { paper: true } : {}) };
       this.project.steps.push(step);
@@ -156,7 +167,7 @@ export class Store {
     const coming = this.project.chat.flatMap((m) => (m.plan?.state === 'open' ? m.plan.changes.flatMap((c) => (c.do !== 'remove' && c.set.name) || []) : [])), taken = (n: string) => [...all.map((s) => s.name), ...coming].some((x) => x.toLowerCase() === n.toLowerCase()); // a proposed plan keeps its names, or it could no longer be approved
     let name = x.name; for (let i = 2; taken(name); i++) name = `${x.name} (${from.project.name.slice(0, 30).trim()}${i > 2 ? ` ${i - 1}` : ''})`;
     const now = [...this.project.steps], events = [...this.project.events];
-    this.project.steps.push({ id: newId(name, [...all.map((s) => s.id), ...Object.keys(this.project.versions)]), name, file: this.freeName(`${name}${extname(x.file)}`), kind: 'you', needs: [], ...(x.finds ? { finds: true } : {}), ...(x.runs ? { runs: true } : {}), link: { project: from.project.id, folder: from.folder, name: from.project.name, step: id, by: x.link?.by ?? x.worker?.provider ?? 'you' } });
+    this.project.steps.push({ id: newId(name, [...all.map((s) => s.id), ...Object.keys(this.project.versions)]), name, file: this.freeName(`${name}${fileExt(x.file)}`), kind: 'you', needs: [], ...(x.finds ? { finds: true } : {}), ...(x.runs ? { runs: true } : {}), link: { project: from.project.id, folder: from.folder, name: from.project.name, step: id, by: x.link?.by ?? x.worker?.provider ?? 'you' } });
     this.log('you', `You brought in ${name} from ${from.project.name}`);
     try { if (users.length) open(this.project.steps.at(-1)!.id); else this.save(); } catch (e) { this.project.steps = now; this.project.events = events; throw e; } // all of it, or nothing
   }
@@ -166,13 +177,13 @@ export class Store {
     if (this.outside()[id] === 'edited') throw new Plain(`${s.file} was edited outside Trellis. Choose which version to keep first.`);
     const data = readFileSync(from.versionPath(x, v.n)), pdf = v.pdf ? readFileSync(from.pdfPath(x, v.n)) : undefined, text = v.text ? from.read(l.step, v.n) : undefined;
     if (sha(data) !== v.sha || (pdf && sha(pdf) !== v.pdf) || (text !== undefined && sha(text) !== v.text)) throw new Plain(`The saved version of ${x.name} in ${l.name} was changed, so it was not copied.`);
-    this.add(s, { data, text, pdf, files: from.made(l.step, v.n) }, { by: v.by, ...(v.model ? { model: v.model } : {}), from: {}, results: v.results, ...(v.skill ? { skill: v.skill } : {}), ...(v.override ? { override: v.override } : {}), ...(v.remarks ? { remarks: v.remarks } : {}), ...(v.votes ? { votes: v.votes } : {}), ...(v.given ? { given: v.given } : {}), origin: v.n }, arrived ? `${s.name} came in from ${l.name}` : `You took the newer version of ${s.name} from ${l.name}`, arrived ? 'app' : 'you');
+    this.add(s, { data, text, pdf, files: from.made(l.step, v.n) }, { by: v.by, ...(v.model ? { model: v.model } : {}), from: {}, results: v.results, ...(v.skill ? { skill: v.skill } : {}), ...(v.override ? { override: v.override, ...(v.decided ? { decided: v.decided } : {}) } : {}), ...(v.remarks ? { remarks: v.remarks } : {}), ...(v.votes ? { votes: v.votes } : {}), ...(v.given ? { given: v.given } : {}), origin: v.n }, arrived ? `${s.name} came in from ${l.name}` : `You took the newer version of ${s.name} from ${l.name}`, arrived ? 'app' : 'you');
   }
   keepLinked(id: string, n: number) { const s = this.step(id); s.link!.seen = n; this.log('you', `You kept your version of ${s.name}`); this.save(); }
 
   /** Never the name of a file that is already in the folder, unless it is that very file. */
   private freeName(want: string, reuse?: string, of: Pick<Step, 'codes' | 'paper'> = {}, inside = ''): string {
-    const ext = extname(want), base = dash(tidy(want)), there = (f: string, more: string[]) => more.some((x) => existsSync(x)) || (this.project.grouped && ['results', 'code', 'documents'].some((d) => existsSync(join(this.folder, d, f.slice(0, f.length - ext.length)))));
+    const ext = fileExt(want), base = dash(tidy(want)), there = (f: string, more: string[]) => more.some((x) => existsSync(x)) || (this.project.grouped && ['results', 'code', 'documents'].some((d) => existsSync(join(this.folder, d, f.slice(0, f.length - ext.length)))));
     const beside = (f: string) => (/\.(md|py)$/i.test(f) ? filesOf(f) : f.replace(/\.tex$/i, '.pdf')), used = new Set(['trellis.py', 'figures', ...[...this.project.steps, ...this.project.removed].flatMap((s) => (s.kind === 'agent' || s.link ? [s.file, beside(s.file)] : [s.file]))].map((f) => f.toLowerCase()));
     for (let i = 1; ; i++) { const f = `${base}${i > 1 ? `-${i}` : ''}${ext}`, path = inside ? join(this.folder, inside, f) : this.at({ ...of, file: f }); if ([f, ...(reuse ? [] : [beside(f)])].every((x) => !used.has(x.toLowerCase())) && (path === reuse || !existsSync(path)) && (reuse || !there(f, [join(dirname(path), beside(f))]))) return f; }
   }
@@ -230,7 +241,7 @@ export class Store {
   step(id: string): Step { const s = this.project.steps.find((x) => x.id === id); if (!s) throw new Plain('That step is no longer in the project.'); return s; }
   versions(id: string): Version[] { return this.project.versions[id] ?? []; }
   current(id: string): Version | undefined { return this.versions(id).at(-1); }
-  versionPath(s: Step, n: number) { return join(this.folder, HIDDEN, 'versions', s.id, `${n}${extname(s.file)}`); }
+  versionPath(s: Step, n: number) { return join(this.folder, HIDDEN, 'versions', s.id, `${n}${fileExt(s.file)}`); }
   /** What agents read. For a PDF or a large table, that is the text saved beside it. */
   textPath(s: Step, n: number, beside = !!this.versions(s.id)[n - 1]?.text) { return beside ? join(this.folder, HIDDEN, 'versions', s.id, `${n}.txt`) : this.versionPath(s, n); }
   pdfPath(s: Step, n: number) { return join(this.folder, HIDDEN, 'versions', s.id, `${n}.pdf`); }
@@ -255,14 +266,21 @@ export class Store {
   keepPdf(a: Attempt, pdf: Buffer) { this.put(this.draftPdf(a), pdf); a.pdf = sha(pdf); }
   private clear(a: Attempt) { rmSync(this.attemptDir(a), { recursive: true, force: true }); rmSync(this.draftPdf(a), { force: true }); rmSync(this.draftFiles(a), { recursive: true, force: true }); }
 
-  private tryPath(id: string, t: Try) { return join(this.folder, HIDDEN, 'tries', id, `${t.attempt}-${t.no}${extname(this.step(id).file)}`); }
+  private tryPath(id: string, t: Try) { return join(this.folder, HIDDEN, 'tries', id, `${t.attempt}-${t.no}${fileExt(this.step(id).file)}`); }
   /** Keeps a try before something takes its place: its text, its checks, and what was said about it. */
   keepTry(a: Attempt, why: Try['why'], said = '') {
     if (a.recheck || (!a.sha && !a.results.length)) return;
     const s = this.step(a.step); let text: string | undefined; try { text = a.sha ? this.draft(a.step, a) : undefined; } catch { /* it was changed after the check, so it is not what was checked */ }
-    const t: Try = { attempt: a.id, no: a.tryNo, at: new Date().toISOString(), model: a.worker.name, to: this.versions(s.id).length + 1, why, ...(said.trim() ? { said: said.trim().slice(0, 2000) } : {}), ...(text !== undefined ? { sha: sha(text) } : {}), results: structuredClone(a.results), ...(a.unsupported?.length ? { unsupported: a.unsupported } : {}) };
+    const t: Try = { attempt: a.id, no: a.tryNo, at: new Date().toISOString(), model: a.worker.name, to: this.versions(s.id).length + 1, why, ...(said.trim() ? { said: said.trim().slice(0, 2000) } : {}), ...(text !== undefined ? { sha: sha(text) } : {}), from: structuredClone(a.from), ...(a.given ? { given: structuredClone(a.given) } : {}), results: structuredClone(a.results), ...(a.unsupported?.length ? { unsupported: a.unsupported } : {}) };
     if (text !== undefined) this.put(this.tryPath(s.id, t), text);
     ((this.project.tries ??= {})[s.id] ??= []).push(t);
+  }
+  /** The last finished draft of an attempt, or of the one it went on from. */
+  lastTry(a: Attempt): Try | undefined { return this.project.tries?.[a.step]?.findLast((t) => t.sha && (t.attempt === a.id || t.attempt === a.after)); }
+  /** Work that was stopped goes on from its last finished draft, unless what it was made from, its instructions or its author changed. */
+  private keeps(s: Step): boolean {
+    const a = this.project.attempts[s.id]; if (a?.state !== 'stopped' || a.recheck || s.finds || s.runs || s.picks || s.reviews || a.rules !== rulesOf(s)) return false;
+    return JSON.stringify([a.from, a.worker]) === JSON.stringify([Object.fromEntries(s.needs.map((n) => [n, this.current(n)?.n])), s.worker]) && !!(a.sha || this.lastTry(a));
   }
   /** An earlier try beside what took its place: the next try, the draft that waits now, or the approved version. */
   tried(id: string, which: number): { before: string; after: string | null; by: string } {
@@ -279,10 +297,15 @@ export class Store {
   /** Something the person was asked for. The item takes the name of its kind of file. */
   give(id: string, made: { file: string; data: Buffer; text?: string }, by?: Decider) {
     const s = this.step(id); if (s.kind !== 'you' || !s.goal || this.current(id)) throw new Plain('Nothing is needed here now.');
-    s.file = ''; s.file = this.freeName(`${s.name}${extname(made.file).toLowerCase()}`); // its own old name does not count
+    s.file = ''; s.file = this.freeName(`${s.name}${fileExt(made.file).toLowerCase()}`); // its own old name does not count
     this.add(s, made, { by: by?.provider ?? 'you', ...(by ? { model: by.name, decided: by } : {}), from: Object.fromEntries(s.needs.filter((n) => this.current(n)).map((n) => [n, this.current(n)!.n])), results: [] }, by ? `${by.name} assumed ${s.name}` : `You provided ${s.name}`);
   }
-  private locked(s: Step) { if (s.lock && this.current(s.id)) throw new Plain(`${s.name} is locked, because you approved it as final. Unlock it on its page first.`); }
+  private locked(s: Step) { if (s.lock && this.current(s.id) && !(this.reopened.has(s.id) && this.settled(s.id) !== 'accepted')) throw new Plain(`${s.name} is locked, because you approved it as final. Unlock it on its page first.`); }
+  /** The person does again what was made from this item, so what is locked among it opens. It is locked again once its new version is approved. */
+  reopen(id: string) {
+    for (const s of stale(this.project, id)) if (s.lock && this.current(s.id) && !this.reopened.has(s.id)) { this.reopened.add(s.id); this.log('you', `You unlocked ${s.name}, because ${this.step(id).name} changed`); }
+    this.save();
+  }
   unlock(id: string, why: string) {
     const s = this.step(id); if (!s.lock) return; if (!why.trim()) throw new Plain('Say why it has to change. The reason is kept.');
     delete s.lock; this.log('you', `You unlocked ${s.name}: ${why.trim().slice(0, 300)}`); this.save();
@@ -331,9 +354,22 @@ export class Store {
     return this.kinds.get(v.sha)!;
   }
 
+  private readonly flagCache = new Map<string, FlagCounts>();
+  private flagsFor(s: Step): FlagCounts | undefined {
+    const v = this.current(s.id); if (!v || s.kind !== 'agent' || s.finds || s.codes) return undefined;
+    const key = `${s.id}:${v.n}:${v.sha}:${v.rules}:${JSON.stringify(v.from)}:${v.unsupported?.length ?? 0}`;
+    if (!this.flagCache.has(key)) {
+      try { this.flagCache.set(key, flagCounts(evidence(this, s.id, v.n))); }
+      catch { return v.unsupported?.length ? { sentences: v.unsupported.length, numbers: 0, quotes: 0, total: v.unsupported.length } : undefined; }
+    }
+    const f = this.flagCache.get(key)!;
+    return f.total ? f : undefined;
+  }
+
   view(): ProjectView {
     const project = structuredClone(this.project); if (project.papers) project.papers = project.papers.filter((x) => existsSync(join(this.folder, 'papers', x.file)));
-    return { folder: this.folder, project, states: Object.fromEntries(this.project.steps.map((s) => [s.id, this.state(s.id)])), outside: this.outside(), tryable: this.project.steps.filter((s) => this.tryable(s)).map((s) => s.id), apart: this.project.steps.filter((s) => this.apart(s)).map((s) => s.id), queued: [...this.queue], flying: this.flying, deciding: this.deciding, thinking: this.thinking, offers: { ...this.offers } };
+    const flags = Object.fromEntries(this.project.steps.flatMap((s) => { const f = this.flagsFor(s); return f ? [[s.id, f]] : []; }));
+    return { folder: this.folder, project, states: Object.fromEntries(this.project.steps.map((s) => [s.id, this.state(s.id)])), outside: this.outside(), tryable: this.project.steps.filter((s) => this.tryable(s)).map((s) => s.id), kept: this.project.steps.filter((s) => this.keeps(s)).map((s) => s.id), apart: this.project.steps.filter((s) => this.apart(s)).map((s) => s.id), queued: [...this.queue], flying: this.flying, deciding: this.deciding, thinking: this.thinking, offers: { ...this.offers }, ...(Object.keys(flags).length ? { flags } : {}) };
   }
 
   log(who: Event['who'], what: string) { this.project.events.push({ at: new Date().toISOString(), who, what }); }
@@ -366,7 +402,7 @@ export class Store {
   }
 
   /** Moves away a file that the person made or changed, and says what it is called now. */
-  private setAside(path: string) { const ext = extname(path), base = path.slice(0, path.length - ext.length); let i = 1, to; do to = `${base}-your-copy${i > 1 ? `-${i}` : ''}${ext}`; while (existsSync(to) && ++i); renameSync(path, to); return basename(to); }
+  private setAside(path: string) { const ext = fileExt(path), base = path.slice(0, path.length - ext.length); let i = 1, to; do to = `${base}-your-copy${i > 1 ? `-${i}` : ''}${ext}`; while (existsSync(to) && ++i); renameSync(path, to); return basename(to); }
 
   /** What a program or a LaTeX document needs to work by itself lies where the file looks for it. A copy from another project keeps its files apart, because their names could be taken here. */
   private atTop(s: Step) { return !s.link && (!!s.codes || isTex(s.file)); }
@@ -407,7 +443,7 @@ export class Store {
     for (const s of p.removed) { this.queue.delete(s.id); if (before.includes(s)) { delete p.attempts[s.id]; this.log(by?.provider ?? 'you', `${by?.name ?? 'You'} removed ${s.name}`); } }
     for (const s of after) {
       const old = before.find((x) => x.id === s.id), a = p.attempts[s.id];
-      if (!old) { s.file = this.freeName(`${s.name}${extname(s.file)}`, undefined, s); p.steps.push(s); this.log(by?.provider ?? 'you', `${by?.name ?? 'You'} added ${s.name}`); }
+      if (!old) { s.file = this.freeName(`${s.name}${fileExt(s.file)}`, undefined, s); p.steps.push(s); this.log(by?.provider ?? 'you', `${by?.name ?? 'You'} added ${s.name}`); }
       else if (JSON.stringify(old) !== JSON.stringify(s)) {
         if (s.kind === 'you' && !this.current(s.id)) { s.file = ''; s.file = this.freeName(`${s.name}.md`); }
         this.log(by?.provider ?? 'you', `${by?.name ?? 'You'} changed ${s.name}`);
@@ -460,6 +496,12 @@ export class Store {
 
   /** Lets these models decide, or takes the decisions back. What was decided stays. */
   setPilot(by: Choice[] | null) { if (by) this.project.pilot = { by, since: new Date().toISOString() }; else { delete this.project.pilot; this.flying = false; } this.log('you', by ? 'You let an AI make every decision' : 'You make the decisions again'); this.save(); }
+  /** Only the picture changes: no step is out of date because of it. */
+  arrange(places: Places | null) {
+    if (places && !safePlaces(places)) throw new Error('places');
+    if (places) this.project.places = { h: places.h, ...(places.many ? { many: true } : {}), at: Object.fromEntries(this.project.steps.flatMap(({ id }) => (places.at[id] ? [[id, { x: places.at[id].x, y: places.at[id].y }]] : []))) }; else delete this.project.places;
+    this.save();
+  }
   setCoordinator(c: Choice) { this.project.coordinator = c; this.save(); }
 
   /** Starts an attempt in its own working folder, holding copies of only what the step may open. */
@@ -473,17 +515,58 @@ export class Store {
       if (out[n]) throw new Plain(`${this.step(n).name} was ${out[n]} outside Trellis. Choose what to do with it first.`);
     }
     const a: Attempt = { id: randomUUID(), step: id, state: 'working', startedAt: new Date().toISOString(), tryNo: 1, from: Object.fromEntries(s.needs.map((n) => [n, this.current(n)!.n])), rules: rulesOf(s), worker: s.worker, ...(s.checker ? { checker: s.checker } : {}), ...(s.third ? { third: s.third } : {}), ...(s.reviewers ? { reviewers: s.reviewers } : {}), ...(s.skill ? { skill: s.skill } : {}), results: [], note: '' };
-    const old = this.project.attempts[id], wish = this.asks.get(id); if (wish) ((this.project.wishes ??= {})[id] ??= []).push(wish); const wishes = this.project.wishes?.[id] ?? []; if (wishes.length) a.wishes = [...wishes];
+    const old = this.project.attempts[id], wish = this.asks.get(id), target = this.targets.get(id), keeps = !wish && !recheck && this.keeps(s);
+    if (wish && !target) ((this.project.wishes ??= {})[id] ??= []).push(wish);
+    const wishes = [...(this.project.wishes?.[id] ?? []), ...(wish && target ? [wish] : [])]; if (wishes.length) a.wishes = wishes;
+    if (target) a.target = target;
     if (recheck) a.recheck = true;
     if (old?.replies && old.state !== 'ready' && !wish && old.rules === a.rules && JSON.stringify(old.from) === JSON.stringify(a.from)) a.replies = old.replies; // what came in stays, and only the rest is asked for
     if (this.enough.delete(id)) a.enough = true;
     if (old) this.keepTry(old, old.state === 'ready' ? 'replaced' : old.state === 'stopped' ? 'stopped' : 'failed', wish);
+    const last = keeps ? this.lastTry(old!) : undefined, left = last && existsSync(this.tryPath(id, last)) ? readFileSync(this.tryPath(id, last), 'utf8') : '';
+    if (last && left && sha(left) === last.sha) { a.after = last.attempt; a.tryNo = last.why === 'corrected' ? last.no + 1 : last.no; this.put(join(this.attemptDir(a), s.file), left); }
     const base = recheck ? this.read(id) : wish && !s.finds && !s.runs && !s.picks && !s.reviews ? (old?.sha ? this.draft(id) : this.current(id) ? this.read(id) : '') : ''; if (base) { if (wish) a.revised = true; this.put(join(this.attemptDir(a), s.file), base); }
     this.asks.delete(id);
+    this.targets.delete(id);
     for (const n of s.needs) this.put(join(this.attemptDir(a), textName(this.step(n).file)), readFileSync(this.textPath(this.step(n), a.from[n]!)));
     this.project.attempts[id] = a;
     if (wish) this.log('you', `You asked for a change to ${s.name}`);
     this.log(recheck ? 'you' : 'app', recheck ? `You tried the new checks on ${s.name}` : `Work on ${s.name} began`);
+    this.save();
+    if (old) this.clear(old);
+    return a;
+  }
+
+  /** Re-runs checks and review on a preserved draft (current attempt or saved earlier try) without regenerating it. */
+  beginReview(id: string, which?: number): Attempt {
+    const s = this.step(id), out = this.outside(); this.locked(s);
+    if (s.kind !== 'agent' || !s.worker) throw new Plain('No agent works on this item.');
+    if (['working', 'checking'].includes(this.project.attempts[id]?.state ?? '')) throw new Plain(`${s.name} is already running.`);
+    for (const n of s.needs) {
+      if (this.state(n) !== 'accepted') throw new Plain(`${this.step(n).name} is not ready yet.`);
+      if (out[n]) throw new Plain(`${this.step(n).name} was ${out[n]} outside Trellis. Choose what to do with it first.`);
+    }
+    const old = this.project.attempts[id], all = this.project.tries?.[id] ?? [];
+    let text = '', files: Files | undefined, pdf: Buffer | undefined;
+    if (which === undefined && old?.sha) {
+      text = this.draft(id, old);
+      if (old.files) files = this.made(id, 'draft');
+      pdf = this.pages(id, 'draft') ?? undefined;
+    } else {
+      const t = which !== undefined ? all[which] : all.findLast((x) => !!x.sha);
+      if (!t?.sha) throw new Plain('There is no saved draft to review again.');
+      const path = this.tryPath(id, t); if (!existsSync(path)) throw new Plain('The saved draft file is no longer in the project.');
+      text = readFileSync(path, 'utf8'); if (sha(text) !== t.sha) throw new Plain('This draft was changed in the folder, so it cannot be reviewed again.');
+    }
+    const a: Attempt = { id: randomUUID(), step: id, state: 'checking', startedAt: new Date().toISOString(), tryNo: 1, reviewOnly: true, from: Object.fromEntries(s.needs.map((n) => [n, this.current(n)!.n])), rules: rulesOf(s), worker: s.worker, ...(s.checker ? { checker: s.checker } : {}), ...(s.third ? { third: s.third } : {}), ...(s.reviewers ? { reviewers: s.reviewers } : {}), ...(s.skill ? { skill: s.skill } : {}), results: [], note: 'Retrying review on saved draft' };
+    const wishes = this.project.wishes?.[id] ?? []; if (wishes.length) a.wishes = [...wishes];
+    if (old) this.keepTry(old, old.state === 'ready' ? 'replaced' : old.state === 'stopped' ? 'stopped' : 'failed');
+    this.put(join(this.attemptDir(a), s.file), text);
+    if (files && Object.keys(files).length) this.keepFiles(a, files);
+    if (pdf) this.keepPdf(a, pdf);
+    for (const n of s.needs) this.put(join(this.attemptDir(a), textName(this.step(n).file)), readFileSync(this.textPath(this.step(n), a.from[n]!)));
+    this.project.attempts[id] = a;
+    this.log('you', `You retried the review of ${s.name}`);
     this.save();
     if (old) this.clear(old);
     return a;
@@ -529,7 +612,7 @@ export class Store {
       this.log(failed.length ? by?.provider ?? 'you' : 'app', failed.length ? `${by?.name ?? 'You'} kept ${s.name} although a new check did not pass` : `${s.name} also passed its new checks`); this.save(); this.clear(a); return;
     }
     const v = { by: a.worker.provider, model: a.worker.name, from: a.from, rules: a.rules, results: a.results, ...(a.skill ? { skill: a.skill } : {}), ...(a.wishes ? { wishes: a.wishes } : {}), ...(a.unsupported ? { unsupported: a.unsupported } : {}), ...(a.remarks ? { remarks: a.remarks } : {}), ...(a.votes ? { votes: a.votes } : {}), ...(a.given ? { given: a.given } : {}), ...(failed.length ? { override: reason.trim() } : {}), ...(auto ? { auto } : {}), ...(by ? { decided: by } : {}) };
-    delete this.project.attempts[id];
+    delete this.project.attempts[id]; this.reopened.delete(id);
     this.add(s, { data: Buffer.from(text), pdf, files }, v, auto ? `No check of ${s.name} failed, so it was accepted, as you set` : failed.length ? `${by?.name ?? 'You'} accepted ${s.name} although a check did not pass` : `${by?.name ?? 'You'} approved ${s.name}`);
     this.clear(a);
   }
@@ -554,6 +637,42 @@ export class Store {
     this.add(s, { ...mine, pdf: made?.pdf, files: made?.files ?? this.made(id, v.n) }, { by: 'you', from: v.from, rules: v.rules, ...(v.core ? { core: v.core } : {}), results: [] }, `You edited ${s.name}`);
   }
 
+  /** The person's new words for a text they gave, such as the question. What was made from the old ones is out of date. */
+  rewrite(id: string, text: string) {
+    const s = this.step(id), v = this.current(id), words = text.trim(); if (!v || !isYours(s)) throw new Plain('Nothing is needed here now.');
+    if (!words) throw new Plain('Write something first.');
+    if (this.outside()[id] === 'edited') throw new Plain(`${s.file} was edited outside Trellis. Choose which version to keep first.`);
+    if (words === this.read(id).trim()) throw new Plain('This file has not been changed.');
+    this.add(s, take(s.file, Buffer.from(`${words}\n`)), { by: 'you', from: v.from, results: [] }, `You edited ${s.name}`);
+  }
+
+  /** Saves direct user edits to an AI-designed editable slide deck as a new version (preserving prior versions and approval semantics). */
+  saveDeck(id: string, deckJson: string) {
+    const s = this.step(id);
+    if (!isSlideDeck(s.file)) throw new Plain(`${s.name} is not an editable slide deck.`);
+    this.locked(s);
+    if (['working', 'checking'].includes(this.state(id))) throw new Plain(`${s.name} is running. Stop it before editing.`);
+    const parsed = parseSlideDeck(deckJson);
+    if (!parsed) throw new Plain('The slide deck could not be saved because its JSON is invalid.');
+    const formatted = formatSlideDeck(parsed), buf = Buffer.from(formatted, 'utf8');
+    const a = this.project.attempts[id];
+    if (a?.state === 'ready' && a.sha) {
+      this.put(join(this.attemptDir(a), s.file), buf);
+      const existing = this.made(id, 'draft');
+      const dataUris = Object.fromEntries(Object.entries(existing).filter(([n]) => /\.png$/i.test(n)).map(([n, d]) => [n, `data:image/png;base64,${d.toString('base64')}`]));
+      this.keepFiles(a, { ...existing, 'slides.html': Buffer.from(deckToHtml(parsed, dataUris), 'utf8') });
+      this.update(a, { sha: sha(buf) }, ['you', `You edited the draft of ${s.name}`]);
+      return;
+    }
+    const v = this.current(id);
+    if (!v) throw new Plain('Generate or add a slide deck first.');
+    if (formatted === this.read(id)) throw new Plain('This slide deck has not been changed.');
+    const existing = this.made(id, v.n);
+    const dataUris = Object.fromEntries(Object.entries(existing).filter(([n]) => /\.png$/i.test(n)).map(([n, d]) => [n, `data:image/png;base64,${d.toString('base64')}`]));
+    const files: Files = { ...existing, 'slides.html': Buffer.from(deckToHtml(parsed, dataUris), 'utf8') };
+    this.add(s, { data: buf, files }, { by: 'you', from: v.from, rules: v.rules, ...(v.core ? { core: v.core } : {}), results: [] }, `You edited ${s.name}`);
+  }
+
   untell(id: string, words: string) {
     for (const k of ['wishes', 'lessons'] as const) { const all = this.project[k]?.[id]; if (all) this.project[k]![id] = all.filter((w) => w !== words); }
     this.log('you', `You took back: ${words.slice(0, 120)}`); this.save();
@@ -576,7 +695,7 @@ export class Store {
   putBack(id: string) {
     const s = this.step(id), v = this.current(id), why = this.outside()[id], path = this.at(s);
     if (!v || !why) throw new Plain('This file has not been changed.');
-    if (why === 'edited') this.put(join(this.folder, HIDDEN, 'versions', s.id, `set-aside-${Date.now()}${extname(s.file)}`), readFileSync(path));
+    if (why === 'edited') this.put(join(this.folder, HIDDEN, 'versions', s.id, `set-aside-${Date.now()}${fileExt(s.file)}`), readFileSync(path));
     this.put(path, readFileSync(this.versionPath(s, v.n)));
     if (v.pdf) this.putPdf(s, readFileSync(this.pdfPath(s, v.n)));
     if (v.files) this.putFiles(s, this.made(id, v.n));

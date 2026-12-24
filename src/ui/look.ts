@@ -20,12 +20,12 @@ const COLORS: Record<string, { dark: Five; light: Five }> = {
 };
 /** Everything that can be chosen besides the theme. The first of each is the usual one. */
 export const CHOICES = {
+  width: ['Page width', 'How much of the window an open step uses', { usual: 'Usual', wide: 'Wide', full: 'Full' }],
   colors: ['Agent colors', 'Clearest suits most color blindness', { std: 'Standard', clear: 'Clearest', soft: 'Soft' }],
   strand: ['Strands', 'How connections are drawn', { threads: 'Threads', solid: 'Solid', fine: 'Fine' }],
   pages: ['Pages', 'For dark themes', { white: 'White', match: 'Match theme' }],
   info: ['Step details', 'Under each step', { full: 'Full', names: 'Names only' }],
   size: ['Size', 'Everything in the window', { m: 'Standard', l: 'Large', xl: 'Larger' }],
-  width: ['Page width', 'When a step is open', { usual: 'Usual', wide: 'Wide', full: 'Full' }],
   motion: ['Motion', 'Always off if your computer reduces motion', { full: 'Full', calm: 'Calm', off: 'Off' }],
 } as const;
 /** Fonts for three places, as Infinitary has them. Nothing chosen means the font of Trellis, and for reading the same as the app. Any other value is one of these or the name of an installed font. */
@@ -49,8 +49,8 @@ const lift = (c: string, on: string[], min: number) => { const to = lum(on[0]!) 
 
 function surface(bg: string, ink: string, accent: string, o: { light: boolean; page: boolean; high: boolean; agents: Five }) {
   const { light, page, high } = o, card = !light ? mix(bg, ink, 0.06) : page ? bg : '#ffffff', tint = mix(bg, accent, light ? 0.06 : 0.13), hov = mix(bg, ink, light ? 0.05 : 0.11);
-  const on = [bg, card, tint, hov], text = high ? 7 : 4.6, shape = high ? 4.5 : 3.05, ac = lift(accent, on, text), [claude, codex, gemini, you, comp] = o.agents.map((c) => lift(c, [bg, card], shape)) as Five;
-  return { ...Object.fromEntries(Object.entries(MORE).map(([k, c]) => [k, lift(c[light ? 1 : 0], [bg, card], shape)])), bg, ink, card, tint, hov, ac, onac: contrast(ac, '#ffffff') > contrast(ac, '#120e24') ? '#ffffff' : '#120e24', mut: lift(mix(ink, bg, 0.34), on, text), low: lift(mix(ink, bg, 0.5), on, text), line: mix(bg, ink, high ? 0.45 : 0.16), fld: lift(mix(bg, ink, 0.3), [bg, card], shape), bad: lift(light ? '#ad1245' : '#ffb0a3', on, text), claude, codex, gemini, you, comp };
+  const on = [bg, card, tint, hov], text = high ? 7 : 4.6, mutText = high ? 7 : light ? 6.2 : 4.6, lowText = high ? 7 : light ? 5.2 : 4.6, shape = high ? 4.5 : 3.05, ac = lift(accent, on, text), [claude, codex, gemini, you, comp] = o.agents.map((c) => lift(c, [bg, card], shape)) as Five;
+  return { ...Object.fromEntries(Object.entries(MORE).map(([k, c]) => [k, lift(c[light ? 1 : 0], [bg, card], shape)])), bg, ink, card, tint, hov, ac, onac: contrast(ac, '#ffffff') > contrast(ac, '#120e24') ? '#ffffff' : '#120e24', mut: lift(mix(ink, bg, light ? 0.24 : 0.34), on, mutText), low: lift(mix(ink, bg, light ? 0.38 : 0.5), on, lowText), line: mix(bg, ink, high ? 0.45 : 0.16), fld: lift(mix(bg, ink, 0.3), [bg, card], shape), bad: lift(light ? '#ad1245' : '#ffb0a3', on, text), warn: lift(light ? '#9a4300' : '#f4b378', on, text), ok: lift(light ? '#1b6b5d' : '#63d6be', on, text), claude, codex, gemini, you, comp };
 }
 /** The colors of the stage and of the pages on it. */
 export function colors(look: Look, themeName = look.theme) {
@@ -79,7 +79,7 @@ export function dress(look = chosen()) {
   const { stage, page, light, dark } = colors(look, look.theme === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'daylight' : 'loom') : look.theme);
   if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [sheet]; matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => dress()); }
   sheet.replaceSync(`:root{color-scheme:${light ? 'light' : 'dark'};${vars(stage)};--ui:${fontOf('app', look.app)};--read:${fontOf('font', look.font)};--mono:${fontOf('code', look.code)};--pw:${WIDTH[look.width] ?? '1060px'}}:is(.sheet,.leave){color-scheme:${dark ? 'dark' : 'light'};${vars(page)}}`);
-  Object.assign(document.documentElement.dataset, { tone: light ? 'light' : 'dark', strand: look.strand, info: look.info, motion: look.motion });
+  Object.assign(document.documentElement.dataset, { tone: light ? 'light' : 'dark', strand: look.strand, info: look.info, motion: look.motion, size: look.size });
   const size = SIZE[look.size] ?? 1; if (window.trellis) void window.trellis.size(size); else { document.documentElement.style.setProperty('--zoom', String(size)); document.documentElement.style.zoom = String(size); }
 }
 export const choose = (look: Look) => { localStorage.setItem('look', JSON.stringify(look)); dress(look); };

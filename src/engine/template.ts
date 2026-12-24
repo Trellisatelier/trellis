@@ -1,6 +1,6 @@
 // Turns a ready-made plan into an ordinary proposal for one project.
 import { cpus, totalmem } from 'node:os';
-import { apply, reviewersOf, thirdOf, wantsChecker } from '../shared/plan.ts';
+import { apply, reviewersOf, thirdOf, usualTime, wantsChecker } from '../shared/plan.ts';
 import { TEMPLATES } from '../shared/templates.ts';
 import type { AgentInfo, Change, Usual } from '../shared/types.ts';
 import { usual } from './coordinator.ts';
@@ -25,7 +25,7 @@ export function propose(store: Store, id: string, agents: AgentInfo[], kept: Par
   const t = TEMPLATES.find((x) => x.id === id); if (!t) throw new Plain('There is no such plan.');
   const files = store.project.steps.filter((s) => s.id !== 'question').map((s) => s.id), steps = t.steps.filter((s) => !(s.unlessFiles && files.length)), there = new Set(['question', ...steps.map((s) => s.id)]);
   const worker = usual(agents, undefined, kept), checker = usual(agents, worker, kept), skills = library(), third = thirdOf(agents, worker, checker), mac = `${cpus()[0]?.model ?? 'this Mac'}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB of memory`, named = hardwareIn(store.read('question'));
-  const changes = steps.map(({ id, opens, unlessFiles: _, skill, checks = [], minutes = 30, starts, ...s }): Change => { const k = skills.find((x) => x.id === skill); return { do: 'add', id: `new-${id}`, set: { ...s, checks, needs: opens.flatMap((o) => (o === 'files' ? files : there.has(o) ? [o === 'question' ? o : `new-${o}`] : [])), worker, checker: wantsChecker(s.format, opens.includes('code')) ? checker : null, ...(s.format === 'ideas' ? { third } : s.format === 'review' ? { reviewers: reviewersOf(agents, worker, checker) } : {}), ...(starts ? { starts: named && id === 'hardware' ? NAMED(named, mac) : starts.replace('{mac}', mac) } : {}), minutes, tries: 2, auto: !!s.auto, ...(k ? { skill: { id: k.id, name: k.name, sha: k.sha } } : {}) } }; });
+  const changes = steps.map(({ id, opens, unlessFiles: _, skill, checks = [], minutes, starts, ...s }): Change => { const k = skills.find((x) => x.id === skill); return { do: 'add', id: `new-${id}`, set: { ...s, checks, needs: opens.flatMap((o) => (o === 'files' ? files : there.has(o) ? [o === 'question' ? o : `new-${o}`] : [])), worker, checker: wantsChecker(s.format, opens.includes('code')) ? checker : null, ...(s.format === 'ideas' ? { third } : s.format === 'review' ? { reviewers: reviewersOf(agents, worker, checker) } : {}), ...(starts ? { starts: named && id === 'hardware' ? NAMED(named, mac) : starts.replace('{mac}', mac) } : {}), minutes: minutes ?? usualTime(s.format), tries: 2, auto: !!s.auto, ...(k ? { skill: { id: k.id, name: k.name, sha: k.sha } } : {}) } }; });
   apply(store.project.steps, changes);
   const asked = steps.filter((s) => s.format === 'you').map((s) => s.name);
   store.tell({ who: 'app', text: `This is the plan “${t.name}”. Open any step to see what it will do and what its page looks like, and change what you like. Nothing runs until you approve.${t.lacks && !files.length ? ` ${t.lacks}` : ''}${asked.length ? ` You will be asked for ${asked.join(' and ')}.` : ''}`, plan: { changes, state: 'open' } });

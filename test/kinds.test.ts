@@ -97,8 +97,9 @@ test('every try is kept with its checks and what was said about it, and can be c
   const x = t.project.tries!.report![0]!; writeFileSync(join(t.folder, `.trellis/tries/report/${x.attempt}-1.md`), 'other'); assert.throws(() => t.tried('report', 0), /changed in the folder/);
 });
 
-test('what was accepted anyway, and what nobody could verify, is counted beside the finished steps', async () => {
+test('what the person accepted anyway is settled, and what an AI accepted or nobody could verify is counted beside the finished steps', async () => {
   const s = make(fresh()), t = run(() => false); await t.runner.start(s, 'report'); s.approve('report', s.project.attempts.report!.sha!, 'It is only a pilot.');
+  assert.deepEqual(notices(s.project), []); assert.equal(s.current('report')!.override, 'It is only a pilot.'); s.current('report')!.decided = { name: 'Codex Test 1', provider: 'codex', why: 'It is only a pilot.' };
   assert.deepEqual(notices(s.project).map(({ step, n, kind, says, why }) => ({ step, n, kind, says, why })), [{ step: 'report', n: 1, kind: 'exception', says: 'Did not pass: No claim goes further than the data.', why: 'It is only a pilot.' }]); assert.equal(counted(notices(s.project)), '1 exception'); assert.equal(s.current('report')!.results.some((r) => !r.pass), true, 'accepting it does not turn the check into a pass');
   const v = s.current('report')!; v.unsupported = ['a', 'b']; assert.equal(counted(notices(s.project)), '1 exception and 1 warning'); assert.equal(counted([]), '');
 });
@@ -182,7 +183,7 @@ test('every ready-made plan works, with files and without', () => {
 
 test('a proposed plan can be changed before it is approved, and the project stays as it is', () => {
   const agents = [claude, codex].map((c) => ({ provider: c.provider, ok: true, note: '', models: [{ id: c.model, name: c.name, efforts: ['low'], effort: 'low' }] })) as unknown as AgentInfo[];
-  const s = Store.create({ folder: fresh(), name: 'Why', question: 'Why?', files: [], coordinator: claude }); propose(s, 'paper', agents); const m = s.project.chat[0]!, set = (id: string) => { const c = m.plan!.changes.find((x) => x.id === id); return c?.do === 'add' ? c.set : undefined; };
+  const s = Store.create({ folder: fresh(), name: 'Why', question: 'Why?', files: [], coordinator: claude }); propose(s, 'paper', agents); const m = s.project.chat[0]!, set = (id: string) => { const c = m.plan!.changes.find((x) => x.id === id); return c?.do === 'add' ? c.set : undefined; }; for (const c of m.plan!.changes) if (c.do === 'add' && ['code', 'md'].includes(c.set.format)) assert.equal(c.set.minutes, c.set.format === 'code' ? 60 : 30, c.set.name); assert.ok(m.plan!.changes.some((c) => c.do === 'add' && c.set.format === 'code'));
   s.amend(m.id, [{ do: 'change', id: 'code', set: { name: 'Simulation', goal: 'Simulate it.', needs: ['question', 'research-plan'] } }]); assert.deepEqual([set('new-code')!.name, set('new-code')!.needs], ['Simulation', ['question', 'new-plan']]);
   s.amend(m.id, [{ do: 'remove', id: 'simulation' }]); assert.equal(set('new-code'), undefined); assert.ok(set('new-results')!.needs.includes('new-plan') && !set('new-results')!.needs.includes('new-code')); // it opens what the removed step opened
   const before = JSON.stringify(m.plan); assert.throws(() => s.amend(m.id, [{ do: 'change', id: 'results', set: { needs: ['slides'] } }]), Plain); assert.throws(() => s.amend(m.id, [{ do: 'change', id: 'results', set: { name: 'Paper' } }]), Plain); assert.equal(JSON.stringify(m.plan), before);

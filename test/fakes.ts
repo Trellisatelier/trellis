@@ -52,7 +52,7 @@ if(!schema.includes('"checks":{"type":"array","items":{"type":"object"')||schema
 const n=fs.existsSync(path.join(here,k))?+fs.readFileSync(path.join(here,k),'utf8'):0;fs.writeFileSync(path.join(here,k),String(n+1));
 fs.writeFileSync(path.join(here,'codex-saw-'+n+'.json'),JSON.stringify({args:a,input,pictures:a.flatMap((x,i)=>a[i-1]==='-i'?[fs.readFileSync(x).subarray(1,4).toString()]:[])}));
 const t=plan.turns[Math.min(n,plan.turns.length-1)];
-if(t.tool)say({type:'item.started',item:{type:t.tool}});
+for(const i of [t.tool||[]].flat())say({type:'item.started',item:typeof i==='string'?{type:i}:i});
 if(t.error){say({type:'turn.failed',error:{message:JSON.stringify({error:{message:t.error}})}});process.exit(1)}
 const ids=[...input.matchAll(/^(check-\\d+): /gm)].map(m=>m[1]);
 setTimeout(()=>{say({type:'item.completed',item:{type:'agent_message',text:JSON.stringify({unsupported:t.unsupported||[],checks:t.checks||ids.map((id,i)=>({id,pass:t.pass?t.pass[i]!==false:true,reason:t.reason||'It holds.',quote:t.quote||''}))})}});say({type:'turn.completed'})},t.ms||0);

@@ -1,8 +1,11 @@
 // The rules for changing a plan. The window uses them to preview a change, and the engine to make it.
-import { isTex, Plain, type Attempt, type StepState, type Project, type Result, type AgentInfo, type Allowance, type Card, type Change, type Choice, type ProjectView, type Limit, type Section, type Share, type Step, type StepSettings, type Usual } from './types.ts';
+import { isSlideDeck, isTex, Plain, type Attempt, type StepState, type Project, type Result, type AgentInfo, type Allowance, type Card, type Change, type Choice, type FlagCounts, type ProjectView, type Limit, type Section, type Share, type Step, type StepSettings, type Try, type Usual } from './types.ts';
+import { DECK_VALID } from './slides.ts';
 import { leads, maker, single } from './who.ts';
 
-export const QUOTES = 'Every quote matches its source', PDF_MADE = 'The PDF can be made', REFERENCES = 'Every reference is in your files', SOURCES = 'Every source was looked up by a program', RAN = 'The program runs, and gives the same numbers twice', RECOMPUTED = 'A second program gets the same numbers', NUMBERS = 'Every number agrees with what was calculated', MEANT = 'Every number is said of the right thing', PARTS_THERE = 'Every part of its page is there', READS = 'Python can read the program', PROPOSED = 'Every model proposed its ideas', REVIEWED = 'Every reviewer gave a review', ALLOWED = 'It asks for nothing that a program here may not do', BROUGHT = 'The results come from the program you approved', LOOKS = 'The pages look right', PRIVATE = 'No notes from the review are in the text';
+export const QUOTES = 'Every quote matches its source', PDF_MADE = 'The PDF can be made', REFERENCES = 'Every reference is in your files', SOURCES = 'Every source was looked up by a program', RAN = 'The program runs, and gives the same numbers twice', RECOMPUTED = 'A second program gets the same numbers', NUMBERS = 'Every number agrees with what was calculated', MEANT = 'Every number is said of the right thing', PARTS_THERE = 'Every part of its page is there', READS = 'Python can read the program', STAGED = 'Every line of code belongs to a described stage', DESCRIBED = 'Each stage does what its description says', COVERED = 'Every part of the plan is in a stage', PROPOSED = 'Every model proposed its ideas', REVIEWED = 'Every reviewer gave a review', ALLOWED = 'It asks for nothing that a program here may not do', BROUGHT = 'The results come from the program you approved', LOOKS = 'The pages look right', PRIVATE = 'No notes from the review are in the text';
+/** What the checker of a program is always asked: the person reads the descriptions in place of the code. */
+export const ofStages = (s: Step, steps: Step[]) => (s.codes ? [DESCRIBED, ...(steps.some((x) => x.lock && s.needs.includes(x.id)) ? [COVERED] : [])] : []);
 /** What a program checks, whatever else is asked. A document made from an analysis also has its numbers compared. */
 export const byProgram = (format: StepSettings['format'], numbers = false, limit?: Limit | null, page?: Section[] | null, /** A second agent checks it. */ second = true) => [...(format === 'you' ? [] : checkedAlways(format, numbers).filter((c) => second || c !== RECOMPUTED)), ...(format === 'md' && page?.length ? [PARTS_THERE] : []), ...(limit ? [atMost(limit)] : [])];
 export const atMost = (l: Limit) => `At most ${l.most} ${l.most === 1 ? l.of.slice(0, -1) : l.of}${l.bare ? ', not counting the references' : ''}`;
@@ -38,7 +41,7 @@ export function limitOf(s: Step, steps: Step[], wishes: string[] = [], question 
   return (kind === 'deck' ? /slide/i.test(q.says) : papers.every((x) => x === s || x.needs.includes(s.id) || s.needs.includes(x.id)) /* the only one, or a draft and its revision */ || q.says.toLowerCase().includes(s.name.toLowerCase())) ? q.limit : undefined;
 }
 const checkedAlways = (format: StepSettings['format'], numbers: boolean) => (format === 'run' ? [RAN, RECOMPUTED, NUMBERS, MEANT, QUOTES] : numbers && format !== 'src' && format !== 'code' && format !== 'review' ? [...always(format), NUMBERS, MEANT] : always(format));
-const always = (format: StepSettings['format']) => (format === 'tex' || format === 'deck' ? [PDF_MADE, QUOTES, REFERENCES] : format === 'src' ? [SOURCES] : format === 'code' ? [READS] : format === 'review' ? [REVIEWED, QUOTES] : [QUOTES]);
+const always = (format: StepSettings['format']) => (format === 'tex' || format === 'deck' ? [PDF_MADE, QUOTES, REFERENCES] : format === 'slides' ? [DECK_VALID, QUOTES] : format === 'src' ? [SOURCES] : format === 'code' ? [READS, STAGED] : format === 'review' ? [REVIEWED, QUOTES] : [QUOTES]);
 
 export type Verdict = 'passed' | 'failed' | 'partly' | 'unchecked';
 export const VERDICTS: Record<Verdict, string> = { passed: 'Passed', failed: 'Failed', partly: 'Partially verified', unchecked: 'Not checked' };
@@ -46,6 +49,27 @@ export const VERDICTS: Record<Verdict, string> = { passed: 'Passed', failed: 'Fa
 export const verdict = (r: Result): Verdict => (!r.pass ? 'failed' : r.seen ? (!r.seen.compared ? 'unchecked' : r.seen.compared < r.seen.of ? 'partly' : 'passed') : /nothing to compare|no number that could be compared/.test(r.reason) ? 'unchecked' : 'passed'); // the words of results saved before there were counts
 /** Something was there to compare, and at least a part of it was not. */
 export const open = (r: Result) => r.pass && !!r.seen && r.seen.compared < r.seen.of;
+/** Whether a review check failed or stayed unchecked because required input context was missing or could not be verified. */
+const MISSING_CTX = /\b(?:not provided|not given|missing|lacked|lacks|not supplied|cannot verify|could not verify|unable to verify|no access|without access|not available|unavailable|omitted|not included|not attached|did not receive|wasn['’]t given|weren['’]t given|not shown)\b/i;
+export const missingContext = (r: Result): boolean => (open(r) && r.seen!.compared === 0) || (!r.pass && r.by !== 'program' && MISSING_CTX.test(r.reason));
+export type ReviewVerdict = Verdict | 'missing';
+export const REVIEW_VERDICTS: Record<ReviewVerdict, string> = { ...VERDICTS, missing: 'Could not verify' };
+export const reviewVerdict = (r: Result): ReviewVerdict => (missingContext(r) ? 'missing' : verdict(r));
+/** Summary of check results that distinguishes "could not verify" from true failures. */
+export function reviewSummary(results: Result[]): string {
+  const n = (v: ReviewVerdict) => results.filter((r) => reviewVerdict(r) === v).length;
+  const missing = n('missing'), failed = n('failed'), passed = n('passed'), partly = n('partly'), idle = n('unchecked');
+  if (!results.length) return 'Nothing was checked.';
+  if (!missing) return tally(results);
+  const parts = [
+    missing ? `${missing} could not be verified` : '',
+    failed ? `${failed} ${failed === 1 ? 'check failed' : 'checks failed'}` : '',
+    passed ? `${passed} passed` : '',
+    partly ? `${partly} partially verified` : '',
+    idle ? `${idle} had nothing to check` : '',
+  ].filter(Boolean);
+  return `${parts.join(', ')}.`;
+}
 /** All results in one sentence, without calling anything passed that was not looked at. */
 export function tally(results: Result[]): string {
   const n = (v: Verdict) => results.filter((r) => verdict(r) === v).length, failed = n('failed'), partly = n('partly'), none = results.filter((r) => verdict(r) === 'unchecked' && open(r)).length, idle = n('unchecked') - none, passed = n('passed'), is = (k: number, one: string, more: string) => (k ? [`${k} ${k === 1 ? one : more}`] : []);
@@ -54,24 +78,57 @@ export function tally(results: Result[]): string {
   return `${[...is(failed, 'check failed', 'checks failed'), ...is(passed, 'passed', 'passed'), ...is(partly, 'was only partially verified', 'were only partially verified'), ...is(none, 'could not be checked', 'could not be checked'), ...is(idle, 'had nothing to check', 'had nothing to check')].join(', ')}.`.replace(/^(\d+) passed/, (_, k) => `${k} ${k === '1' ? 'check' : 'checks'} passed`);
 }
 
+/** Unified attempt/approval status for a step with prior tries and no active draft or approved version. */
+export type DraftHistory = { attempts: number; label: string; summary: string; lastTry: Try; lastIndex: number; setAside: boolean };
+export function draftHistory(p: Pick<Project, 'versions' | 'attempts' | 'tries'>, id: string): DraftHistory | null {
+  if (p.versions[id]?.length || p.attempts[id]) return null;
+  const all = p.tries?.[id] ?? []; if (!all.length) return null;
+  const lastIndex = all.length - 1, lastTry = all[lastIndex]!, setAside = lastTry.why === 'set-aside';
+  const label = setAside ? 'Draft set aside' : lastTry.why === 'failed' ? 'Last attempt failed' : lastTry.why === 'stopped' ? 'Last attempt stopped' : 'Draft not approved';
+  const count = `${all.length} ${all.length === 1 ? 'attempt' : 'attempts'}`;
+  return { attempts: all.length, label, summary: `${label} · ${count} · No approved version`, lastTry, lastIndex, setAside };
+}
+
 /** How many ideas a brainstorm still lacks, and which models did not give all of theirs. */
 export function lacking(a: Pick<Attempt, 'replies'> | undefined) {
   const all = a?.replies ?? [], short = all.filter((r) => r.ideas.length < r.asked);
   return { short, there: all.reduce((n, r) => n + r.ideas.length, 0), asked: all.reduce((n, r) => n + r.asked, 0) };
 }
 
-/** What stays open although a step is done: a check that failed and was accepted anyway, and what nobody could verify. */
-export type Notice = { step: string; name: string; n: number; at: string; kind: 'exception' | 'warning'; says: string; /** Why it was accepted. */ why?: string; /** The AI that accepted it. */ by?: string };
-export function notices(p: Pick<Project, 'steps' | 'versions'>): Notice[] {
+/** Formats unit counts of flagged claims (sentences, numbers, quotes). */
+export function flagBreakdown(f: FlagCounts): string {
+  const parts = [
+    f.sentences ? `${f.sentences} ${f.sentences === 1 ? 'sentence' : 'sentences'}` : '',
+    f.numbers ? `${f.numbers} ${f.numbers === 1 ? 'number' : 'numbers'}` : '',
+    f.quotes ? `${f.quotes} ${f.quotes === 1 ? 'quote' : 'quotes'}` : '',
+  ].filter(Boolean);
+  return parts.join(', ');
+}
+
+/** What stays open although a step is done: a failed check that an AI accepted in the person's place, and what nobody could verify. What the person accepted is settled; the checks and the history keep it. */
+export type Notice = { step: string; name: string; n: number; at: string; kind: 'exception' | 'warning'; says: string; /** The AI that accepted it, and why. */ why?: string; by?: string; /** Breakdown of flagged text claims in the step, when available. */ flags?: FlagCounts; /** Whether this notice has highlighted passages in Evidence view. */ hasFlags?: boolean; /** True when approved by the user rather than an AI. */ byYou?: boolean };
+export function notices(p: Pick<Project, 'steps' | 'versions'>, flagsMap?: Record<string, FlagCounts>): Notice[] {
   return p.steps.flatMap((s) => {
     const v = p.versions[s.id]?.at(-1); if (!v) return [];
-    const base = { step: s.id, name: s.name, n: v.n, at: v.at }, bad = v.results.filter((r) => !r.pass), left = v.results.filter(open), none = v.unsupported?.length ?? 0;
-    const says = [...(none ? [`${none === 1 ? 'One sentence has' : `${none} sentences have`} no source.`] : []), ...left.map((r) => `${r.check}: ${VERDICTS[verdict(r)].toLowerCase()}, ${r.seen!.compared} of ${r.seen!.of}.`)].join(' ');
-    return [...(v.override || bad.length ? [{ ...base, kind: 'exception' as const, says: bad.length ? `Did not pass: ${bad.map((r) => r.check).join('; ')}.` : 'A check did not pass.', ...(v.override ? { why: v.override, ...(v.decided ? { by: v.decided.name } : {}) } : {}) }] : []), ...(says ? [{ ...base, kind: 'warning' as const, says }] : [])];
+    const base = { step: s.id, name: s.name, n: v.n, at: v.at }, bad = v.results.filter((r) => !r.pass), left = v.results.filter(open);
+    const f = flagsMap?.[s.id] ?? (v.unsupported?.length ? { sentences: v.unsupported.length, numbers: 0, quotes: 0, total: v.unsupported.length } : undefined);
+    const flagText = f?.total ? `${flagBreakdown(f)} without a source.` : '';
+    const says = [...(flagText ? [flagText] : []), ...left.map((r) => `${r.check}: ${VERDICTS[verdict(r)].toLowerCase()}, ${r.seen!.compared} of ${r.seen!.of}.`)].join(' ');
+    return [...(v.override && v.decided ? [{ ...base, kind: 'exception' as const, says: bad.length ? `Did not pass: ${bad.map((r) => r.check).join('; ')}.` : 'A check did not pass.', why: v.override, by: v.decided.name }] : []), ...(says ? [{ ...base, kind: 'warning' as const, says, ...(f?.total ? { flags: f, hasFlags: true } : {}) }] : [])];
+  });
+}
+/** Every approved version where a failed check was accepted with an override reason (both by you and by an AI). */
+export function acceptedExceptions(p: Pick<Project, 'steps' | 'versions'>): Notice[] {
+  return p.steps.flatMap((s) => {
+    const v = p.versions[s.id]?.at(-1); if (!v?.override) return [];
+    const bad = v.results.filter((r) => !r.pass);
+    return [{ step: s.id, name: s.name, n: v.n, at: v.at, kind: 'exception' as const, says: bad.length ? `Did not pass: ${bad.map((r) => r.check).join('; ')}.` : 'A check did not pass.', why: v.override, by: v.decided ? v.decided.name : 'You', byYou: !v.decided }];
   });
 }
 /** "1 exception and 2 warnings", or nothing. */
 export const counted = (all: Notice[]) => (['exception', 'warning'] as const).flatMap((k) => { const n = all.filter((x) => x.kind === k).length; return n ? [`${n} ${k}${n === 1 ? '' : 's'}`] : []; }).join(' and ');
+/** Clarifies that top-level warning counts refer to affected steps rather than individual flags. */
+export const warningStepsText = (n: number) => (n === 1 ? '1 step with warnings' : `${n} steps with warnings`);
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`; // as said in English; build/words.ts lists what comes out
 /** How far a project is, counted in the same way everywhere. Steps are done by agents. Inputs are what you provide or bring in. */
@@ -85,6 +142,14 @@ export function progress(steps: Step[], states: Record<string, StepState>, propo
 export const leftToYou = (p: Pick<Project, 'decisions' | 'pilot'>, on: string) => p.decisions?.findLast((d) => d.on === on && d.do === 'left' && d.at >= (p.pilot?.since ?? ''));
 /** Whether this waits for the person, and not for an AI that decides in their place. */
 export const forYou = (v: ProjectView, id: string) => { const st = v.states[id], s = v.project.steps.find((x) => x.id === id); return (st === 'needs-you' || st === 'your-turn') && !(v.flying && !(st === 'your-turn' && s?.kind === 'agent') && !leftToYou(v.project, st === 'needs-you' ? v.project.attempts[id]!.id : id)); };
+/** Everything that is made, directly or not, from this item. */
+export const builtOn = (steps: Step[], id: string) => { const hit = new Set([id]); for (const s of steps) if (s.needs.some((n) => hit.has(n))) hit.add(s.id); return hit; };
+/** The steps after this item that were made from something older than what is there now. A draft and work that is going on count too. */
+export function stale(p: Pick<Project, 'steps' | 'versions' | 'attempts'>, id: string): Step[] {
+  const old = new Set<string>(), built = builtOn(p.steps, id);
+  for (const s of p.steps) { const from = s.kind === 'agent' && (p.attempts[s.id] ?? p.versions[s.id]?.at(-1))?.from; if (from && s.needs.some((n) => old.has(n) || p.versions[n]?.at(-1)?.n !== from[n])) old.add(s.id); }
+  return p.steps.filter((s) => s.id !== id && built.has(s.id) && old.has(s.id));
+}
 /** Everything that is not finished, in the order of the plan. */
 export const remaining = (steps: Step[], states: Record<string, StepState>) => steps.filter((s) => states[s.id] !== 'accepted' && (s.kind === 'agent' || s.goal || s.link));
 
@@ -102,7 +167,7 @@ export function newId(from: string, used: Iterable<string>): string {
   return id;
 }
 
-export const settingsOf = (s: Step): StepSettings => ({ name: s.name, goal: s.goal ?? '', checks: s.checks ?? [], needs: s.needs, worker: s.worker!, checker: s.checker ?? null, minutes: s.minutes!, tries: s.tries!, auto: !!s.auto, skill: s.skill ?? null, limit: s.limit ?? null, lock: !!s.lock, page: s.page ?? null, third: s.third ?? null, reviewers: s.reviewers ?? null, ...(s.starts ? { starts: s.starts } : {}), format: s.kind === 'you' ? 'you' : s.ideas ? 'ideas' : s.reviews ? 'review' : s.picks ? 'pick' : s.codes ? 'code' : s.runs ? 'run' : s.finds ? 'src' : s.slides ? 'deck' : isTex(s.file) ? 'tex' : 'md' });
+export const settingsOf = (s: Step): StepSettings => ({ name: s.name, goal: s.goal ?? '', checks: s.checks ?? [], needs: s.needs, worker: s.worker!, checker: s.checker ?? null, minutes: s.minutes!, tries: s.tries!, auto: !!s.auto, skill: s.skill ?? null, limit: s.limit ?? null, lock: !!s.lock, page: s.page ?? null, third: s.third ?? null, reviewers: s.reviewers ?? null, ...(s.starts ? { starts: s.starts } : {}), format: s.kind === 'you' ? 'you' : s.ideas ? 'ideas' : s.reviews ? 'review' : s.picks ? 'pick' : s.codes ? 'code' : s.runs ? 'run' : s.finds ? 'src' : isSlideDeck(s.file) ? 'slides' : s.slides ? 'deck' : isTex(s.file) ? 'tex' : 'md' });
 
 const SHOWS = ['text', 'list', 'table', 'cards', 'timeline'], line = (x: unknown, most: number) => String(x ?? '').replace(/[\s#]+/g, ' ').trim().slice(0, most);
 /** Headings compare without their formatting. */
@@ -127,9 +192,9 @@ function checked(c: StepSettings): StepSettings {
   if (c.auto && c.format === 'src') throw new Plain(`${name} searches for sources. You see every source before it is used, so this step always waits for you.`);
   if (c.auto && (c.format === 'pick' || c.format === 'ideas')) throw new Plain(`${name} is a choice, and only you can make it.`);
   const third = c.format === 'ideas' && c.third ? c.third : null; if (third && [worker, checker].some((x) => x && sameModel(x, third))) throw new Plain(`${third.name} already proposes ideas in ${name}. Choose a different third model.`);
-  const limit = c.limit && ['words', 'pages'].includes(c.limit.of) && c.limit.most > 0 && (c.format === 'tex' || c.format === 'deck' || (c.format === 'md' && c.limit.of === 'words')) ? { of: c.limit.of, most: Math.min(100_000, Math.round(c.limit.most) || 1) } : null;
+  const limit = c.limit && ['words', 'pages'].includes(c.limit.of) && c.limit.most > 0 && (c.format === 'tex' || c.format === 'deck' || c.format === 'slides' || (c.format === 'md' && c.limit.of === 'words')) ? { of: c.limit.of, most: Math.min(100_000, Math.round(c.limit.most) || 1) } : null;
   const page = c.format === 'md' && c.page ? paged(c.page) : [];
-  return { page: page.length ? page : null, name, goal: c.goal.trim(), checks, needs: [...new Set(c.needs)], worker, checker, minutes: between(c.minutes, 1, 120), tries: between(c.tries, 1, 5), auto: c.auto, skill: c.skill ? { id: c.skill.id, name: c.skill.name, sha: c.skill.sha } : null, limit, lock: !!c.lock && !c.auto, third, reviewers, format: ['tex', 'src', 'run', 'pick', 'ideas', 'review', 'code', 'deck'].includes(c.format) ? c.format : 'md' };
+  return { page: page.length ? page : null, name, goal: c.goal.trim(), checks, needs: [...new Set(c.needs)], worker, checker, minutes: between(c.minutes, 1, 120), tries: between(c.tries, 1, 5), auto: c.auto, skill: c.skill ? { id: c.skill.id, name: c.skill.name, sha: c.skill.sha } : null, limit, lock: !!c.lock && !c.auto, third, reviewers, format: ['tex', 'src', 'run', 'pick', 'ideas', 'review', 'code', 'deck', 'slides'].includes(c.format) ? c.format : 'md' };
 }
 
 /** The id each new step will have, by the id it has in the proposal. */
@@ -163,12 +228,13 @@ export function apply(steps: Step[], changes: Change[], used: string[] = []): St
   const find = (id: string) => { const s = out.find((x) => x.id === id); if (!s) throw new Plain(`There is no step called ${id}.`); return s; };
   for (const c of changes) {
     if (c.do === 'add' && c.set.format === 'you') { const { name, goal, needs, starts } = checked({ ...c.set, needs: c.set.needs.map(real) }); out.push({ id: real(c.id), kind: 'you', file: `${name}.md`, name, goal, needs, ...(starts ? { starts: String(starts).slice(0, 2000) } : {}) }); }
-    else if (c.do === 'add') { const { format, skill, limit, lock, page, third, reviewers, checker, starts: _, ...set } = checked({ ...c.set, needs: c.set.needs.map(real) }); out.push({ id: real(c.id), kind: 'agent', file: `${set.name}.${format === 'tex' || format === 'deck' ? 'tex' : format === 'code' ? 'py' : 'md'}`, ...set, ...(format === 'src' ? { finds: true as const } : format === 'run' ? { runs: true as const } : format === 'code' ? { codes: true as const } : format === 'pick' ? { picks: true as const } : format === 'ideas' ? { picks: true as const, ideas: true as const, ...(third ? { third } : {}) } : format === 'review' ? { reviews: true as const, reviewers: reviewers! } : format === 'deck' ? { slides: true as const } : {}), ...(checker ? { checker } : {}), ...(limit ? { limit } : {}), ...(lock ? { lock: true as const } : {}), ...(page ? { page } : {}), ...(skill ? { skill } : {}) }); }
+    else if (c.do === 'add') { const { format, skill, limit, lock, page, third, reviewers, checker, starts: _, ...set } = checked({ ...c.set, needs: c.set.needs.map(real) }); out.push({ id: real(c.id), kind: 'agent', file: `${set.name}.${format === 'tex' || format === 'deck' ? 'tex' : format === 'slides' ? 'slides.json' : format === 'code' ? 'py' : 'md'}`, ...set, ...(format === 'src' ? { finds: true as const } : format === 'run' ? { runs: true as const } : format === 'code' ? { codes: true as const } : format === 'pick' ? { picks: true as const } : format === 'ideas' ? { picks: true as const, ideas: true as const, ...(third ? { third } : {}) } : format === 'review' ? { reviews: true as const, reviewers: reviewers! } : format === 'deck' || format === 'slides' ? { slides: true as const } : {}), ...(checker ? { checker } : {}), ...(limit ? { limit } : {}), ...(lock ? { lock: true as const } : {}), ...(page ? { page } : {}), ...(skill ? { skill } : {}) }); }
     if (c.do === 'change') {
       const s = find(steps.some((x) => x.id === c.id) ? c.id : real(c.id));
+      if (s.kind !== 'agent' && !s.goal && Object.keys(c.set).join() === 'name') { s.name = c.set.name!.replace(/\s+/g, ' ').trim().slice(0, 60); if (!s.name) throw new Plain('Give the step a name.'); continue; }
       if (s.kind !== 'agent' && !s.goal) throw new Plain(`You provide ${s.name}, so there is nothing to set.`);
       const was = settingsOf(s), { format, skill, limit, lock, page, third, reviewers, checker, starts: _, ...set } = checked({ ...was, ...c.set, needs: (c.set.needs ?? s.needs).map((n) => (c.set.needs ? real(n) : n)) });
-      if (format !== was.format) throw new Plain(`${s.name} already makes ${{ tex: 'a LaTeX document', md: 'a text document', src: 'a list of sources', run: 'an analysis', pick: 'a choice between options', ideas: 'a choice between ideas', review: 'reviews by several models', code: 'a program', deck: 'slides', you: 'something you provide' }[was.format]}. Add another step for the other kind.`);
+      if (format !== was.format) throw new Plain(`${s.name} already makes ${{ tex: 'a LaTeX document', md: 'a text document', src: 'a list of sources', run: 'an analysis', pick: 'a choice between options', ideas: 'a choice between ideas', review: 'reviews by several models', code: 'a program', deck: 'LaTeX slides', slides: 'editable slides', you: 'something you provide' }[was.format]}. Add another step for the other kind.`);
       if (format === 'you') { Object.assign(s, { name: set.name, goal: set.goal, needs: set.needs }); continue; }
       Object.assign(s, set); if (checker) s.checker = checker; else delete s.checker; if (reviewers) s.reviewers = reviewers; if (limit) s.limit = limit; else delete s.limit; if (lock) s.lock = true; else delete s.lock; if (third) s.third = third; else delete s.third; if (page) s.page = page; else delete s.page; if (skill) s.skill = skill; else delete s.skill;
     }
@@ -217,7 +283,9 @@ export function preset(agents: AgentInfo[], { provider, model }: Choice, kind: P
 
 /** Names an allowance by its length. */
 export const span = (minutes: number) => (minutes === 10080 ? 'This week' : minutes === 300 ? 'This session, 5 hours' : minutes % 1440 ? `${Math.round(minutes / 60)} hours` : `${minutes / 1440} days`);
-const long = (min: number) => { const d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = Math.max(1, Math.round(min % 60)); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+export const long = (time: number) => { const min = Math.max(1, Math.round(time)), d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60; return d ? `${d} d ${h} h` : h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min`; };
+/** How many minutes one try may take, unless you say otherwise. A program takes longer than a text. */
+export const usualTime = (format: StepSettings['format']) => (format === 'code' ? 60 : 30);
 /** Whether an allowance lasts until it starts again if you go on as you have. Nothing if that cannot be known. */
 export function pace({ minutes, left, until }: Allowance[number], now = Date.now()): { ok: boolean; says: string } | null {
   if (left <= 0) return { ok: false, says: 'Used up' };

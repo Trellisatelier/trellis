@@ -43,6 +43,15 @@ test('files already in the folder are never replaced', () => {
   assert.throws(() => make(folder), Plain);
 });
 
+test('you can change your question here, and what was made from it is out of date', () => {
+  const s = make(); s.approve('report', drafted(s, 'one')); const old = s.read('question');
+  assert.throws(() => s.rewrite('question', '  '), /Write something/); assert.throws(() => s.rewrite('question', `${old}\n`), /not been changed/); assert.throws(() => s.rewrite('report', 'x'), Plain); assert.equal(s.versions('question').length, 1);
+  s.rewrite('question', ' A better question? '); assert.equal(readFileSync(join(s.folder, 'steps/Question.md'), 'utf8'), 'A better question?\n');
+  assert.equal(s.state('report'), 'out-of-date'); assert.equal(s.read('question', 1), old); assert.deepEqual(s.outside(), {}); assert.equal(Store.open(s.folder).current('question')!.n, 2);
+  s.restore('question', 1); assert.equal(s.read('question'), old);
+  writeFileSync(join(s.folder, 'steps/Question.md'), 'Mine, from outside.'); assert.throws(() => s.rewrite('question', 'Again?'), /outside Trellis/);
+});
+
 test('a changed input makes later work out of date, and restoring keeps every version', () => {
   const s = make(); s.approve('report', drafted(s, 'one'));
   writeFileSync(join(s.folder, 'steps/Question.md'), 'A different question?');
@@ -214,4 +223,16 @@ test('files can be added later, and a project from the first version still opens
 test('a new version is announced only when its file is in the folder', () => {
   const s = make(), id = drafted(s, 'It rose.'), seen: (string | undefined)[] = []; s.onChange = () => { seen.push(s.current('report') && s.outside().report); };
   s.approve('report', id); assert.deepEqual(new Set(seen), new Set([undefined])); assert.ok(seen.length);
+});
+
+test('where the steps stand is only the picture: it is kept, makes nothing out of date, and never keeps a project from opening', () => {
+  const s = make(), at = { question: { x: 0.9, y: 0.1 }, report: { x: 0.1, y: 1 } }; s.approve('report', drafted(s, 'It rose.'), ''); s.arrange({ h: 300, at: { ...at, gone: { x: 0, y: 0 } } });
+  assert.deepEqual(Store.open(s.folder).project.places, { h: 300, at }); assert.equal(s.state('report'), 'accepted'); assert.throws(() => s.arrange({ h: 300, at: { report: { x: 2, y: 0 } } }));
+  const file = join(s.folder, '.trellis/project.json'), p = JSON.parse(readFileSync(file, 'utf8')); writeFileSync(file, JSON.stringify({ ...p, places: { question: { col: 0, lane: 0.5 } } })); assert.equal(Store.open(s.folder).project.places, undefined);
+  s.arrange(null); assert.equal(s.project.places, undefined);
+});
+
+test('whatever is on the map can get another name, and nothing has to be done again', () => {
+  const s = make(); s.approve('report', drafted(s, 'It rose.'), ''); s.change([{ do: 'change', id: 'question', set: { name: '  Our   question ' } }]);
+  assert.deepEqual([s.step('question').name, s.step('question').file, s.state('report')], ['Our question', 'Question.md', 'accepted']); assert.throws(() => s.change([{ do: 'change', id: 'question', set: { name: ' ' } }]), /Give the step a name/); assert.throws(() => s.change([{ do: 'change', id: 'question', set: { name: 'report' } }]), /already an item called/);
 });

@@ -15,11 +15,13 @@ import { Devices } from './devices.ts';
 import { MODEL, Voice, type ModelFile } from './voice.ts';
 import { stopAll } from '../agents/process.ts';
 import { evidence } from '../engine/evidence.ts';
-import { provided } from '../engine/files.ts';
-import { Plain, Store } from '../engine/project.ts';
+import { exportStepZip } from '../engine/export.ts';
+import { provided, renderSlides } from '../engine/files.ts';
+import { Plain, sha, Store } from '../engine/project.ts';
 import { Overview } from '../engine/overview.ts';
 import { Projects } from '../engine/projects.ts';
 import { fullText, keepCopies } from '../engine/sources.ts';
+import { enhanceWithLinks, extractUrls, unfetchedUrls } from '../engine/link.ts';
 import { advise, Coordinator, draftStep, nameFor } from '../engine/coordinator.ts';
 import { look as lookAt } from '../engine/github.ts';
 import { addSkill, dropSkill, keepOwnIn, keepSkill, library, pageOf, putBack, spare } from '../engine/skills.ts';
@@ -40,7 +42,7 @@ const deciders = (s: Store): Choice[] => { const u = usualOf(known, readSettings
 /** One open window: the one on this computer, or a page on another device. Each has its own open project. */
 type Seat = { tell: (channel: string, value: unknown) => void; away: boolean; store?: Store | undefined; /** Folders and files the person picked, or the app suggested. */ allowed: Set<string> };
 /** What only the person at this computer can do: its windows, its sign-ins and its devices. */
-const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear']);
+const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear']);
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 type Kept = { /** Runs on other computers that were started here. */ jobs?: string[]; last?: string; home?: string; /** What the person reads. */ language?: string; usual?: Usual; accounts?: Signs; /** Projects opened on this computer, the latest first. */ recent?: { id: string; folder: string; name: string }[] };
@@ -48,7 +50,7 @@ const readSettings = (): Kept => { try { return JSON.parse(readFileSync(settings
 const keep = (x: Kept) => { const all = { ...readSettings(), ...x }; mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(settingsFile(), JSON.stringify(all)); };
 const remember = ({ folder, project: { id, name } }: Store, away: boolean) => keep({ ...(away ? {} : { last: folder }), recent: [{ id, folder, name }, ...(readSettings().recent ?? []).filter((r) => r.folder !== folder && (r.id !== id || existsSync(r.folder)))] }); // a project that moved is listed once, a copy twice
 const homeFolder = () => readSettings().home ?? process.env.TRELLIS_HOME ?? join(homedir(), 'Documents', 'Trellis');
-const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'files', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear']);
+const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear']);
 
 export const busy = () => runner.busy || pilot.busy;
 let devices: Devices;
@@ -85,7 +87,7 @@ export function answer(window: () => BrowserWindow | undefined) {
   const occupied = (folder: string) => { const s = projects.at(folder); return !s ? '' : runner.busyIn(s) ? 'A step is still running in this project. Stop it first.' : s.deciding ? 'An AI is deciding something in this project. Stop it first.' : s.thinking ? 'The coordinator is still answering in this project. Stop it first.' : ''; };
   const say = (s: Store, text: string, about: string | null) => { void coordinator.talk(s, text, about, known).then(() => pilot.allow(s)).catch((e) => console.error(e)); };
 
-  const looked = new Map<string, Skill>(), slow = (e: unknown): never => { throw e instanceof Plain ? e : new Plain('GitHub took too long to answer. Try again.'); };
+  const looked = new Map<string, Skill>(), slideCache = new Map<string, Buffer[]>(), slow = (e: unknown): never => { throw e instanceof Plain ? e : new Plain('GitHub took too long to answer. Try again.'); };
   const serve = (me: Seat): Api => {
   const need = () => { if (!me.store) throw new Plain('No project is open.'); return me.store; };
   /** Shows this project. The others go on working. */
@@ -93,6 +95,25 @@ export function answer(window: () => BrowserWindow | undefined) {
   const once = <T>(part: Part, ok: boolean, note: string, value: T, chosen = false) => { me.tell('ready', { part, ok, note, chosen } satisfies Ready); return value; };
   /** Files that were sent from the device, or that the person chooses now. */
   const chosen = async (files?: unknown) => { if (!me.away) return api.pickFiles(); if (!Array.isArray(files) || !files.length || !files.every((f) => me.allowed.has(f))) throw new Plain('Choose the files again.'); return files as string[]; };
+  const summarizer = (s: Store) => {
+    const u = usualOf(known, readSettings().usual ?? {});
+    const pick = [s.project.coordinator, u?.coordinator, u?.worker, u?.checker].find((c): c is Choice => !!c && !!agents[c.provider] && known.some((a) => a.ok && a.provider === c.provider));
+    return pick ? { agent: agents[pick.provider]!, choice: pick } : undefined;
+  };
+  const enrichOnSave = async (s: Store, id: string, raw: string): Promise<string> => {
+    const trimmed = raw.trim();
+    if (!unfetchedUrls(trimmed).length) return trimmed;
+    const step = s.step(id);
+    try {
+      const res = await enhanceWithLinks({ step, text: trimmed, onlyUnfetched: true, agent: summarizer(s), signal: AbortSignal.timeout(35_000) });
+      if (res.fetched.length) {
+        const hosts = [...new Set(res.fetched.map((f) => new URL(f.url).hostname.replace(/^www\./, '')))].join(', ');
+        s.log('app', `Trellis pulled details from ${hosts} for ${step.name}`);
+        return res.text.trim();
+      }
+    } catch { /* saving user input should never fail if a website is unreachable */ }
+    return trimmed;
+  };
   const api: Api = {
     async start() {
       const { last } = readSettings(); let view: ProjectView | null = null, lost: string | null = null, note = '';
@@ -164,9 +185,28 @@ export function answer(window: () => BrowserWindow | undefined) {
     },
     async discard(id, why) { need().discard(id, why); },
     async untell(id, words) { need().untell(id, words); },
-    async revise(id, wish) { runner.revise(need(), id, wish); },
+    async revise(id, wish, target) { runner.revise(need(), id, wish, target); },
+    async saveDeck(id, deckJson) { const s = need(); s.saveDeck(id, deckJson); projects.settle(); },
+    async exportFiles(id, which) {
+      const s = need(), step = s.step(id);
+      const defaultName = `${dash(step.name)}-${which === 'draft' ? 'draft' : `v${which}`}-files.zip`;
+      let dest = process.env.TRELLIS_EXPORT_ZIP;
+      if (!dest) {
+        const picked = await dialog.showSaveDialog(window()!, {
+          title: `Export original files for ${step.name}`,
+          defaultPath: join(homedir(), 'Downloads', defaultName),
+          buttonLabel: 'Export ZIP',
+          filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+        });
+        if (picked.canceled || !picked.filePath) return { canceled: true, included: [], missing: [], unsupported: [] };
+        dest = picked.filePath.endsWith('.zip') ? picked.filePath : `${picked.filePath}.zip`;
+      }
+      const summary = exportStepZip(s, id, which, dest);
+      if (!process.env.TRELLIS_EXPORT_ZIP) shell.showItemInFolder(dest);
+      return summary;
+    },
     async give(id, text, file) {
-      const s = need(); if (text !== null) { if (!text.trim()) throw new Plain('Write something first.'); s.give(id, { file: 'x.md', data: Buffer.from(`${text.trim()}\n`) }); }
+      const s = need(); if (text !== null) { if (!text.trim()) throw new Plain('Write something first.'); const enriched = await enrichOnSave(s, id, text); s.give(id, { file: 'x.md', data: Buffer.from(`${enriched}\n`) }); }
       else if (s.step(id).runs) { const [f] = await chosen([file]); if (!f) return; if (statSync(f).size > 300_000_000) throw new Plain('This file is too large.'); runner.bring(s, id, readFileSync(f)); }
       else { const [f] = await chosen([file]); if (!f) return; s.give(id, { file: f, ...provided(f) }); }
       runner.advance(s); projects.settle();
@@ -177,12 +217,19 @@ export function answer(window: () => BrowserWindow | undefined) {
       mkdirSync(dir); for (const [f, data] of Object.entries(files)) writeFileSync(join(dir, f), data); if (!process.env.TRELLIS_PICK_KIT) shell.showItemInFolder(join(dir, 'How-to-run-it.txt'));
     },
     async enough(id) { runner.enough(need(), id); },
+    async moreTime(id) { runner.moreTime(need(), id); },
     async tried(id, which) { return need().tried(id, which); },
     async sendJob(id, there) { const s = need(); await remote.send(s, id, there); const j = s.job(id); if (j?.state === 'ended' && j.failed) throw new Plain(j.note); },
     async lookJob(id) { await remote.look(need(), id); },
     async stopJob(id) { await remote.cancel(need(), id); },
     async correct(id) { runner.correct(need(), id); },
     async recheck(id) { void runner.start(need(), id, true); },
+    async retryReview(id, which) { void runner.retryReview(need(), id, which); },
+    async changeIn(folder, changes, coord) {
+      const s = projects.load(listed(folder));
+      if (changes.length) s.change(changes);
+      if (coord) { if (!leads(coord.provider)) throw new Plain('Gemini cannot be the coordinator, because Google’s terms do not allow it.'); s.setCoordinator(coord); }
+    },
     async unlock(id, why) { need().unlock(id, why); },
     async addFiles(from) { const s = need(), files = await chosen(from); if (files.length) s.addFiles(files); },
     async change(changes) { need().change(changes); },
@@ -198,10 +245,44 @@ export function answer(window: () => BrowserWindow | undefined) {
       pilot.allow(s);
     },
     async useMine(id) { await runner.useMine(need(), id); },
+    async arrange(places) { need().arrange(places); },
+    async rewrite(id, text) { const s = need(); const enriched = await enrichOnSave(s, id, text); s.rewrite(id, enriched); projects.settle(); },
+    async fetchLinks(id, text) {
+      const s = need(), step = s.step(id);
+      if (!extractUrls(text).length) throw new Plain('Add a web link (starting with https://) first.');
+      const res = await enhanceWithLinks({ step, text, onlyUnfetched: false, agent: summarizer(s), signal: AbortSignal.timeout(45_000) });
+      if (!res.fetched.length) throw new Plain(res.failed[0]?.reason || 'Could not read the linked page.');
+      return { text: res.text.trim(), count: res.fetched.length, warnings: res.failed.map((f) => `${f.url}: ${f.reason}`) };
+    },
+    async enhanceStep(id) {
+      const s = need(), step = s.step(id);
+      const current = s.read(id);
+      if (!extractUrls(current).length) throw new Plain('This step does not contain a web link.');
+      const res = await enhanceWithLinks({ step, text: current, onlyUnfetched: false, agent: summarizer(s), signal: AbortSignal.timeout(45_000) });
+      if (!res.fetched.length) throw new Plain(res.failed[0]?.reason || 'Could not read the linked page.');
+      const nextText = res.text.trim();
+      if (nextText !== current.trim()) {
+        s.rewrite(id, nextText);
+        const hosts = [...new Set(res.fetched.map((f) => new URL(f.url).hostname.replace(/^www\./, '')))].join(', ');
+        s.log('app', `Trellis enhanced ${step.name} from ${hosts}`);
+        s.save();
+        projects.settle();
+      }
+      return { count: res.fetched.length, warnings: res.failed.map((f) => `${f.url}: ${f.reason}`) };
+    },
+    async restart(id, words) {
+      const s = need(); if (words === null) return runner.restart(s, id);
+      if (s.thinking) throw new Plain('The coordinator is still answering. Wait for it, or stop it first.'); s.reopen(id); say(s, words, id);
+    },
     async putBack(id) { need().putBack(id); },
     async restore(id, n) { need().restore(id, n); },
     async read(id, which) { const s = need(); return which === 'newer' ? projects.peek(s, id) : which === 'draft' ? s.draft(id) : which === 'folder' ? ((f) => f.text ?? f.data.toString('utf8'))(provided(s.at(s.step(id)))) : s.read(id, which); },
     async pages(id, which) { return need().pages(id, which); },
+    async slideImages(id, which) {
+      const pdf = need().pages(id, which); if (!pdf) return [];
+      const key = sha(pdf); if (!slideCache.has(key)) { const imgs = await renderSlides(pdf, AbortSignal.timeout(45_000)); if (imgs.length) slideCache.set(key, imgs); return imgs; }
+      return slideCache.get(key)!;
+    },
     async evidence(id, which) { return evidence(need(), id, which); },
     async files(id, which) { return need().made(id, which); },
     async skills() { return library(); },

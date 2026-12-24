@@ -14,7 +14,23 @@ afterEach(() => speak('en'));
 
 test('every language has the words of the window, with every gap in its place', () => {
   const all = texts(); assert.ok(all.length > 1000); assert.deepEqual(readdirSync(WORDS).sort(), Object.keys(LANGUAGES).filter((x) => x !== 'en').map((x) => `${x}.json`).sort());
-  for (const tag of Object.keys(LANGUAGES)) if (tag !== 'en') { const w = load(tag), left = all.filter((k) => !w[k]); assert.ok(left.length <= all.length * 0.02, `${tag} lacks ${left.length} texts, such as "${left[0]}". Run: npm run words`); for (const [k, x] of Object.entries(w)) assert.equal(gaps(x), gaps(k), `${tag}: ${k}`); }
+  assert.deepEqual(all.filter((k) => /&amp;/i.test(k)), [], 'extracted UI strings must never contain literal &amp;');
+  for (const tag of Object.keys(LANGUAGES)) if (tag !== 'en') {
+    const w = load(tag), left = all.filter((k) => !w[k]);
+    assert.ok(left.length <= all.length * 0.02, `${tag} lacks ${left.length} texts, such as "${left[0]}". Run: npm run words`);
+    for (const [k, x] of Object.entries(w)) {
+      assert.equal(gaps(x), gaps(k), `${tag}: ${k}`);
+      assert.ok(!/&amp;/i.test(k) && !/&amp;/i.test(x), `${tag} must not contain literal &amp;: ${k}`);
+    }
+  }
+});
+
+test('JSX HTML entities such as &amp; are decoded into plain characters during translation', () => {
+  const { code, keys } = translate('const a = <h1 title="Approved by &amp; reason">Warnings &amp; exceptions</h1>;', 'a.tsx');
+  assert.deepEqual(keys, ['Approved by & reason', 'Warnings & exceptions']);
+  assert.ok(!code.includes('&amp;'), code);
+  assert.match(code, /_t\("Approved by & reason"\)/);
+  assert.match(code, /_x\("Warnings & exceptions"\)/);
 });
 
 test('only the texts of the app are looked up, never what stands in a gap, a comparison or the code', () => {

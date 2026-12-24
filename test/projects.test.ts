@@ -20,6 +20,11 @@ function two(name: string) {
   return { all, runner, study, grant, finish };
 }
 
+test('what an AI accepted elsewhere does not come in as if the person had accepted it', async () => {
+  const { all, study, grant, finish } = two('accepted'); await finish(study, 'report'); const by = { name: 'Codex Test 1', provider: 'codex' as const, why: 'Good enough.' }; Object.assign(study.current('report')!, { override: by.why, decided: by });
+  all.link(grant, study.folder, 'report'); all.settle(); const v = grant.current(grant.project.steps.at(-1)!.id)!; assert.deepEqual([v.override, v.decided], [by.why, by]);
+});
+
 test('a result comes in when it is ready, and a newer one only when the person takes it', async () => {
   const { all, runner, study, grant, finish } = two('a'); all.link(grant, study.folder, 'report'); const id = grant.project.steps.at(-1)!.id; assert.deepEqual([id, grant.state(id), grant.step(id).link!.by], ['report', 'waiting', 'claude']);
   assert.throws(() => all.link(grant, study.folder, 'report'), /already here/); assert.throws(() => all.link(study, study.folder, 'report'), /already in this project/); assert.throws(() => all.link(grant, '/etc', 'x'), /not open/);

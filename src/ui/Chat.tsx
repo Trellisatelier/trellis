@@ -5,20 +5,23 @@ import { atMost, progress, settingsOf, sharing } from '../shared/plan.ts';
 import type { Card, Change, Message, ProjectView, StepSettings } from '../shared/types.ts';
 import { app, list } from './bridge.ts';
 import { again, outcome } from './Editor.tsx';
-import { Clip, onEnter } from './fields.tsx';
+import { Clip, Icon, onEnter } from './fields.tsx';
 import { Words } from './Sheet.tsx';
 import { Speak } from './Voice.tsx';
 import { hue } from '../shared/who.ts';
 
 type Act = (f: () => Promise<unknown>) => Promise<boolean>;
-type BoxProps = { thinking: boolean; hint: string; draft: string; onDraft: (text: string) => void; act: Act; onSend: () => Promise<void>; onStop: () => Promise<void>; /** Adds files, where there is a project to add them to. */ onAdd?: () => Promise<void> };
+type BoxProps = { /** Opens what was said so far, and closes it again. */ onTalk?: () => void; /** It is open. */ talking?: boolean; thinking: boolean; hint: string; draft: string; onDraft: (text: string) => void; act: Act; onSend: () => Promise<void>; onStop: () => Promise<void>; /** Adds files, where there is a project to add them to. */ onAdd?: () => Promise<void> };
 
 /** Enter sends and Shift+Enter starts a new line. The words stay in the box until they are safely in the project. */
-export function ChatBox({ thinking, hint, draft, onDraft, act, onSend, onStop, onAdd }: BoxProps) {
+const Past = () => <Icon d="M3 12a9 9 0 1 0 2.700-6.400L3 8M3 3v5h5M12 7.500V12l3.200 2" />;
+
+export function ChatBox({ thinking, hint, draft, onDraft, act, onSend, onStop, onAdd, onTalk, talking }: BoxProps) {
   const send = () => { if (draft.trim() && !thinking) void act(onSend).then((ok) => ok && onDraft('')); };
   return (
     <div className="gb ask">
       {onAdd && <button type="button" className="mic" aria-label="Add files to the project" title="Add files to the project" onClick={() => void act(onAdd)}><Clip /></button>}
+      {onTalk && <button type="button" className="mic labeled" aria-label="Conversation" title="Open conversation" aria-pressed={!!talking} onClick={onTalk}><Past /><span>Conversation</span></button>}
       <textarea id="chat" aria-label="Message to the coordinator" rows={1} value={draft} placeholder={hint} onChange={(e) => onDraft(e.target.value)}
         onKeyDown={onEnter(send)} />
       <Speak id="chat" value={draft} onChange={onDraft} />
@@ -60,7 +63,7 @@ function Row({ change: c, name, old, open, onOpen }: { onOpen?: () => void; chan
         {!!s.page?.length && <><dt>Its page has</dt><dd>{list(s.page.map((x) => x.title))}</dd></>}
         {!asked && s.checks && <><dt>Accepted only if</dt><dd>{s.checks.length ? <ul>{s.checks.map((x) => <li key={x}>{x}</li>)}</ul> : 'No checks of its own'}</dd></>}
         {!!s.reviewers?.length && <><dt>Reviewed by</dt><dd>{list(s.reviewers.map((x) => x.name))}</dd></>}{!asked && !s.reviewers && s.worker && <><dt>{s.format === 'ideas' ? 'Ideas from' : 'Done by'}</dt><dd><i className="dot" style={{ background: hue(s.worker.provider) }} /> {s.worker.name}</dd></>}{!asked && s.checker && <><dt>{s.format === 'ideas' ? 'And from' : 'Checked by'}</dt><dd><i className="dot" style={{ background: hue(s.checker.provider) }} /> {s.checker.name}</dd></>}{s.third && <><dt>And from</dt><dd><i className="dot" style={{ background: hue(s.third.provider) }} /> {s.third.name}</dd></>}{was?.checker && s.checker === null && <><dt>Checked by</dt><dd>Nobody</dd></>}{was?.third && s.third === null && <><dt>Third model</dt><dd>None</dd></>}
-        {c.do === 'add' && s.format && s.format !== 'md' && <><dt>Makes</dt><dd>{{ tex: 'A typeset PDF, with LaTeX', src: 'A list of sources. It sends short search words to paper databases and the web, never your files', code: 'A program. You read it before anything runs', run: 'A report on what a program calculated. Programs run on this computer without internet, or you run them on your own hardware', pick: 'Two to four options. You choose', ideas: 'Three ideas from each model. You choose one', review: 'One review from each model, without seeing the others', deck: 'Slides for a talk, as a PDF', you: 'Nothing by itself. You provide it' }[s.format]}</dd></>}
+        {c.do === 'add' && s.format && s.format !== 'md' && <><dt>Makes</dt><dd>{{ tex: 'A typeset PDF, with LaTeX', src: 'A list of sources. It sends short search words to paper databases and the web, never your files', code: 'A program. You read it before anything runs', run: 'A report on what a program calculated. Programs run on this computer without internet, or you run them on your own hardware', pick: 'Two to four options. You choose', ideas: 'Three ideas from each model. You choose one', review: 'One review from each model, without seeing the others', deck: 'Slides for a talk, as a LaTeX PDF', slides: 'AI-designed editable slides, directly editable in Trellis', you: 'Nothing by itself. You provide it' }[s.format]}</dd></>}
         {(s.skill || (was?.skill && s.skill === null)) && <><dt>Skill</dt><dd>{s.skill?.name ?? 'None'}</dd></>}
         {!asked && s.auto !== undefined && <><dt>When finished</dt><dd>{s.auto ? <b>Goes on without asking you, if every check passes</b> : s.format === 'pick' || s.format === 'ideas' ? 'Waits for your choice' : s.lock ? 'Waits for your approval, and is then locked' : 'Waits for your approval'}</dd></>}</dl></section>
   );

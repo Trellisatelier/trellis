@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { counted, forYou, leftToYou, modelsOf, need, notices, progress, usualOf } from '../shared/plan.ts';
-import type { AgentInfo, Card, Change, Choice, ProjectView, Provider, Signing, Start, Step, Talk, Usual } from '../shared/types.ts';
-import { AllProjects, Bring } from './All.tsx';
+import { acceptedExceptions, flagBreakdown, forYou, leftToYou, modelsOf, need, notices, progress, usualOf, warningStepsText } from '../shared/plan.ts';
+import type { AgentInfo, Card, Change, Choice, FlagCounts, ProjectView, Provider, Signing, Start, Step, StepSettings, Talk, Usual } from '../shared/types.ts';
+import { AllProjects, Bring, projectRowSummary } from './All.tsx';
 import { app, away as elsewhere, place, plain } from './bridge.ts';
 import { ChatBox, Conversation, PlanCard, Say } from './Chat.tsx';
 import { Editor, outcome } from './Editor.tsx';
@@ -9,90 +9,352 @@ import { Files, Folder } from './Files.tsx';
 import { Knot, Logo } from './Logo.tsx';
 import { Leave, type Leaving } from './Leave.tsx';
 import { back, change as speakIn } from './language.ts';
-import { said } from '../shared/words.ts';
+import { dates, said } from '../shared/words.ts';
+import { Menu, type Entry } from './Menu.tsx';
 import { NewProject } from './NewProject.tsx';
 import { Opening } from './Opening.tsx';
+import { describePlace, loadPlace, savePlace, type SavedSheet } from './place.ts';
+import { coordinatorNoticeScope, miniWeaveVisible, readMiniWeavePref, writeMiniWeavePref } from './review.ts';
 import { Settings } from './Settings.tsx';
-import { Sheet } from './Sheet.tsx';
-import { active, status, team, type Status } from './status.ts';
-import { Notices } from './Tries.tsx';
-import { Weave } from './Weave.tsx';
+import { Sheet, type How, type Tab } from './Sheet.tsx';
+import { active, pastTense, status, teamBreakdown, type Status } from './status.ts';
+import { ActivityLog, Notices, type NoticeOpen } from './Tries.tsx';
+import { StepList, Weave, type Home } from './Weave.tsx';
 import './screens.css';
 import { hue, leads } from '../shared/who.ts';
 import { Pilot } from './Pilot.tsx';
 
 /** One sheet at a time. */
-type Open = { kind: 'step' | 'edit'; id: string; tab?: 'checks' } | { kind: 'notices' } | { kind: 'add'; using?: string } | { kind: 'talk' } | { kind: 'bring' } | { kind: 'files' } | { kind: 'pilot' } | null;
+type Open =
+  | { kind: 'step'; id: string; tab?: Tab; how?: How; slide?: number; scroll?: number; jumpToFlag?: boolean; fromNotices?: boolean; remove?: true }
+  | { kind: 'edit'; id: string }
+  | { kind: 'notices' }
+  | { kind: 'activity' }
+  | { kind: 'add'; using?: string; preset?: StepSettings }
+  | { kind: 'talk' }
+  | { kind: 'bring' }
+  | { kind: 'files' }
+  | { kind: 'pilot' }
+  | null;
 
 const Gear = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><circle cx="12" cy="12" r="6.8" /><path d="M12 2.2v3M12 18.8v3M2.2 12h3M18.8 12h3M5.1 5.1l2.1 2.1M16.8 16.8l2.1 2.1M18.9 5.1l-2.1 2.1M7.2 16.8l-2.1 2.1" /></svg>;
+const when = (t: string) => {
+  const d = new Date(t), now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+  return sameDay
+    ? d.toLocaleTimeString(dates(), { hour: 'numeric', minute: '2-digit' })
+    : d.toLocaleString(dates(), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+};
 
+function toSaved(open: Open): SavedSheet | null {
+  if (!open) return null;
+  if (open.kind === 'step') return { kind: 'step', id: open.id, ...(open.tab ? { tab: open.tab } : {}), ...(open.how ? { how: open.how } : {}), ...(open.slide ? { slide: open.slide } : {}), ...(open.scroll ? { scroll: open.scroll } : {}) };
+  // Conversation has its own dedicated toggle in the chat box, so don't overwrite the reading place with it
+  if (open.kind === 'notices' || open.kind === 'files' || open.kind === 'pilot' || open.kind === 'activity') return { kind: open.kind };
+  return null;
+}
 
 export function App() {
   const [was] = useState(back); // the page started again in another language
   const [start, setStart] = useState<Start | null>(null), [agents, setAgents] = useState<AgentInfo[]>([]), [view, setView] = useState<ProjectView | null>(null), [page, setPage] = useState<'project' | 'new' | 'settings' | 'all'>('new'), [all, setAll] = useState<Card[]>([]), [talks, setTalks] = useState<Talk>({ chat: [], thinking: null }), [question, setQuestion] = useState(was?.question ?? ''), [kept, setKept] = useState<Partial<Usual>>({}), [fresh0, setFresh0] = useState(0), [open, setOpen] = useState<Open>(null), [preview, setPreview] = useState<Step[] | null>(null), [ripple, setRipple] = useState<string | null>(null), [error, setError] = useState(''), [draft, setDraft] = useState(was?.draft ?? ''), [opening, setOpening] = useState(!was), [signing, setSigning] = useState<Signing | null>(null);
+  const [viewMode, setViewMode] = useState<'weave' | 'list'>('weave');
+  const [miniOpen, setMiniOpen] = useState<boolean>(() => readMiniWeavePref());
+  const [switcher, setSwitcher] = useState<{ x: number; y: number } | null>(null);
+  const [drawer, setDrawer] = useState<'latest' | 'team' | null>(null);
+  const [resumeTick, setResumeTick] = useState(0);
+  const toggleMiniWeave = () => setMiniOpen((cur) => { const next = !cur; writeMiniWeavePref(next); return next; });
+
   const begin = useCallback(() => { setStart(null); void app.start().then((s) => { setStart(s); setAgents(s.agents); setView(s.view); setPage(was ? 'settings' : 'new'); void app.all().then(setAll, () => {}); }); }, []);
   const opened = useCallback(() => setOpening(false), []);
   useEffect(() => { const off = app.onChange(setView), offAll = app.onAll(setAll), offTalk = app.onTalk(setTalks), offSign = app.onSigning(setSigning); void app.overall().then(setTalks); void app.usual().then(setKept); begin(); return () => { off(); offAll(); offTalk(); offSign(); }; }, [begin]);
   // files may have been changed in another program while the window was in the background
   useEffect(() => { const look = () => void app.look().then((v) => v && setView(v)).catch((e) => setError(plain(e))); window.addEventListener('focus', look); return () => window.removeEventListener('focus', look); }, []);
   const act = useCallback(async (f: () => Promise<unknown>) => { setError(''); try { await f(); const v = await app.look(); if (v) setView(v); return true; } catch (e) { setError(plain(e)); return false; } }, []);
-  const show = useCallback((o: Open) => { setError(''); setOpen(o); }, []), close = () => show(null), openStep = (id: string) => show({ kind: 'step', id });
-  const go = (v: ProjectView) => { setView(v); setPage('project'); show(null); };
-  const visit = (folder: string, step?: string) => void act(async () => { const v = await app.openAt(folder); go(v); if (step && v.project.steps.some((s) => s.id === step)) openStep(step); });
-  const openProject = () => void act(async () => { const v = await app.openProject(); if (v) go(v); });
+  const [more, setMore] = useState<{ x: number; y: number } | null>(null), shut = useCallback(() => setMore(null), []);
+
+  const persistCurrent = useCallback((nextOpen: Open, folder?: string, steps?: Step[]) => {
+    const f = folder ?? view?.folder, st = steps ?? view?.project.steps;
+    const saved = toSaved(nextOpen);
+    if (f && st && saved) {
+      savePlace(f, { open: saved, label: describePlace(saved, st), at: Date.now() });
+      setResumeTick((n) => n + 1);
+    }
+  }, [view?.folder, view?.project.steps]);
+
+  const show = useCallback((o: Open) => {
+    setError('');
+    setOpen(o);
+    if (o) persistCurrent(o);
+  }, [persistCurrent]);
+  const close = useCallback(() => { setError(''); setOpen(null); }, []);
+  const openStep = useCallback((id: string) => show({ kind: 'step', id }), [show]);
+
+  const restoreFor = (v: ProjectView): Open => {
+    const saved = loadPlace(v.folder)?.open;
+    if (!saved) return null;
+    if (saved.kind === 'step') {
+      if (!v.project.steps.some((s) => s.id === saved.id)) return null;
+      return { ...saved };
+    }
+    return { kind: saved.kind };
+  };
+
+  const go = (v: ProjectView, restore = false) => {
+    setView(v);
+    setPage('project');
+    setError('');
+    setOpen(restore ? restoreFor(v) : null);
+  };
+
+  const visit = (folder: string, target?: { step?: string; tab?: 'doc' | 'checks'; notices?: boolean }) => void act(async () => {
+    if (view && open) persistCurrent(open);
+    const v = await app.openAt(folder);
+    if (target?.notices) {
+      setView(v); setPage('project'); setOpen({ kind: 'notices' });
+      persistCurrent({ kind: 'notices' }, v.folder, v.project.steps);
+      return;
+    }
+    if (target?.step && v.project.steps.some((s) => s.id === target.step)) {
+      const nextOpen: Open = { kind: 'step', id: target.step, ...(target.tab ? { tab: target.tab } : {}) };
+      setView(v); setPage('project'); setOpen(nextOpen);
+      persistCurrent(nextOpen, v.folder, v.project.steps);
+      return;
+    }
+    go(v, true);
+  });
+
+  const openProject = () => void act(async () => { const v = await app.openProject(); if (v) go(v, true); });
   const usual = usualOf(agents, kept), setUsual = (x: Usual) => void act(async () => { await app.setUsual(x); setKept(x); });
-  /** Also when the page is already there: the cursor goes to the question. */
-  const [leaving, setLeaving] = useState<Leaving | null>(null), gone = () => { setLeaving(null); setError(''); void Promise.all([app.all(), app.look()]).then(([list, v]) => { setAll(list); setView(v); if (v || page === 'settings') return; show(null); setPage(list.length ? 'all' : 'new'); }, (e) => setError(plain(e))); };
+  const [leaving, setLeaving] = useState<Leaving | null>(null), gone = () => { setLeaving(null); setError(''); void Promise.all([app.all(), app.look()]).then(([list, v]) => { setAll(list); setView(v); if (v || page === 'settings') return; close(); setPage(list.length ? 'all' : 'new'); }, (e) => setError(plain(e))); };
   const begins = () => { setError(''); setPage('new'); setFresh0((n) => n + 1); };
   const refresh = () => void act(async () => setAgents(await app.agents())), connect = (x: Provider, how: 'sign-in' | 'computer' | 'off') => act(async () => setAgents(await (how === 'off' ? app.disconnect(x) : app.connect(x, how)))), settings = () => { setError(''); setPage('settings'); };
+  const p = view?.project, busy = !!p && Object.values(p.attempts).some((a) => a.state === 'working' || a.state === 'checking');
+  const [, tick] = useState(0); useEffect(() => { if (!busy) return; const t = setInterval(() => tick((n) => n + 1), 15_000); return () => clearInterval(t); }, [busy]);
+
+  // Consistent Escape dismissal of the topmost panel across the app (UI-12)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (document.querySelector('dialog[open]')) return;
+      if (switcher) { e.preventDefault(); setSwitcher(null); return; }
+      if (more) { e.preventDefault(); setMore(null); return; }
+      if (drawer) { e.preventDefault(); setDrawer(null); return; }
+      if (page === 'project' && open) { e.preventDefault(); close(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [switcher, more, drawer, page, open, close]);
+
+  const onSheetState = useCallback((st: { tab: Tab; how: How; slide?: number; scroll?: number }) => {
+    if (!view || open?.kind !== 'step') return;
+    const saved: SavedSheet = { kind: 'step', id: open.id, tab: st.tab, how: st.how, ...(st.slide ? { slide: st.slide } : {}), ...(st.scroll ? { scroll: st.scroll } : {}) };
+    savePlace(view.folder, { open: saved, label: describePlace(saved, view.project.steps), at: Date.now() });
+    setResumeTick((n) => n + 1);
+  }, [view, open]);
+
   const curtain = opening && <Opening leave={!!start} onGone={opened} retry={begin} />;
   if (!start) return <div className="app">{curtain}</div>;
 
-  const p = view?.project, busy = !!p && Object.values(p.attempts).some((a) => a.state === 'working' || a.state === 'checking'), id = open && 'id' in open ? open.id : undefined;
-  // the coordinator's last words stand here until something newer happens in the project
+  const id = open && 'id' in open ? open.id : undefined;
   const last = p?.chat.findLast((m) => m.who !== 'you'), fresh = !!last && last.at >= (p!.events.at(-1)?.at ?? ''), plan = p?.chat.find((m) => m.plan?.state === 'open'), talk = () => show({ kind: 'talk' });
   const asking = all.filter((c) => c.view && need(c.view)).length;
-  const facts: Status | null = view && status(view, openStep, () => show({ kind: 'add' }), (f) => void act(f)), shown = last?.show && p!.steps.find((s) => s.id === last.show);
+  const facts: Status | null = view && status(view, openStep, () => show({ kind: 'add' }), (f) => void act(f), () => show({ kind: 'files' }), (stepId) => show({ kind: 'edit', id: stepId })), shown = last?.show && p!.steps.find((s) => s.id === last.show);
   const held = !busy && p?.steps.find((s) => view!.queued.includes(s.id) && s.needs.every((n) => view!.states[n] === 'accepted') && modelsOf(s).some((c) => agents.some((a) => !a.ok && a.provider === c.provider))), away = held && agents.find((a) => !a.ok && modelsOf(held).some((c) => c.provider === a.provider));
   const gaveBack = plan && p!.pilot && leftToYou(p!, plan.id), agreed = p?.pilot?.by ?? [p?.coordinator, usual?.coordinator, usual?.worker, usual?.checker].filter((c): c is Choice => !!c && leads(c.provider));
   const say: Status | null = !view || !facts ? null : held && away ? { text: `${held.name} waits. ${away.note}`, actions: [{ label: 'Open Settings', go: settings, main: true }] } : view.deciding && !view.deciding.step ? facts : view.thinking ? { text: `${view.thinking}…`, actions: facts.actions.filter((a) => a.is === 'stop') }
     : plan && plan === last && (fresh || !p!.steps.some((s) => s.kind === 'agent')) ? { text: gaveBack ? `${gaveBack.by} left the plan to you. ${gaveBack.why}` : last.text, actions: [{ label: 'Not now', go: () => void act(() => app.decide(plan.id, 'no')) }, { label: 'See the details', go: talk }, { label: 'Approve and start', go: () => void act(() => app.decide(plan.id, 'start')), main: true }] }
     : { text: fresh ? last.who === 'app' ? said(last.text) : last.text : facts.text, actions: [...(plan ? [{ label: 'See the proposed plan', go: talk }] : []), ...(fresh && shown && !facts.actions.some((a) => a.is === 'read') ? [{ label: `Open ${shown.name}`, go: () => openStep(shown.id) }] : []), ...facts.actions] };
-  const next = plan ? outcome(view!, plan.plan!.changes).steps : null, isNew = !!id && !!next?.some((s) => s.id === id) && !p!.steps.some((s) => s.id === id), proposed = !open || open.kind === 'talk' || isNew ? next : null, // as if the proposal were real
+  const next = plan ? outcome(view!, plan.plan!.changes).steps : null, isNew = !!id && !!next?.some((s) => s.id === id) && !p!.steps.some((s) => s.id === id), proposed = !open || open.kind === 'talk' || isNew ? next : null,
     shape: ProjectView | null = view && next && proposed ? { ...view, project: { ...view.project, steps: next }, states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
-  const agentSteps = p?.steps.filter((s) => s.kind === 'agent') ?? [], left = p ? counted(notices(p)) : '';
-  const sheet = view && open && (id && !shape!.project.steps.some((s) => s.id === id) ? null // it was removed
-    : open.kind === 'step' ? <Sheet key={id} at={'tab' in open ? open.tab : undefined} view={shape!} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onClose={close} />
-    : open.kind === 'notices' ? <Notices view={view} onOpen={(x, tab) => show({ kind: 'step', id: x, tab })} onClose={close} />
+  const adding: Entry[] = [{ label: 'Add a step', go: () => show({ kind: 'add' }) }, ...(all.length > 1 ? [{ label: 'Bring in a result', go: () => show({ kind: 'bring' }) }] : [])];
+  const rest: Entry[] = [...(elsewhere ? adding : []), { label: 'Project folder', go: () => show({ kind: 'files' }) }, { label: 'Activity log', go: () => show({ kind: 'activity' }) }];
+  const menu = (at: string | null, home?: Home): Entry[] => {
+    const s = p?.steps.find((x) => x.id === at), busyStep = !!s && ['working', 'checking'].includes(view!.states[s.id]!), done = !!s && !!p!.versions[s.id]?.length;
+    const places: Entry[] = home ? [null, ...(s ? [{ label: 'Move to its default position', off: !home.one, go: () => home.one!() }] : []), { label: 'Move all to their default positions', off: !home.all, go: () => home.all!() }] : [];
+    if (!s) return [...adding, ...places];
+    return [{ label: 'Open', go: () => openStep(s.id) }, { label: 'Rename', text: s.name, off: busyStep, go: (name) => act(() => app.change([{ do: 'change', id: s.id, set: { name } }])) }, ...(s.kind === 'agent' || (s.goal && !done) ? [{ label: 'Edit instructions', off: busyStep, go: () => show({ kind: 'edit', id: s.id }) }] : []), { label: 'Add a step that uses this', go: () => show({ kind: 'add', using: s.id }) }, ...(done && !elsewhere ? [{ label: 'Show in folder', go: () => act(() => app.show(s.id)) }] : []), ...places, null, { label: 'Remove step from plan…', off: busyStep, go: () => show({ kind: 'step', id: s.id, remove: true }) }];
+  };
+
+  // UI-03: Separate affected steps with warnings from approved exceptions in project header
+  const openWarnings = p ? notices(p, view?.flags).filter((x) => x.kind === 'warning') : [];
+  const warnTotals: FlagCounts = openWarnings.reduce((acc, x) => ({
+    sentences: acc.sentences + (x.flags?.sentences ?? 0),
+    numbers: acc.numbers + (x.flags?.numbers ?? 0),
+    quotes: acc.quotes + (x.flags?.quotes ?? 0),
+    total: acc.total + (x.flags?.total ?? 0),
+  }), { sentences: 0, numbers: 0, quotes: 0, total: 0 });
+  const warnBreakdown = flagBreakdown(warnTotals);
+  const warnLabel = warningStepsText(openWarnings.length);
+  const warnTitle = warnBreakdown ? `${openWarnings.length} affected ${openWarnings.length === 1 ? 'step' : 'steps'}: ${warnBreakdown}` : warnLabel;
+  const exceptions = p ? acceptedExceptions(p) : [];
+  const showMiniWeave = miniWeaveVisible({ open: miniOpen, hasPreview: !!drawn, hasRipple: !!ripple });
+  const stepList = shape?.project.steps ?? [];
+  const openStepIdx = open?.kind === 'step' ? stepList.findIndex((s) => s.id === open.id) : -1;
+  const prevStep = openStepIdx > 0 ? stepList[openStepIdx - 1]! : null;
+  const nextStepItem = openStepIdx >= 0 && openStepIdx + 1 < stepList.length ? stepList[openStepIdx + 1]! : null;
+
+  // UI-06: Saved place for Resume / Overview + Header project switcher menu
+  void resumeTick;
+  const savedPlace = view ? loadPlace(view.folder) : null;
+  const savedSheet = savedPlace?.open && savedPlace.open.kind !== 'talk' ? savedPlace.open : null;
+  const canResume = !!savedSheet && (savedSheet.kind !== 'step' || !!p?.steps.some((s) => s.id === savedSheet.id));
+  const switcherItems: Entry[] = [
+    ...all.map((c) => {
+      const sum = projectRowSummary(c);
+      const isCur = view?.folder === c.folder;
+      return { label: `${isCur ? '✓ ' : ''}${c.name} — ${sum.badge}`, go: () => (c.view ? visit(c.folder) : openProject()) };
+    }),
+    ...(all.length ? [null] : []),
+    { label: 'All projects', go: () => { setError(''); setPage('all'); } },
+    { label: 'New project', go: begins },
+  ];
+
+  // UI-11: Dated recent events + Active/Next step team vs Past contributors
+  const recentEvents = p ? p.events.slice(-4).toReversed() : [];
+  const latestEvent = recentEvents[0] ?? null;
+  const { nextStep, nextTeam, pastTeam } = view ? teamBreakdown(view) : { nextStep: null, nextTeam: [], pastTeam: [] };
+  const nextIsActive = !!nextStep && !!view && ['working', 'checking'].includes(view.states[nextStep.id]!);
+  const teamCount = nextTeam.length + pastTeam.length;
+  const teamDots = [...new Map([...nextTeam, ...pastTeam].map((m) => [m.provider, m])).values()];
+
+  const openFromNotices = (stepId: string, opts: NoticeOpen) => {
+    show({ kind: 'step', id: stepId, ...(opts.tab ? { tab: opts.tab } : {}), ...(opts.how ? { how: opts.how } : {}), ...(opts.jumpToFlag ? { jumpToFlag: true } : {}), ...(opts.fromNotices ? { fromNotices: true } : {}) });
+  };
+
+  const openSlideAlternative = (sourceStep: Step, targetFormat: 'slides' | 'deck' = 'slides') => {
+    if (!view || !usual) return;
+    const taken = new Set([...view.project.steps, ...view.project.removed].map((x) => x.name.toLowerCase()));
+    const base = targetFormat === 'slides' ? 'Editable slides' : 'LaTeX slides';
+    let name = base;
+    for (let i = 2; taken.has(name.toLowerCase()); i++) name = `${base} ${i}`;
+    show({
+      kind: 'add',
+      preset: {
+        name,
+        goal: sourceStep.goal || 'Design a clear, presentation-ready talk deck summarizing the study.',
+        checks: sourceStep.checks?.length ? [...sourceStep.checks] : ['Each slide makes one clear point', 'It says nothing that the source files do not support'],
+        needs: [...sourceStep.needs],
+        worker: sourceStep.worker ?? usual.worker,
+        checker: sourceStep.checker ?? usual.checker,
+        minutes: sourceStep.minutes ?? 30,
+        tries: sourceStep.tries ?? 2,
+        auto: false,
+        skill: null,
+        limit: sourceStep.limit ?? { of: 'pages', most: 10 },
+        lock: false,
+        page: null,
+        third: null,
+        reviewers: null,
+        format: targetFormat,
+      },
+    });
+  };
+
+  const sheet = view && open && (id && !shape!.project.steps.some((s) => s.id === id) ? null
+    : open.kind === 'step' ? <Sheet key={id} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
+    : open.kind === 'notices' ? <Notices view={view} onOpen={openFromNotices} onClose={close} />
+    : open.kind === 'activity' ? <ActivityLog view={view} onClose={close} />
     : open.kind === 'pilot' ? <Pilot view={view} by={agreed} act={act} onOpen={openStep} onClose={close} />
     : open.kind === 'files' ? <Files onLeave={() => setLeaving({ folder: view.folder, name: p!.name })} view={view} act={act} onOpen={openStep} onClose={close} />
     : open.kind === 'bring' ? <Bring all={all} view={view} act={act} onClose={close} />
     : open.kind === 'talk' ? <Conversation chat={p!.chat} thinking={view.thinking} empty="Nothing has been said yet. The coordinator can plan the work, explain results, and start or stop steps. Only you can approve, or the AI you let decide." onClose={close}>
       {(m) => <>{m.plan && <PlanCard view={view} message={m} act={act} onDone={close} onOpen={openStep} />}{m.show && p!.steps.some((s) => s.id === m.show) && <button className="b sm" onClick={() => openStep(m.show!)}>Open {p!.steps.find((s) => s.id === m.show)!.name}</button>}</>}</Conversation>
-    : <Editor key={id ?? 'add'} change={change} view={shape!} agents={agents} usual={usual} id={id ?? null} using={'using' in open ? open.using : undefined} act={act} onPreview={setPreview} onClose={() => show(id ? { kind: 'step', id } : null)} />);
+    : <Editor key={id ?? ('preset' in open && open.preset ? `add-${open.preset.format}-${open.preset.name}` : 'add')} change={change} view={shape!} agents={agents} usual={usual} id={id ?? null} using={'using' in open ? open.using : undefined} preset={'preset' in open ? open.preset : undefined} proposed={isNew} onCreateOtherSlideFormat={usual ? (src) => openSlideAlternative(src, /\.slides\.json$/i.test(src.file) ? 'deck' : 'slides') : undefined} act={act} onPreview={setPreview} onClose={() => show(id ? { kind: 'step', id } : null)} />);
+  const noticeScope = say ? coordinatorNoticeScope({ hasSheet: !!sheet, openStepId: open?.kind === 'step' ? open.id : null, statusStepId: say.stepId, statusStepName: say.stepName }) : null;
+
   return (
     <div className="app">{curtain}{leaving && <Leave {...leaving} onClose={() => setLeaving(null)} onGone={gone} />}
       <header className="top"><button className="logo" title="New project" aria-pressed={page === 'new'} onClick={begins}><Logo />Trellis</button>
-        {all.length > 0 && <button className="nav every" aria-pressed={page === 'all'} onClick={() => { setError(''); setPage('all'); }}>All projects{asking > 0 && <span className="cnt" title={`${asking} ${asking > 1 ? 'need' : 'needs'} you`}>{asking}</span>}</button>}
-        {p && <button className="nav" aria-pressed={page === 'project'} onClick={() => setPage('project')}>{p.name}</button>}
-        <span className="sp" /><button className="gear here" aria-label="Open a project" title="Open a project" onClick={openProject}><Folder /></button>
+        {all.length > 0 && <button className="nav every" aria-pressed={page === 'all'} onClick={() => { if (view && open) persistCurrent(open); setError(''); setPage('all'); }}>All projects{asking > 0 && <span className="cnt" title={`${asking} pending approval`}>{asking}</span>}</button>}
+        {p && <button className="nav switcher" aria-pressed={page === 'project'} aria-haspopup="menu" aria-expanded={!!switcher} title="Switch project" onClick={(e) => {
+          if (page !== 'project') { setPage('project'); return; }
+          const r = e.currentTarget.getBoundingClientRect();
+          setSwitcher(switcher ? null : { x: r.left, y: r.bottom + 4 });
+        }}><span>{p.name}</span><svg className="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
+        {p && page === 'project' && (open || canResume) && <span className="place-nav" role="group" aria-label="Project navigation">
+          {open && <button className="nav sm-nav" onClick={close}>Overview</button>}
+          {!open && canResume && <button className="nav sm-nav resume-btn" title={`Resume ${savedPlace!.label}`} onClick={() => { if (savedSheet) setOpen({ ...savedSheet }); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg><span>Resume: {savedPlace!.label}</span></button>}
+        </span>}
+        <span className="sp" /><button className="nav sm-nav here open-proj" aria-label="Open project from folder" title="Open another project folder" onClick={openProject}><Folder /><span>Open project</span></button>
         <button className="gear" aria-label="Settings" title="Settings" aria-pressed={page === 'settings'} onClick={() => { setError(''); setPage(page === 'settings' ? view ? 'project' : 'new' : 'settings'); }}><Gear /></button></header>
-      {page === 'settings' ? <Settings begin={was ? 'look' : 'agents'} onLanguage={(tag) => speakIn(tag, { draft, question })} view={view} agents={agents} usual={usual} onUsual={setUsual} act={act} error={error} onRefresh={refresh} onAgents={setAgents} signing={signing} onConnect={connect} onOpen={openProject} onGo={go} onLeave={setLeaving} count={all.length} /> :
+      {switcher && <Menu {...switcher} name="Switch project" items={switcherItems} onClose={() => setSwitcher(null)} />}
+
+      {page === 'settings' ? <Settings begin={was ? 'look' : 'agents'} onLanguage={(tag) => speakIn(tag, { draft, question })} view={view} all={all} onList={setAll} agents={agents} usual={usual} onUsual={setUsual} act={act} error={error} onRefresh={refresh} onAgents={setAgents} signing={signing} onConnect={connect} onOpen={openProject} onGo={(v) => go(v, true)} onLeave={setLeaving} count={all.length} /> :
       page === 'all' ? <AllProjects all={all} talk={talks} draft={question} onDraft={setQuestion} act={act} error={error} onList={setAll} onOpen={visit} onFind={openProject} onLeave={setLeaving} /> :
       page === 'new' || !view || !p || !say ? <>
         {start.lost && !view && <p className="lost" role="alert">Your last project was in {place(start.lost)}, but that folder is not there now. If you moved it, press the folder at the top and choose its new place.</p>}
         {error && <p className="err lost" role="alert">{error}</p>}
-        <NewProject agents={agents} coordinator={usual?.coordinator} asked={fresh0} onMade={go} onOpen={openProject} onAgents={refresh} onSettings={settings} />
+        <NewProject agents={agents} coordinator={usual?.coordinator} asked={fresh0} onMade={(v) => go(v, false)} onOpen={openProject} onAgents={refresh} onSettings={settings} />
       </> : <>
-        {!sheet && <div className="goalrow"><h1>{p.name}</h1><p>{progress(p.steps, view.states, next)}{left && <> · <button className="lk" onClick={() => show({ kind: 'notices' })}>{left}</button></>}{p.pilot && <> · <button className="lk" onClick={() => show({ kind: 'pilot' })}>An AI makes every decision</button></>}</p>
-          <div className="row"><button className="b" onClick={() => show({ kind: 'files' })}>Project folder</button><button className="b" onClick={talk}>Conversation</button>{all.length > 1 && <button className="b" onClick={() => show({ kind: 'bring' })}>Bring in a result</button>}<button className="b" onClick={() => show({ kind: 'add' })}>Add a step</button><button className="b" aria-pressed={!!p.pilot} onClick={() => show({ kind: 'pilot' })}>{p.pilot ? 'AI decides' : 'Let AI decide'}</button></div></div>}
-        <Weave steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} />
+        {!sheet && <div className="goalrow">
+          <div className="ttl-row">
+            <span aria-hidden="true" />
+            <div className="ttl">
+              <h1>{p.name}</h1>
+              <button className="ib" aria-label="More for this project" title="More for this project" aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 4 }); }}>⋯</button>
+            </div>
+            <div className="seg view-toggle" role="group" aria-label="Graph or list view">
+              <button aria-pressed={viewMode === 'weave'} onClick={() => setViewMode('weave')}>Weave</button>
+              <button aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>List</button>
+            </div>
+          </div>
+          <div className="meta-bar" aria-label="Project status">
+            <span className="meta-progress">{progress(p.steps, view.states, next)}</span>
+            {openWarnings.length > 0 && <button className="meta-pill warn-pill" title={warnTitle} onClick={() => show({ kind: 'notices' })}>{warnLabel}</button>}
+            {exceptions.length > 0 && <button className="meta-pill" onClick={() => show({ kind: 'notices' })}>{exceptions.length} approved {exceptions.length === 1 ? 'exception' : 'exceptions'}</button>}
+            <span className="meta-approval"><span className="mode-pill">{p.pilot ? 'AI approval' : 'Manual approval'}</span><button className="lk" onClick={() => show({ kind: 'pilot' })}>Change approval mode</button></span>
+          </div>
+        </div>}
+        {more && <Menu {...more} name={p.name} items={rest} onClose={shut} />}
+        {sheet && <div className="band-bar" role="region" aria-label="Pipeline navigation">
+          <div className="band-left">
+            <button type="button" className="band-toggle" aria-expanded={showMiniWeave} aria-controls="mini-weave-panel" onClick={toggleMiniWeave}>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={showMiniWeave ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} /></svg>
+              <span>{showMiniWeave ? 'Hide pipeline map' : 'Show pipeline map'}</span>
+            </button>
+            <span className="band-ctx g">{openStepIdx >= 0 ? `Step ${openStepIdx + 1} of ${stepList.length} · ` : ''}{progress(p.steps, view.states, next)}</span>
+          </div>
+          <div className="band-right">
+            {openWarnings.length > 0 && open?.kind !== 'notices' && <button type="button" className="meta-pill warn-pill" title={warnTitle} onClick={() => show({ kind: 'notices' })}>{warnLabel}</button>}
+            {openStepIdx >= 0 && <span className="band-nav" role="group" aria-label="Adjacent steps">
+              <button type="button" className="band-step-btn" disabled={!prevStep} title={prevStep ? `Previous step: ${prevStep.name}` : 'No previous step'} onClick={() => prevStep && openStep(prevStep.id)}>← {prevStep ? prevStep.name : 'Previous'}</button>
+              <button type="button" className="band-step-btn" disabled={!nextStepItem} title={nextStepItem ? `Next step: ${nextStepItem.name}` : 'No next step'} onClick={() => nextStepItem && openStep(nextStepItem.id)}>{nextStepItem ? nextStepItem.name : 'Next'} →</button>
+            </span>}
+          </div>
+        </div>}
+        {viewMode === 'list' && !sheet ? <StepList view={shape!} onOpen={openStep} />
+          : (!sheet || showMiniWeave) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave places={p.places} menu={preview ? undefined : drawn ? () => adding : menu} onMove={sheet || drawn ? undefined : (x) => act(() => app.arrange(x))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
         {sheet}
         <footer className={sheet ? 'foot solo' : 'foot'}>
-          {!sheet && <section className="side"><h2>Latest</h2>{p.events.slice(-4).toReversed().map((e, i) => <p key={e.at + i}><i className="dot" style={{ background: hue(e.who) }} /><span title={said(e.what)}>{said(e.what)}</span></p>)}</section>}
-          <div className="mid">{(open?.kind !== 'talk' || error) && <div className={`msg${say.actions.length > 2 ? ' below' : ''}${sheet && !fresh && !view.thinking && !error ? ' quiet' : ''}`}><Knot busy={busy || !!view.thinking} /><div role="status">{(fresh || view.thinking) && !sheet && asked && <p className="g one">You: {asked.text}</p>}{open?.kind !== 'talk' && <Say text={say.text} short={!!sheet} onMore={talk} />}{error && !say.text.includes(error) && <p className="err" role="alert">{error}</p>}</div>{!sheet && <div className="row">{say.actions.map((a) => <button key={a.label} className={a.main ? 'b k' : 'b'} onClick={a.go}>{a.label}</button>)}</div>}</div>}
-            <ChatBox thinking={!!view.thinking} hint={open?.kind === 'step' ? `Ask about ${shape!.project.steps.find((s) => s.id === id)?.name ?? 'this'}, or say what to change` : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'} draft={draft} onDraft={setDraft} act={act} onSend={() => app.say(draft, open?.kind === 'step' ? open.id : null)} onStop={() => app.hush()} onAdd={() => app.addFiles()} /></div>
-          {!sheet && <section className="side team">{agentSteps.length > 0 && <h2>Your team</h2>}{team(view).slice(0, 4).map((m) => <p key={m.name}><i className="dot" style={{ background: hue(m.provider) }} /><span title={`${m.name}: ${m.what}`}>{m.name}: {m.what}</span></p>)}</section>}
+          <div className="mid">
+            {(open?.kind !== 'talk' || error) && <div className={`msg${!sheet && say.actions.length > 2 ? ' below' : ''}${sheet && !fresh && !view.thinking && !error && noticeScope?.scope !== 'other-step' ? ' quiet' : ''}`}><Knot busy={busy || !!view.thinking} /><div role="status">{sheet && noticeScope?.badge && <span className={`coord-scope scope-${noticeScope.scope}`}>{noticeScope.badge}</span>}{(fresh || view.thinking) && !sheet && asked && <p className="g one">You: {asked.text}</p>}{open?.kind !== 'talk' && <Say text={say.text} short={!!sheet} onMore={talk} />}{error && !say.text.includes(error) && <p className="err" role="alert">{error}</p>}</div>{!sheet ? <div className="row">{say.actions.map((a) => <button key={a.label} className={a.main ? 'b k' : 'b'} onClick={a.go}>{a.label}</button>)}</div> : noticeScope?.jumpStepId && noticeScope.jumpLabel ? <div className="row coord-jump"><button type="button" className="b sm" onClick={() => openStep(noticeScope.jumpStepId!)}>{noticeScope.jumpLabel}</button></div> : null}</div>}
+            <ChatBox thinking={!!view.thinking} hint={open?.kind === 'step' ? `Ask about ${shape!.project.steps.find((s) => s.id === id)?.name ?? 'this'}, or say what to change` : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'} draft={draft} onDraft={setDraft} act={act} onSend={() => app.say(draft, open?.kind === 'step' ? open.id : null)} onStop={() => app.hush()} onAdd={() => app.addFiles()} onTalk={open?.kind === 'talk' ? close : talk} talking={open?.kind === 'talk'} />
+            {!sheet && <div className="foot-sec">
+              <div className="foot-bar" role="group" aria-label="Project details">
+                <button type="button" className="foot-trig" aria-expanded={drawer === 'latest'} aria-controls="panel-latest" onClick={() => setDrawer((d) => (d === 'latest' ? null : 'latest'))}>
+                  <i className="dot" style={{ background: latestEvent ? hue(latestEvent.who) : 'var(--line)' }} />
+                  <b>Latest activity</b>
+                  <span className="g">{latestEvent ? `${pastTense(said(latestEvent.what), busy)} · ${when(latestEvent.at)}` : 'No activity yet'}</span>
+                  {p.events.length > 0 && <em className="foot-cnt">{p.events.length}</em>}
+                </button>
+                <button type="button" className="foot-trig" aria-expanded={drawer === 'team'} aria-controls="panel-team" onClick={() => setDrawer((d) => (d === 'team' ? null : 'team'))}>
+                  <span className="foot-dots" aria-hidden="true">{teamDots.slice(0, 3).map((m) => <i key={m.provider} className="dot" style={{ background: hue(m.provider) }} />)}</span>
+                  <b>Contributors</b>
+                  {teamCount > 0 && <em className="foot-cnt">{teamCount}</em>}
+                </button>
+              </div>
+              {drawer === 'latest' && <section id="panel-latest" className="foot-panel" role="region" aria-label="Latest activity">
+                <div className="side-head"><h2>Latest activity</h2><div className="row">{p.events.length > 0 && <button type="button" className="lk" onClick={() => { setDrawer(null); show({ kind: 'activity' }); }}>Full activity log</button>}<button type="button" className="x" aria-label="Close latest activity" onClick={() => setDrawer(null)}>×</button></div></div>
+                {recentEvents.length > 0 ? <ul className="latest-list">{recentEvents.map((e, i) => <li key={e.at + i}><i className="dot" style={{ background: hue(e.who) }} /><span>{pastTense(said(e.what), busy && i === 0)}</span><time className="g" title={new Date(e.at).toLocaleString(dates())}>{when(e.at)}</time></li>)}</ul> : <p className="g">No activity yet.</p>}
+              </section>}
+              {drawer === 'team' && <section id="panel-team" className="foot-panel" role="region" aria-label="Contributors">
+                <div className="side-head"><h2>{nextTeam.length > 0 ? `${nextIsActive ? 'Active step' : 'Next step team'}${nextStep ? ` · ${nextStep.name}` : ''}` : 'Contributors'}</h2><button type="button" className="x" aria-label="Close contributors" onClick={() => setDrawer(null)}>×</button></div>
+                {nextTeam.length > 0 && <div className="panel-team">{nextTeam.map((m) => <p key={`n-${m.name}`}><i className="dot" style={{ background: hue(m.provider) }} /><span>{m.name}: {m.what}</span></p>)}</div>}
+                {pastTeam.length > 0 && <>{nextTeam.length > 0 && <h3 className="subhead">Past contributors</h3>}<div className="panel-team">{pastTeam.map((m) => <p key={`p-${m.name}`}><i className="dot" style={{ background: hue(m.provider) }} /><span>{m.name}: {m.what}</span></p>)}</div></>}
+                {teamCount === 0 && <p className="g">No contributors yet.</p>}
+              </section>}
+            </div>}
+          </div>
         </footer>
       </>}
     </div>

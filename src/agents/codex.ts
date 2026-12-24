@@ -12,6 +12,10 @@ import { find, run, using, type Account } from './process.ts';
 /** Always turned off. Anything not on this list that acts is caught while it runs. */
 const TOOLS = /shell_tool|unified_exec$|^apps$|plugin|multi_agent$|browser|image_generation|view_image|tool_suggest|skill|sleep_tool|^hooks$|memories|goals/;
 const TALK = new Set(['agent_message', 'reasoning', 'error', 'todo_list']);
+/** Newer models reach every tool, web search too, through a script that has no files or network of its own.
+ *  Commands, file changes, connected tools and searches inside it are still told one by one, and caught.
+ *  ponytail: a small tool without its own event, such as the clock, goes unseen in there. */
+const SCRIPT = new Set(['exec', 'wait']);
 
 const toolsOn = async (signal: AbortSignal) => (await run('codex', ['features', 'list'], { signal })).out.split('\n').map((l) => l.trim().split(/\s+/)).filter((f) => f.at(-1) === 'true' && TOOLS.test(f[0]!)).map((f) => f[0]!);
 
@@ -77,12 +81,12 @@ export const codex: Agent & SignIn = {
       const shown = pictures.map((p, i) => { const f = join(dir, `picture-${i + 1}.png`); writeFileSync(f, p); return f; }), on = await toolsOn(signal);
       if (!on.includes('shell_tool')) throw new Plain('This version of Codex cannot be held to its limits. Update Codex, or Trellis.');
       let last = '', failed = '', acted = '';
-      const { err } = await run('codex', ['exec', ...shown.flatMap((f) => ['-i', f]), '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-c', `web_search="${web ? 'live' : 'disabled'}"`, '-c', 'project_doc_max_bytes=0',
+      const { err } = await run('codex', ['exec', ...shown.flatMap((f) => ['-i', f]), '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-c', `web_search="${web ? 'live' : 'disabled'}"`, '-c', 'project_doc_max_bytes=0', '-c', 'agents.enabled=false',
         ...(choice.effort ? ['-c', `model_reasoning_effort=${JSON.stringify(choice.effort)}`] : []), ...on.flatMap((t) => ['--disable', t]), '--output-schema', join(dir, 'answer.json'), '-m', choice.model, '-'], {
         cwd: dir, input: prompt, signal,
         onLine(line, stop) {
           const m = JSON.parse(line);
-          if (m.item && !TALK.has(m.item.type) && !(web && m.item.type === 'web_search')) { acted = m.item.type; stop(); }
+          if (m.item && !TALK.has(m.item.type) && !(web && m.item.type === 'web_search') && !(m.item.type === 'tool_call' && SCRIPT.has(m.item.tool))) { acted = m.item.type === 'tool_call' && m.item.tool || m.item.type; stop(); }
           if (m.type === 'item.completed' && m.item.type === 'agent_message') last = m.item.text;
           if (m.type === 'turn.failed') failed = m.error?.message ?? 'It gave no reason.';
         },

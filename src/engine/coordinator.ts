@@ -3,7 +3,7 @@
 import { forReader } from './language.ts';
 import { randomUUID } from 'node:crypto';
 import { agentOf, form, type Agents } from '../agents/agent.ts';
-import { apply, modelsOf, notices, progress, remaining, reviewersOf, using, thirdOf, usualOf, wantsChecker } from '../shared/plan.ts';
+import { apply, modelsOf, notices, progress, remaining, reviewersOf, using, thirdOf, usualOf, usualTime, wantsChecker } from '../shared/plan.ts';
 import type { Advice, AgentInfo, Change, Choice, Draft, Message, Section, Step, StepSettings, Usual } from '../shared/types.ts';
 import { Plain, type Store } from './project.ts';
 import { leads, maker, nameOf } from '../shared/who.ts';
@@ -12,13 +12,13 @@ import type { Runner } from './run.ts';
 
 const text = { type: 'string' }, words = { type: 'array', items: text }, maybe = (t: string, more = {}) => ({ type: [t, 'null'], ...more });
 const PAGE = maybe('array', { items: form({ title: text, show: { type: 'string', enum: ['text', 'list', 'table', 'cards', 'timeline'] }, what: text, beside: { type: 'boolean' } }) });
-const ROW = form({ do: { type: 'string', enum: ['add', 'change', 'remove'] }, id: text, name: maybe('string'), goal: maybe('string'), checks: maybe('array', { items: text }), opens: maybe('array', { items: text }), worker: maybe('string'), checker: maybe('string'), third: maybe('string'), reviewers: maybe('array', { items: text }), waits: maybe('boolean'), format: maybe('string', { enum: ['text', 'latex', 'sources', 'analysis', 'choice', 'ideas', 'review', 'code', 'slides', 'person', null] }), skill: maybe('string'), max_words: maybe('integer'), max_pages: maybe('integer'), page: PAGE });
+const ROW = form({ do: { type: 'string', enum: ['add', 'change', 'remove'] }, id: text, name: maybe('string'), goal: maybe('string'), checks: maybe('array', { items: text }), opens: maybe('array', { items: text }), worker: maybe('string'), checker: maybe('string'), third: maybe('string'), reviewers: maybe('array', { items: text }), waits: maybe('boolean'), format: maybe('string', { enum: ['text', 'latex', 'sources', 'analysis', 'choice', 'ideas', 'review', 'code', 'slides', 'editable_slides', 'person', null] }), skill: maybe('string'), max_words: maybe('integer'), max_pages: maybe('integer'), page: PAGE });
 const ANSWER = form({
   read: words, say: text, changes: { type: 'array', items: ROW },
   start: words, stop: { type: 'boolean' }, show: maybe('string'),
 });
 type Row = { do: string; id: string; name: string | null; goal: string | null; checks: string[] | null; opens: string[] | null; worker: string | null; checker: string | null; third?: string | null; reviewers?: string[] | null; waits: boolean | null; format?: keyof typeof FORMATS | null; skill?: string | null; max_words?: number | null; max_pages?: number | null; page?: Section[] | null };
-const FORMATS = { text: 'md', latex: 'tex', sources: 'src', analysis: 'run', choice: 'pick', ideas: 'ideas', review: 'review', code: 'code', slides: 'deck', person: 'you' } as const;
+const FORMATS = { text: 'md', latex: 'tex', sources: 'src', analysis: 'run', choice: 'pick', ideas: 'ideas', review: 'review', code: 'code', slides: 'deck', editable_slides: 'slides', person: 'you' } as const;
 /** One step, made from what the person said about it. */
 const DRAFT = form({ step: ROW, used_by: maybe('array', { items: text }), note: text });
 type Answer = { read: string[]; say: string; changes: Row[]; start: string[]; stop: boolean; show: string | null };
@@ -50,7 +50,7 @@ export function readPlan(rows: Row[], steps: Step[], agents: AgentInfo[], kept: 
     if (r.do === 'add') {
       const format = FORMATS[r.format ?? 'text'], w = worker ?? usual(agents, checker ?? undefined, kept), codes = !!r.opens?.some((o) => steps.some((s) => s.id === o && s.codes) || rows.some((x) => x.id === o && x.format === 'code'));
       const c = checker !== undefined && !(checker === null && format === 'ideas') ? checker : wantsChecker(format, codes) || (r.waits === false && format !== 'you' && format !== 'review') ? usual(agents, w, kept) : null; // a step that does not wait for the person needs someone else who looks at it
-      return { do: 'add', id: r.id, set: { name: r.name ?? '', goal: r.goal ?? '', checks: r.checks ?? [], needs: r.opens ?? [], worker: w, checker: c, ...(format === 'ideas' ? { third: third === undefined ? thirdOf(agents, w, c) : third } : format === 'review' ? { reviewers: reviewers ?? reviewersOf(agents, w, usualOf(agents, { ...kept, worker: w })?.checker) } : {}), minutes: 30, tries: 2, auto: r.waits === false && !!c, ...(r.skill ? { skill: skill(r.skill) } : {}), ...limit(r), ...page(r), format } }; }
+      return { do: 'add', id: r.id, set: { name: r.name ?? '', goal: r.goal ?? '', checks: r.checks ?? [], needs: r.opens ?? [], worker: w, checker: c, ...(format === 'ideas' ? { third: third === undefined ? thirdOf(agents, w, c) : third } : format === 'review' ? { reviewers: reviewers ?? reviewersOf(agents, w, usualOf(agents, { ...kept, worker: w })?.checker) } : {}), minutes: usualTime(format), tries: 2, auto: r.waits === false && !!c, ...(r.skill ? { skill: skill(r.skill) } : {}), ...limit(r), ...page(r), format } }; }
     const set: Partial<StepSettings> = { ...(r.name ? { name: r.name } : {}), ...(r.goal ? { goal: r.goal } : {}), ...(r.checks ? { checks: r.checks } : {}), ...(r.opens ? { needs: r.opens } : {}), ...(worker ? { worker } : {}), ...(checker !== undefined ? { checker } : {}), ...(reviewers ? { reviewers } : {}), ...(third !== undefined ? { third } : {}), ...(r.waits === null ? {} : { auto: !r.waits }), ...(r.skill ? { skill: skill(r.skill) } : {}), ...limit(r), ...page(r), ...(r.format ? { format: FORMATS[r.format] } : {}) };
     if (worker && !checker && old?.checker && maker(old.checker) === maker(worker)) set.checker = usual(agents, worker, kept);
     if (checker && !worker && old?.worker && maker(old.worker) === maker(checker)) set.worker = usual(agents, checker, kept);
@@ -91,7 +91,7 @@ export async function advise(agents: Agents, known: AgentInfo[], choice: Choice 
 
 THE STEP
 Name: ${step.name || 'not given'}
-It makes: ${{ md: 'a text document', tex: 'a typeset PDF, with LaTeX', src: 'a list of sources it searched for', run: 'an analysis with code', code: 'a program that another step runs', pick: 'two to four options for the person to choose from', ideas: 'ideas of two or three models for the person to choose from', review: 'reviews of a document by several models', deck: 'slides for a talk', you: 'nothing, because the person provides it' }[step.format]}
+It makes: ${{ md: 'a text document', tex: 'a typeset PDF, with LaTeX', src: 'a list of sources it searched for', run: 'an analysis with code', code: 'a program that another step runs', pick: 'two to four options for the person to choose from', ideas: 'ideas of two or three models for the person to choose from', review: 'reviews of a document by several models', deck: 'LaTeX slides for a talk', slides: 'AI-designed editable slides for a talk', you: 'nothing, because the person provides it' }[step.format]}
 What it should do: ${step.goal}
 
 ${listed()}
@@ -156,7 +156,7 @@ ${one ? `- step: the whole step. ${one.now ? 'It is there already, as shown at t
 - read: ids of items whose text you need and that is not shown below, or empty. If you use it, you are asked again with those texts, and the rest of this answer is ignored.
 
 WHAT YOU CANNOT DO
-You cannot approve a plan or a draft, pass a check, change limits on time or tries, add or edit files, or open anything outside this project. If the person asks for this, tell them where: Approve is on the step's page, limits are under Edit step, files are added with the plus button beside the message box, and results of the person's other projects with the button Bring in a result, or by asking on All projects. Never say that something was done unless the project below shows it.`}
+You cannot approve a plan or a draft, pass a check, change limits on time or tries, add or edit files, or open anything outside this project. If the person asks for this, tell them where: Approve is on the step's page, limits are under Edit step, files are added with the plus button beside the message box, and results of the person's other projects with Bring in a result, or by asking on All projects. Add a step and Bring in a result appear after a right click on an empty part of the map, and on a phone behind the three dots beside the project's name. Never say that something was done unless the project below shows it.`}
 
 ${p.pilot && !one ? `THE PERSON IS NOT THERE
 The person lets an AI make every decision in this project, and may not read this for hours. Do not ask questions: make a sensible assumption, say what you assumed, and propose the plan. ${p.steps.some((s) => s.kind === 'agent') ? '' : 'If there is no plan yet, always propose one. '}Plan only what can be done here: programs in the closed box on this computer, and the files that are there. Use a "person" step only if the work is impossible without something that only the person has. Another AI reads your plan before it becomes real; if the app tells you what it wants to be different, answer that with a complete new proposal.

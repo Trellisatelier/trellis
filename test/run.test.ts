@@ -7,7 +7,7 @@ import type { Agents } from '../src/agents/agent.ts';
 import { checkQuotes, judgePrompt, readJudgments, type Judgment } from '../src/engine/checks.ts';
 import { Plain, Store } from '../src/engine/project.ts';
 import { Runner } from '../src/engine/run.ts';
-import { verdict } from '../src/shared/plan.ts';
+import { stale, verdict } from '../src/shared/plan.ts';
 import { codex, claude, make, step } from './make.ts';
 
 type Turn = (folder: string, prompt: string, signal: AbortSignal) => void | Promise<void>;
@@ -59,6 +59,37 @@ test('stopping and running out of time', async () => {
   const t = setup([wait]), end = t.runner.start(t.store, 'report'); assert.equal(t.store.state('report'), 'working');
   t.runner.stop(t.store, 'report'); await end; assert.equal(t.store.state('report'), 'stopped'); assert.equal(t.done().note, 'You stopped this.'); assert.ok(!t.runner.busy);
   const l = setup([wait], undefined, 1, 5); l.store.step('report').minutes = 0.002; const hold = setTimeout(() => {}, 5000); await l.runner.start(l.store, 'report'); clearTimeout(hold); assert.match(l.done().note, /past the limit/);
+});
+
+const hangs: Turn = (_f, _p, s) => new Promise<void>((_r, no) => s.addEventListener('abort', () => no(s.reason)));
+const soon = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test('each try has its own time, and work that was stopped goes on from the last finished draft', async () => {
+  let found = ''; const no = [{ id: 'check-1', pass: false, reason: 'Too strong.', quote: '' }], yes = [{ id: 'check-1', pass: true, reason: 'ok', quote: '' }];
+  const t = setup([async (f) => { await soon(400); writeFileSync(join(f, 'Report.md'), 'First draft.'); }, hangs, hangs, (f) => { found = readFileSync(join(f, 'Report.md'), 'utf8'); writeFileSync(join(f, 'Report.md'), 'Corrected.'); }], (_p, n) => (n ? yes : no));
+  t.store.step('report').minutes = 0.01; const began = Date.now(); await t.runner.start(t.store, 'report');
+  assert.ok(Date.now() - began >= 950, 'the second try did not get only what the first one left'); assert.equal(t.done().tryNo, 2); assert.match(t.done().note, /past the limit of 0\.01 minutes for one try/); assert.deepEqual(t.store.view().kept, ['report']);
+  const first = t.done().id; t.runner.go(t.store, ['report']); t.runner.stop(t.store, 'report'); await settled(t.runner); assert.deepEqual(t.store.view().kept, ['report'], 'stopped again before anything new was there');
+  await t.runner.start(t.store, 'report'); assert.equal(found, 'First draft.'); assert.match(t.prompts.at(-2)!, /did not pass:\n- No claim goes further than the data: Too strong\./);
+  assert.deepEqual([t.store.state('report'), t.done().tryNo, t.done().after, t.store.draft('report')], ['needs-you', 2, first, 'Corrected.']); assert.deepEqual(t.store.view().kept, []);
+});
+
+test('a draft that nobody finished reading is only read again, and a change means a fresh start', async () => {
+  let wrote = 0; const t = setup([(f) => { wrote++; writeFileSync(join(f, 'Report.md'), `Draft ${wrote}.`); }]), a = (t.runner as unknown as { agents: Agents }).agents, ask = a.codex!.ask; let reading = false;
+  a.codex!.ask = (j) => { reading = true; return new Promise((_r, no) => j.signal.addEventListener('abort', () => no(j.signal.reason))); };
+  const end = t.runner.start(t.store, 'report'); for (let i = 0; i < 200 && !reading; i++) await soon(5); t.runner.stop(t.store, 'report'); await end; assert.deepEqual(t.store.view().kept, ['report']);
+  a.codex!.ask = ask; await t.runner.start(t.store, 'report'); assert.deepEqual([wrote, t.store.draft('report'), t.store.state('report')], [1, 'Draft 1.', 'needs-you']);
+  Object.assign(t.done(), { state: 'stopped' }); assert.deepEqual(t.store.view().kept, ['report']);
+  t.store.change([{ do: 'change', id: 'report', set: { minutes: 60 } }]); assert.deepEqual(t.store.view().kept, ['report'], 'more time changes nothing about the draft');
+  t.store.change([{ do: 'change', id: 'report', set: { goal: 'Something else.' } }]); assert.deepEqual(t.store.view().kept, []);
+  await t.runner.start(t.store, 'report'); assert.deepEqual([wrote, t.store.draft('report')], [2, 'Draft 2.']);
+});
+
+test('a step at work can be given more time', async () => {
+  const t = setup([async (f, _p, s) => { await soon(700); s.throwIfAborted(); writeFileSync(join(f, 'Report.md'), 'Late but there.'); }]); t.store.step('report').minutes = 0.005;
+  assert.throws(() => t.runner.moreTime(t.store, 'report'), /not running/);
+  const end = t.runner.start(t.store, 'report'); t.runner.moreTime(t.store, 'report'); assert.equal(t.done().clock!.minutes, 30.005); await end;
+  assert.equal(t.store.state('report'), 'needs-you'); assert.throws(() => t.runner.moreTime(t.store, 'report'), /not running/);
 });
 
 test('moving the folder during work does not make a new one', async () => {
@@ -142,4 +173,17 @@ test('what the author and the checker say to each other stays out of the documen
 test('a check that needs the pages or an earlier version counts as not checked when nobody could see them', async () => {
   const t = setup([writes('It rose.')], () => [{ id: 'check-1', pass: false, reason: 'I cannot see it.', quote: '', missing: 'the version before this one' }]); await t.runner.start(t.store, 'report');
   const r = t.done().results.at(-1)!; assert.equal(verdict(r), 'unchecked'); assert.match(r.reason, /Nobody could check this\. It would need the version before this one\./); assert.match(t.prompts[1]!, /You were not given pictures of the pages, and there is no version before this one\./);
+});
+
+test('after the question changed, everything made from it is done again, and a locked step locks again', async () => {
+  const t = setup([writes('One.'), writes('Two.'), (_f, _p, signal) => new Promise((_ok, no) => { signal.addEventListener('abort', () => no(new Error('stopped'))); }), writes('Three.'), (f) => writeFileSync(join(f, 'Summary.md'), 'In short.')]), s = t.store, idle = async () => { for (let i = 0; i < 200 && t.runner.busy; i++) await new Promise((r) => setTimeout(r, 5)); };
+  s.change([{ do: 'change', id: 'report', set: { lock: true } }, { do: 'add', id: 'sum', set: step({ name: 'Summary', needs: ['report'] }) }]); const sum = s.project.steps.at(-1)!.id;
+  await t.runner.start(s, 'report'); s.approve('report', t.done().sha!); assert.deepEqual(stale(s.project, 'question'), []);
+  s.rewrite('question', 'Second?'); assert.deepEqual(stale(s.project, 'question').map((x) => x.id), ['report']); assert.throws(() => s.begin('report'), /is locked/);
+  await t.runner.restart(s, 'question'); await idle(); assert.equal(s.state('report'), 'needs-you'); assert.match(s.project.events.map((e) => e.what).join('\n'), /You unlocked Report, because Question changed/);
+  s.rewrite('question', 'Third?'); assert.deepEqual(stale(s.project, 'question').map((x) => x.id), ['report'], 'a draft made from the old question counts'); void t.runner.start(s, 'report'); assert.deepEqual(stale(s.project, 'question'), []);
+  s.rewrite('question', 'Fourth?'); await t.runner.restart(s, 'question'); await idle(); // work on the third one was stopped
+  assert.equal(t.done().from.question, 4); assert.equal(s.state('report'), 'needs-you'); assert.ok(s.queue.has(sum), 'and it goes on from there');
+  s.approve('report', t.done().sha!); t.runner.advance(s); await idle(); assert.equal(s.state(sum), 'needs-you'); s.approve(sum, s.project.attempts[sum]!.sha!);
+  assert.throws(() => s.begin('report'), /is locked/, 'the new version is locked again'); await assert.rejects(t.runner.restart(s, 'question'), /nothing to start/);
 });

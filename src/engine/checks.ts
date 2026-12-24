@@ -1,7 +1,8 @@
 // What code can decide, code decides. Everything else is judged by the checker and labeled that way.
 import { randomUUID } from 'node:crypto';
 import { form } from '../agents/agent.ts';
-import { atMost, heading, LOOKS, MEANT, NUMBERS, PARTS_THERE, PRIVATE, QUOTES } from '../shared/plan.ts';
+import { readStages } from '../shared/code.ts';
+import { atMost, heading, LOOKS, MEANT, NUMBERS, PARTS_THERE, PRIVATE, QUOTES, STAGED } from '../shared/plan.ts';
 import { parse, type Found } from '../shared/sources.ts';
 import { isPdf, isPicture, type Limit, type Provider, type Result, type Section, type Value } from '../shared/types.ts';
 
@@ -67,11 +68,11 @@ const HIDDEN: [RegExp, number][] = [[/^(?:\w*cite\w*|(?:eq|page|auto|c|C|name)?r
 const COLUMNS: Record<string, number> = { tabular: 1, array: 1, longtable: 1, minipage: 1, column: 1, multicols: 1, spacing: 1, adjustbox: 1, thebibliography: 1, 'tabular*': 2, tabularx: 2, tabulary: 2, wrapfigure: 2 };
 /** Takes out what only tells the program how to set the pages. Everything a reader sees stays, also in titles, links and colored text. */
 function unseen(tex: string): string {
-  const group = new RegExp(String.raw`^\s*(?:\[[^\]]*\]\s*)*${GROUP}`); let out = '', rest = tex.replace(/(\\[a-zA-Z]+\*?(?:\{[a-zA-Z*]+\})?)<[\d,+|-]+>/g, '$1');
+  const group = new RegExp(String.raw`^\s*(?:\[[^\]]*\]\s*|\([^)]*\)\s*)*${GROUP}`); let out = '', rest = tex.replace(/(\\[a-zA-Z]+\*?(?:\{[a-zA-Z*]+\})?)<[\d,+|-]+>/g, '$1').replace(/\\addlinespace(?:\[[^\]]*\])?/g, ' ');
   for (let m; (m = /\\([a-zA-Z@]+)\*?(?:\([^)\s]*\)(?=\s*\{))?/.exec(rest));) {
     out += rest.slice(0, m.index); rest = rest.slice(m.index + m[0].length); let drop = HIDDEN.find(([r]) => r.test(m![1]!))?.[1] ?? 0;
     if (m[1] === 'begin') { const env = /^\s*\{([^{}]*)\}/.exec(rest); if (env) { rest = rest.slice(env[0].length); drop = COLUMNS[env[1]!] ?? 0; } rest = rest.replace(/^(?:\[[^\]]*\])+/, ''); out += ' '; } else if (drop) out += ' '; else out += m[0];
-    for (; drop > 0; drop--) { const g = group.exec(rest); if (!g) break; rest = rest.slice(g[0].length); }
+    for (; drop > 0; drop--) { const g = group.exec(rest); if (g) { rest = rest.slice(g[0].length); continue; } const bare = /^\s*\\[a-zA-Z@]+/.exec(rest); if (bare) { rest = rest.slice(bare[0].length); continue; } break; }
   }
   return out + rest;
 }
@@ -80,9 +81,46 @@ export const written = (tex: string) => unseen(expand(tex).replace(/^[\s\S]*?\\b
 
 /** Whether a calculated value, perhaps rounded, is this number. */
 export const fits = (x: Num, value: number) => { const v = Math.abs(value), half = 0.5 * 10 ** -x.places * (1 + 1e-6) + 1e-12; return Math.abs(v - x.n) <= half || (x.percent && Math.abs(v * 100 - x.n) <= half) || (x.below && v < x.n); };
-/** Numbers that only name a place in the text, or a usual level of certainty, are not claims. */
+const escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Numbers that only name a place in the text, a usual level of certainty, or a model/software version identifier are not numeric claims. */
 const NAMES = /\b(?:tables?|figures?|figs?\.|sections?|steps?|slides?|parts?|chapters?|equations?|eqs?\.|appendix|pages?|versions?)[~\s]+\d+(?:\.\d+)*(?:\s*(?:,|and|to|-)\s*\d+(?:\.\d+)*)*/gi, LEVEL = /\b\d+(?:\.\d+)?\s*(?:\\?%|per ?cent)[-\s]*(?=(?:confidence|credible|prediction|compatibility|significance)\b|CIs?\b)/gi;
-const claims = (doc: string, tex: boolean) => (tex ? written(doc) : doc.replace(/^#+\s*[\d.]+\s/gm, '').replace(/^\s*\d+[.)]\s/gm, '').replace(/\]\([^)\n]*\)/g, '] ')).replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+/g, ' ').replace(NAMES, ' ').replace(LEVEL, ' ');
+const PERCENTILE = /\b[pP]_\{(?:50|90|95|99(?:\.9+)?)\}|\b[pP][-_]?(?:50|90|95|99(?:\.9+)?)\b(?!\s*(?:\\?%|per ?cent)\b)|\b(?:\d+(?:\.\d+)?(?:st|nd|rd|th)[-\s]+percentiles?|percentiles?\s+\d+(?:\.\d+)?)\b/g;
+const UNIT_PART = /^(?:ms|ns|µs|us|s|sec|secs|second|seconds|min|mins|minute|minutes|hr|hrs|hour|hours|day|days|wk|wks|week|weeks|yr|yrs|year|years|pct|percent|fold|way|bit|bits|byte|bytes|kb|mb|gb|tb|hz|khz|mhz|ghz|mw|kw|w|mj|kj|j|kg|mg|g|km|cm|mm|m|ft|pt|px|em|rem|fps|x)$/i;
+const UNIT_FOLLOW = /^\s*(?:\\?%|per ?cent\b|ms\b|ns\b|µs\b|us\b|sec(?:ond)?s?\b|min(?:ute)?s?\b|hours?\b|days?\b|weeks?\b|years?\b|points?\b|pts?\b|watts?\b|joules?\b|bytes?\b|tokens?\b|times\b|fold\b|kg\b|mg\b|km\b|cm\b|mm\b|mb\b|gb\b|tb\b|khz\b|mhz\b|ghz\b|mw\b|kw\b|mj\b|kj\b|[kMGT]?B\b|[kMG]?Hz\b|[mµk]?[WsJg]\b)/i;
+const LOWER_PREFIX = /^(?:sub|non|pre|post|over|under|near|top|anti|semi|mid|per|up|by|at|to|of|in|on|for|from|with|about|around|below|above|less|more|than|only|just|plus|minus)$/;
+const HYPHEN_ID = /\b([A-Za-z][A-Za-z0-9]*)-(\d+(?:\.\d+)+)((?:-[A-Za-z0-9]+)*)\b/g;
+const NAMED_VERSION = /\b(?:claude(?:\s+(?:opus|sonnet|haiku))?|codex|chatgpt|gpt|openai|gemini(?:\s+(?:pro|flash|ultra|nano))?|gemma|llama|meta\s+llama|qwen|qwq|deepseek|mistral|mixtral|codestral|devstral|magistral|grok|kimi|minimax|glm|starcoder|falcon|python|pytorch|torch|tensorflow|jax|keras|cuda|cudnn|rocm|nccl|triton|vllm|sglang|tensorrt(?:-llm)?|onnx|transformers|flashattention|flash-attn|numpy|scipy|pandas|scikit-learn|matplotlib|linux|ubuntu|debian|fedora|macos|ios|android|electron|node(?:\.js)?|typescript|react|vite|docker|kubernetes|slurm|pcie|nvlink|http|tls|ssl|opengl|vulkan|llvm|gcc|clang|golang|java|jdk|ver\.|rev\.)\s+v?\d+(?:\.\d+)+(?:-[A-Za-z0-9]+)*\b(?!\s*(?:\\?%|per ?cent)\b)/gi;
+
+/** Removes non-claim tokens (URLs, DOIs, section/figure labels, percentile labels, confidence levels, and model/software version identifiers) before extracting numeric claims. */
+export function stripNonClaims(text: string, knownNames: readonly string[] = []): string {
+  let out = text.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/https?:\/\/\S+|\b10\.\d{4,9}\/\S+/g, ' ')
+    .replace(NAMES, ' ')
+    .replace(LEVEL, ' ')
+    .replace(PERCENTILE, ' ');
+  for (const name of knownNames) {
+    if (!/\d/.test(name) || !/\p{L}/u.test(name)) continue;
+    const norm = name.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').trim();
+    if (!norm) continue;
+    out = out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped(norm)}(?![\\p{L}\\p{N}])`, 'giu'), ' ');
+  }
+  out = out.replace(HYPHEN_ID, (full, prefix: string, _ver: string, tail: string, offset: number, str: string) => {
+    const rest = str.slice(offset + full.length);
+    if (/^\s*(?:\\?%|per ?cent\b)/i.test(rest)) return full;
+    if (tail) {
+      const segs = tail.slice(1).split('-');
+      if (segs.some((seg) => UNIT_PART.test(seg))) return full;
+      if (LOWER_PREFIX.test(prefix)) return full;
+      return ' ';
+    }
+    if (!/[A-Z]/.test(prefix)) return full;
+    if (UNIT_FOLLOW.test(rest)) return full;
+    return ' ';
+  });
+  return out.replace(NAMED_VERSION, (full, offset: number, str: string) => (UNIT_FOLLOW.test(str.slice(offset + full.length)) ? full : ' '));
+}
+
+const claims = (doc: string, tex: boolean) => stripNonClaims(tex ? written(doc) : doc.replace(/^#+\s*[\d.]+\s/gm, '').replace(/^\s*\d+[.)]\s/gm, '').replace(/\]\([^)\n]*\)/g, '] '));
 /** Looks up every number among the calculated results (which may be rounded) and in the given texts. In a data table almost any number can be found, so those do not count. This says nothing about whether the sentence around the number is right: checkMeant does. */
 export function checkNumbers(doc: string, sources: Source[], tex = false): Result {
   const base = { check: NUMBERS, by: 'program' as const }, body = claims(doc, tex), found = numbersIn(body, true), must = new Set(numbersIn(body).map((x) => x.at));
@@ -93,7 +131,7 @@ export function checkNumbers(doc: string, sources: Source[], tex = false): Resul
   return { ...base, pass: true, seen, reason: !found.length ? 'It states no number that could be compared.' : `${left.length ? `${seen.compared} of ${seen.of} numbers were` : found.length === 1 ? 'The number was' : `All ${found.length} numbers were`} found among the results or in the given texts.${left.length ? ` Not found, and for you to look at: ${left.slice(0, 8).join(', ')}.` : ''}` };
 }
 
-const plain = (s: string) => ` ${s.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\\([%&#_$])/g, '$1').replace(/\\[a-zA-Z]+\*?|[*_`{}[\]]/g, ' ').replace(/[‘’]/g, "'").replace(/\bvs\./gi, 'vs').replace(/\s+/g, ' ').trim()} `, escaped = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const plain = (s: string) => ` ${s.normalize('NFKC').replace(/[\u2010-\u2015\u2212]/g, '-').replace(/\\([%&#_$])/g, '$1').replace(/\\[a-zA-Z]+\*?|[*_`{}[\]]/g, ' ').replace(/[‘’]/g, "'").replace(/\bvs\./gi, 'vs').replace(/\s+/g, ' ').trim()} `;
 /** Sentences, and one line for each cell of a table, with the heads of its row and its column. */
 function sentences(body: string, tex: boolean): string[] {
   const out: string[] = [], cells = (row: string) => (tex ? row.split(/(?<!\\)&/) : row.trim().replace(/^\||\|$/g, '').split('|')).map((c) => c.trim());
@@ -181,6 +219,16 @@ export function checkPrivate(doc: string, reviews: string[], first: string, sour
   for (const r of reviews) { const w = flat(r.replace(/[“"][^“”"]*[”"]/g, ' ')).trim().split(' '); for (let i = 0; i + 12 <= w.length; i++) { const run = ` ${w.slice(i, i + 12).join(' ')} `; if (text.includes(run) && !known.includes(run)) return no(run.trim()); } }
   for (const m of text.matchAll(/ (?:(?:previous|earlier|last|first) (?:version|draft) of (?:this|the) (?:document|paper|report|text|manuscript|proposal)|(?:the|a) (?:reviewer|checker) (?:asked|noted|said|found|requested|pointed|objected|could)|(?:the|this) (?:automated|program s?) check|(?:in response to|after|during) the (?:review|check) (?:of this|the)|could not be (?:solved|resolved|corrected|checked) from the (?:given |provided )?files|what you asked for was) /g)) if (!known.includes(m[0])) return no(m[0].trim());
   return { ...base, pass: true, reason: 'Nothing in it was copied from what the checker said, and it does not speak about a review.' };
+}
+
+/** The person reads the stages in place of the code, so none may be hidden, and what they say of the plan has to be in it. */
+export function checkStages(program: string, sources: Source[]): Result {
+  const is = (pass: boolean, reason: string, quote?: string): Result => ({ check: STAGED, by: 'program', pass, reason, ...(quote ? { quote } : {}) }), { stages, loose } = readStages(program);
+  if (!stages.length) return is(false, 'The program is not divided into stages. Each begins with a line "# %% " and its title.');
+  if (loose) return is(false, `Line ${loose} stands before the first stage. Only imports may stand there.`, program.split('\n')[loose - 1]!.trim());
+  for (const [i, s] of stages.entries()) { if (!s.title) return is(false, `Stage ${i + 1} has no title.`); if (!s.says) return is(false, `Stage ${i + 1} has no description. It comes right after the title, before the lines about the plan.`); if (!s.code) return is(false, `Stage ${i + 1} has no code.`); }
+  const texts = sources.map((x) => same(x.text)); for (const [i, s] of stages.entries()) for (const p of s.plan) if (!texts.some((t) => t.includes(same(p)))) return is(false, `Stage ${i + 1} names a part of the plan with words that are in none of its files.`, p);
+  return is(true, `It has ${stages.length === 1 ? 'one stage' : `${stages.length} stages`}, and only imports stand outside of them.${stages.some((s) => s.plan.length) ? ' The words they name from the plan are in its files.' : ''}`);
 }
 
 /** The page is laid out by its headings, so each has to be there with something under it. */

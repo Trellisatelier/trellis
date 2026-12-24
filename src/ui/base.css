@@ -1,7 +1,7 @@
 /* The stage is dark ink violet; work appears on white sheets. Colors say who made something. */
 :is(.sheet, .leave) { color: var(--ink); background: var(--bg); } /* the colors themselves are worked out in look.ts */
 * { box-sizing: border-box; min-width: 0; }
-body { margin: 0; background: var(--bg); }
+body { margin: 0; background: var(--bg); font: 14.5px/1.55 var(--ui); color: var(--ink); }
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; text-align: start; }
 button:disabled { cursor: default; opacity: .5; }
@@ -15,7 +15,7 @@ b { font-weight: 600; } code { font-family: var(--mono); }
 [dir=rtl] :is(.wv, .mini, .prev, .code, pre, .diff, .fork, .knot, .logo svg) { direction: ltr; } [dir=rtl] :is(.doc, .m, .say) :is(p, li, h1, h2, h3, td), [dir=rtl] :is(h1, .nav, input, textarea) { unicode-bidi: plaintext; } :lang(ar) * { letter-spacing: 0 !important; }
 .app {
   height: calc(100dvh / var(--zoom, 1)); display: flex; flex-direction: column; overflow: hidden;
-  font: 14px/1.5 var(--ui); color: var(--ink);
+  font: 14.5px/1.55 var(--ui); color: var(--ink);
   background: repeating-linear-gradient(90deg, transparent 0 27px, var(--warp) 27px 28px), var(--bg);
 }
 /* the top bar is also the window's handle; the left space is for the window buttons */

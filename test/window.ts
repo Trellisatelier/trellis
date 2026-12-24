@@ -51,6 +51,13 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
     click: (label: string) => run(`const b=[...document.querySelectorAll('button,summary,label')].filter(b=>(b.getAttribute('aria-label')||b.innerText).trim().startsWith(${JSON.stringify(label)})&&b.getClientRects().length&&!b.disabled)[0];if(!b)throw new Error('No button: '+${JSON.stringify(label)});b.click()`),
     // sets a value the way typing does, so React notices
     type: (selector: string, text: string) => run(`const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw new Error('No box: '+${JSON.stringify(selector)});e.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))`),
+    /** Clicks on it with the right button, so many pixels from its middle. */
+    async right(selector: string, dx = 0, dy = 0) { const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: x + dx, y: y + dy, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 }); await this.until(`document.querySelector('.menu')`); },
+    /** Presses the mouse on it, moves by so many pixels, and lets go unless told not to. */
+    async drag(selector: string, dx: number, dy: number, drop = true) {
+      const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`), mouse = (type: string, i: number, buttons: number) => send('Input.dispatchMouseEvent', { type, x: x + dx * i, y: y + dy * i, button: 'left', buttons, clickCount: 1 });
+      await mouse('mousePressed', 0, 1); for (const i of [0.25, 0.5, 0.75, 1]) await mouse('mouseMoved', i, 1); if (drop) await mouse('mouseReleased', 1, 0);
+    },
     /** The first page is the one for a new project. This goes on to the project that was open last. */
     async project(ms = 15000) { await this.until(`document.querySelector('.nav:not(.every)')&&!document.querySelector('.load')`, ms); await run(`document.querySelector('.nav:not(.every)').click()`); await this.until(`document.querySelector('.goalrow')`, ms); },
     /** Jumps to the end of every movement that has one. */

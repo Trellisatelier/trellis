@@ -8,11 +8,15 @@ export const dash = (name: string) => name.trim().replace(/\s+/g, '-');
 /** The folders of a project. Things of one kind lie together. */
 export const GROUPS = ['steps', 'papers', 'code', 'documents', 'data', 'results'] as const;
 export type Group = (typeof GROUPS)[number];
-export const homeOf = (s: { file: string; codes?: true; paper?: true }): Group => (s.paper || /\.pdf$/i.test(s.file) ? 'papers' : s.codes || /\.(py|ipynb|r|jl|sh|m|c|cpp|js|ts|java)$/i.test(s.file) ? 'code' : /\.(tex|bib)$/i.test(s.file) ? 'documents' : /\.(md|txt)$/i.test(s.file) ? 'steps' : 'data');
+export const homeOf = (s: { file: string; codes?: true; paper?: true }): Group => (s.paper || /\.pdf$/i.test(s.file) ? 'papers' : s.codes || /\.(py|ipynb|r|jl|sh|m|c|cpp|js|ts|java)$/i.test(s.file) ? 'code' : /\.(tex|bib)$|\.slides\.json$/i.test(s.file) ? 'documents' : /\.(md|txt)$/i.test(s.file) ? 'steps' : 'data');
+/** A text the person gave, which they can also change here. */
+export const isYours = (s: Step) => s.kind === 'you' && !s.link && /\.(md|txt)$/i.test(s.file);
 export const isPdf = (file: string) => /\.pdf$/i.test(file);
 /** Agents get only the words in it. People see the picture, and LaTeX documents can show it. */
 export const isPicture = (file: string) => /\.(png|jpe?g)$/i.test(file);
 export const isTex = (file: string) => /\.tex$/i.test(file);
+/** An AI-designed editable slide deck stored as structured JSON alongside an optional HTML preview. */
+export const isSlideDeck = (file: string) => /\.slides\.json$/i.test(file);
 
 /** A program on this computer that brings its own sign-in. */
 export type Program = 'claude' | 'codex' | 'gemini';
@@ -83,7 +87,7 @@ export type Section = { title: string; show: 'text' | 'list' | 'table' | 'cards'
 export type Limit = { of: 'words' | 'pages'; most: number; /** The list of references does not count. */ bare?: boolean };
 
 /** What can be set for a step. */
-export type StepSettings = { name: string; goal: string; checks: string[]; needs: string[]; worker: Choice; /** Null if no second agent checks it. */ checker: Choice | null; minutes: number; tries: number; auto: boolean; /** Null for none. */ skill?: SkillRef | null; /** Text in Markdown, LaTeX that is made into a PDF, a list of sources it searched for, an analysis with code, options to choose from, ideas of two or three models to choose from, reviews by several models, slides, a program that is not run yet, or something you provide. Chosen when the step is added. */ format: 'md' | 'tex' | 'src' | 'run' | 'pick' | 'ideas' | 'review' | 'code' | 'deck' | 'you'; /** Only for ideas. */ third?: Choice | null; /** Only for reviews. */ reviewers?: Choice[] | null; /** Only for something you provide. */ starts?: string; limit?: Limit | null; lock?: boolean; /** The parts of its page. Only for a text document. */ page?: Section[] | null };
+export type StepSettings = { name: string; goal: string; checks: string[]; needs: string[]; worker: Choice; /** Null if no second agent checks it. */ checker: Choice | null; minutes: number; tries: number; auto: boolean; /** Null for none. */ skill?: SkillRef | null; /** Text in Markdown, LaTeX that is made into a PDF, a list of sources it searched for, an analysis with code, options to choose from, ideas of two or three models to choose from, reviews by several models, LaTeX slides (deck), AI-designed editable slides (slides), a program that is not run yet, or something you provide. Chosen when the step is added. */ format: 'md' | 'tex' | 'src' | 'run' | 'pick' | 'ideas' | 'review' | 'code' | 'deck' | 'slides' | 'you'; /** Only for ideas. */ third?: Choice | null; /** Only for reviews. */ reviewers?: Choice[] | null; /** Only for something you provide. */ starts?: string; limit?: Limit | null; lock?: boolean; /** The parts of its page. Only for a text document. */ page?: Section[] | null };
 /** A step made from the person's own words. Nothing is changed until they add it. note: what was assumed. */
 export type Draft = { set: StepSettings; uses: string[]; note: string };
 /** One change to the plan. Your own edits and the coordinator's proposals are both made of these. */
@@ -174,7 +178,27 @@ export type Vote = { model: string; name: string; /** The letter of the option. 
 export type Given = { name: string; files: string[]; /** Pages it could see, of all. */ pages: number; of: number; /** It could compare with an earlier version. */ before?: boolean };
 
 /** An earlier try that something else took the place of. Its text, its checks and what was said about it are kept. */
-export type Try = { attempt: string; no: number; at: string; model: string; /** The version it was meant to become. */ to: number; why: 'corrected' | 'set-aside' | 'replaced' | 'failed' | 'stopped'; /** Why the person set it aside, or what they asked to change. */ said?: string; sha?: string; results: Result[]; unsupported?: string[] };
+export type Try = { attempt: string; no: number; at: string; model: string; /** The version it was meant to become. */ to: number; why: 'corrected' | 'set-aside' | 'replaced' | 'failed' | 'stopped'; /** Why the person set it aside, or what they asked to change. */ said?: string; sha?: string; from?: Record<string, number>; given?: Given; results: Result[]; unsupported?: string[] };
+
+/** A potential inconsistency detected between a targeted revision and the unchanged rest of the document. */
+export type ConsistencyConflict = { kind: 'stale-number' | 'broken-ref' | 'title-mismatch' | 'semantic'; location: string; detail: string; excerpt?: string };
+
+/** Result returned by user-directed Paper/Slides ZIP export. */
+export type ExportSummary = { canceled?: boolean; path?: string; included: string[]; missing: string[]; unsupported: string[] };
+
+/** Normalized 0..1 visual box on a rendered slide/page for marked revision. */
+export type RegionBox = { x: number; y: number; w: number; h: number };
+/** A user-marked passage or visual region for strictly bounded revision. */
+export type RevisionTarget = {
+  kind: 'passage' | 'region';
+  page?: number;
+  label?: string;
+  quote?: string;
+  /** Verbatim source slice (e.g. raw LaTeX block from Evidence) when available for exact matching. */
+  rawQuote?: string;
+  region?: RegionBox;
+  version: number | 'draft';
+};
 
 export type Attempt = {
   id: string;
@@ -183,6 +207,10 @@ export type Attempt = {
   startedAt: string;
   endedAt?: string;
   tryNo: number;
+  /** When this try began, and how many minutes it may take. */
+  clock?: { at: string; minutes: number };
+  /** The attempt whose last finished draft this one goes on from. */
+  after?: string;
   from: Record<string, number>;
   rules: string;
   worker: Choice;
@@ -193,8 +221,14 @@ export type Attempt = {
   wishes?: string[];
   /** It started from the text that was there, to change only what you asked for. */
   revised?: true;
+  /** Strict marked-revision target when the user marked a specific passage or slide region. */
+  target?: { spec: RevisionTarget; comment: string };
+  /** Potential inconsistencies between a targeted revision and the unchanged rest of the document (never auto-rewritten). */
+  conflicts?: ConsistencyConflict[];
   /** Nothing is written: the approved version meets new checks. */
   recheck?: true;
+  /** Nothing is written: re-runs checks and review on a preserved draft or set-aside try. */
+  reviewOnly?: true;
   unsupported?: string[];
   /** What its author wanted to tell you. It is not part of the document. */
   remarks?: string;
@@ -217,11 +251,15 @@ export type Attempt = {
 
 /** What a claim rests on. These are kinds of evidence, not a ladder. */
 export type Mark = { kind: 'computed' | 'sourced' | 'reviewed' | 'judged' | 'unverified'; /** The number or the words it is about. */ words: string; says: string; /** Where it came from, one step after another, back to the beginning. */ chain: { step: string; says: string }[] };
-export type Evidence = { blocks: { text: string; marks: Mark[] }[]; /** Who looked for claims without a source. */ reader?: string; /** What stands behind it although not everything passed. */ behind: { step: string; says: string }[] };
+export type Evidence = { blocks: { text: string; /** Exact verbatim source block when directly mappable (e.g. raw LaTeX paragraph or table). */ raw?: string; marks: Mark[] }[]; /** Who looked for claims without a source. */ reader?: string; /** What stands behind it although not everything passed. */ behind: { step: string; says: string }[] };
 
 export type Event = { at: string; who: Maker | 'app'; what: string };
 
+/** Where the person put each step on the map, as parts of its width and height from 0 to 1. h: the height of the map in units of the drawing. many: names are small, as they were when the first step was moved. */
+export type Places = { h: number; many?: true; at: Record<string, { x: number; y: number }> };
 export type Project = {
+  /** Missing while Trellis places the steps by itself. */
+  places?: Places;
   format: 1;
   /** Its files lie in one folder for each kind. Projects from before that keep theirs side by side until the person moves them. */
   grouped?: true;
@@ -256,8 +294,10 @@ export type Project = {
 
 export type StepState = 'waiting' | 'working' | 'checking' | 'needs-you' | 'accepted' | 'out-of-date' | 'stopped' | 'failed' | /** You provide it, and it is needed now. */ 'your-turn' | /** Its program runs on another computer of yours. */ 'away';
 export type Outside = 'edited' | 'missing';
+/** Counts of unverified claims in a finished step, by unit. */
+export type FlagCounts = { sentences: number; numbers: number; quotes: number; total: number };
 /** What the window shows about one project. */
-export type ProjectView = { folder: string; project: Project; states: Record<string, StepState>; outside: Record<string, Outside>; /** Approved, but with changed checks that can be tried on it. */ tryable: string[]; /** Steps whose approved program runs on your own hardware. */ apart: string[]; /** Steps that will start by themselves when what they use is ready. */ queued: string[]; /** The work goes on without you: what waits is decided by an AI. */ flying: boolean; /** What an AI is deciding now. No step means the plan. */ deciding: { step: string | null; name: string } | null; /** What the coordinator is doing now. */ thinking: string | null; /** Items from other projects that have a newer version there, and which one. */ offers: Record<string, number> };
+export type ProjectView = { folder: string; project: Project; states: Record<string, StepState>; outside: Record<string, Outside>; /** Approved, but with changed checks that can be tried on it. */ tryable: string[]; /** Stopped, with a finished draft that the next run goes on from. */ kept: string[]; /** Steps whose approved program runs on your own hardware. */ apart: string[]; /** Steps that will start by themselves when what they use is ready. */ queued: string[]; /** The work goes on without you: what waits is decided by an AI. */ flying: boolean; /** What an AI is deciding now. No step means the plan. */ deciding: { step: string | null; name: string } | null; /** What the coordinator is doing now. */ thinking: string | null; /** Items from other projects that have a newer version there, and which one. */ offers: Record<string, number>; /** Unverified claim counts per approved step (sentences, numbers, quotes). */ flags?: Record<string, FlagCounts> };
 /** The conversation about all projects. */
 export type Talk = { chat: Message[]; thinking: string | null };
 /** The models you want for new projects and steps. */
@@ -334,10 +374,16 @@ export type Api = {
   correct(id: string): Promise<void>;
   /** Goes on with the ideas that are there, although a model proposed fewer than it was asked for, or none. */
   enough(id: string): Promise<void>;
+  /** Gives a step at work 30 more minutes for this try. */
+  moreTime(id: string): Promise<void>;
   /** An earlier try, and what took its place. after is null if nothing has yet. */
   tried(id: string, which: number): Promise<{ before: string; after: string | null; by: string }>;
   /** Tries changed checks on the approved version. */
   recheck(id: string): Promise<void>;
+  /** Re-runs only checks and model review on the current draft or a saved try without regenerating the draft. */
+  retryReview(id: string, which?: number): Promise<void>;
+  /** Applies step or coordinator model changes to a named project folder. */
+  changeIn(folder: string, changes: Change[], coordinator?: Choice): Promise<void>;
   unlock(id: string, why: string): Promise<void>;
   openProject(): Promise<ProjectView | null>;
   /** Every project opened on this computer, the newest first. */
@@ -366,8 +412,12 @@ export type Api = {
   discard(id: string, why: string): Promise<void>;
   /** Takes back something later runs would be told. */
   untell(id: string, words: string): Promise<void>;
-  /** Asks the agent to change what it wrote. */
-  revise(id: string, wish: string): Promise<void>;
+  /** Asks the agent to change what it wrote, optionally strictly bounded to a marked passage or slide region. */
+  revise(id: string, wish: string, target?: RevisionTarget): Promise<void>;
+  /** Saves direct user edits to an AI-designed editable slide deck as a new version (preserving prior versions). */
+  saveDeck(id: string, deckJson: string): Promise<void>;
+  /** Exports available original sources and dependencies for Paper or Slides as a user-directed ZIP archive. */
+  exportFiles(id: string, which: number | 'draft'): Promise<ExportSummary>;
   /** Without names, a window to choose them opens. */
   addFiles(files?: string[]): Promise<void>;
   change(changes: Change[]): Promise<void>;
@@ -385,6 +435,16 @@ export type Api = {
   /** Lets an AI make every decision and starts the work, or takes the decisions back. */
   pilot(on: boolean): Promise<void>;
   useMine(id: string): Promise<void>;
+  /** Changes a text you provided, such as the question. It becomes the next version. */
+  rewrite(id: string, text: string): Promise<void>;
+  /** Pulls relevant details from any website links in draft text for a user-provided step card without saving yet. */
+  fetchLinks(id: string, text: string): Promise<{ text: string; count: number; warnings: string[] }>;
+  /** Pulls or refreshes relevant details from website links already saved in a user-provided step card and saves a new version. */
+  enhanceStep(id: string): Promise<{ count: number; warnings: string[] }>;
+  /** Where the steps stand on the map. Null lets Trellis place them again. */
+  arrange(places: Places | null): Promise<void>;
+  /** Does again everything that was made from an older version of this item. With words, the coordinator is first asked whether the plan still fits. */
+  restart(id: string, words: string | null): Promise<void>;
   putBack(id: string): Promise<void>;
   restore(id: string, n: number): Promise<void>;
   /** A saved version, the current draft, or the file as it is in the folder now. */
@@ -393,6 +453,8 @@ export type Api = {
   /** What each paragraph rests on. Nothing for a file you provided or a list of sources. */
   evidence(id: string, which: number | 'draft'): Promise<Evidence | null>;
   pages(id: string, which: number | 'draft'): Promise<Uint8Array | null>;
+  /** Rendered PNG images of each page of a slide deck for scroll-synchronized viewing. */
+  slideImages(id: string, which: number | 'draft'): Promise<Uint8Array[]>;
   /** The programs and figures of an analysis. */
   files(id: string, which: number | 'draft'): Promise<Record<string, Uint8Array>>;
   /** Every skill that can be chosen. */

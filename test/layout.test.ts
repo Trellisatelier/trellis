@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Step } from '../src/shared/types.ts';
-import { both, spots, weave } from '../src/ui/layout.ts';
+import { both, scatter, spots, weave } from '../src/ui/layout.ts';
 
 const step = (id: string, ...needs: string[]): Step => ({ id, name: id, file: `${id}.md`, kind: 'you', needs });
 const study = [step('question'), step('data'), step('sources', 'question'), step('plan', 'question', 'data', 'sources'), step('code', 'plan'), step('results', 'code', 'data'), step('findings', 'plan', 'results'), step('paper', 'sources', 'plan', 'findings'), step('slides', 'sources', 'plan', 'findings')];
@@ -49,4 +49,12 @@ test('a strand keeps clear of the words of a tall step', () => {
   const w = weave([step('a'), step('b'), step('c', 'a'), step('d', 'a', 'b', 'c'), step('e', 'a', 'b', 'c', 'd'), step('f', 'b', 'e')]);
   const e = w.nodes.find((n) => n.id === 'e')!, ends = ((e.top + e.stretch / 2) / 100) * w.height, starts = ((e.top - e.stretch / 2) / 100) * w.height, [, , y] = level(w.strands.find((x) => x.from === 'b' && x.to === 'f')!.casing).find(([a, b]) => a <= e.left * 14 && b >= e.left * 14)!;
   assert.ok(y > ends + 45 || y < starts - 30, `it passes at ${y}, the step is from ${starts} to ${ends}`);
+});
+
+test('steps stand wherever the person puts them, also before what they use, and strands go around the others', () => {
+  const half = { q: { x: 0.1, y: 0.5 }, a: { x: 0.4, y: 0.5 }, b: { x: 0.7, y: 0.5 }, back: { x: 0.05, y: 0.9 } }, steps = [step('q'), step('a', 'q'), step('b', 'q', 'a'), step('back', 'b')], w = scatter(steps, { h: 400, at: half });
+  assert.deepEqual(w.nodes.map((n) => [n.id, Math.round(n.left), Math.round(n.top)]), [['q', 10, 50], ['a', 40, 50], ['b', 70, 50], ['back', 5, 90]]); assert.deepEqual(w.strands.map((s) => `${s.from}>${s.to}`).sort(), ['a>b', 'b>back', 'q>a', 'q>b']);
+  const over = level(w.strands.find((s) => s.from === 'q' && s.to === 'b')!.casing).find(([a, b]) => a <= 560 && b >= 560)!; assert.ok(Math.abs(over[2] - 200) >= 50, 'it goes around the step between');
+  const later = scatter([...steps, step('new', 'b'), step('next', 'new'), step('last', 'next')], { h: 400, at: half }); assert.ok(!/NaN|undefined/.test(JSON.stringify(later))); assert.ok(later.nodes.every((n) => n.left >= 0 && n.left <= 97.01 && n.top >= 0 && n.top <= 100)); const x = (id: string) => later.nodes.find((n) => n.id === id)!.left; assert.ok(x('b') < x('new') && x('new') < x('next') && x('next') < x('last'), 'steps that are added later find a place to the right');
+  assert.deepEqual(scatter(steps, { h: 400, at: { ...half, a: { x: 0.11, y: 0.52 } } }, true), weave(steps, true), 'in the narrow band no step covers another');
 });

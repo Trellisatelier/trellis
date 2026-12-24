@@ -60,6 +60,13 @@ test('Codex answers with its tools off, and is stopped if it acts anyway', async
   await assert.rejects(codex.ask({ choice: x, prompt: 'check-1: a', schema: JUDGE, signal: never, note }), /Model not available/);
 });
 
+test('Codex may use its script runner, but nothing else through it', async () => {
+  const script = { type: 'tool_call', tool: 'exec' }, ask = (web = false) => codex.ask({ choice: x, prompt: 'check-1: a', schema: JUDGE, signal: never, note, web });
+  reset({}, { turns: [{ tool: [script, { type: 'tool_call', tool: 'wait' }] }, { tool: [script, 'web_search'] }, { tool: [script, 'web_search'], ms: 3000 }, { tool: [script, 'file_change'], ms: 3000 }, { tool: { type: 'tool_call', tool: 'spawn_agent' }, ms: 3000 }] });
+  await ask(); assert.ok(saw('codex-saw-0.json').args.includes('agents.enabled=false')); await ask(true);
+  await assert.rejects(ask(), /\(web_search\)/); await assert.rejects(ask(true), /\(file_change\)/); await assert.rejects(ask(), /\(spawn_agent\)/);
+});
+
 test('Claude can answer in a fixed form with no tools at all', async () => {
   reset({ turns: [], talk: [{ say: 'Hi.' }] });
   assert.equal(((await claude.ask({ choice: c, prompt: 'Q', schema: { say: 1 }, signal: never, note })) as { say: string }).say, 'Hi.');

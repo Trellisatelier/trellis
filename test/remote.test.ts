@@ -19,6 +19,8 @@ const skip = !await find('uv') && 'uv is not installed'; if (!skip) await python
 
 const PROGRAM = `import os, time, pandas as pd
 from trellis import value
+# %% Compare
+# The mean change of the schools that moved.
 d = pd.read_csv('attendance.csv'); print('it began', flush=True)
 while os.path.exists(os.path.expanduser('~/wait')): time.sleep(0.05)
 if os.path.exists(os.path.expanduser('~/fail')): raise RuntimeError('CUDA out of memory')

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { find } from '../src/agents/process.ts';
 import { checkQuotes } from '../src/engine/checks.ts';
 import { provided } from '../src/engine/files.ts';
-import { checkReferences, makePdf, texQuotes } from '../src/engine/latex.ts';
+import { checkReferences, makePdf, readableTex, texQuotes } from '../src/engine/latex.ts';
 import { Store } from '../src/engine/project.ts';
 import { renewed, Runner } from '../src/engine/run.ts';
 import { verdict } from '../src/shared/plan.ts';
@@ -95,4 +95,20 @@ test('a paper and slides leave the project with their figures, and are made in a
 
 test('figures in an older text get the names they have now', () => {
   assert.equal(renewed('\\includegraphics[width=2cm]{figures/run-2-1-change.pdf} \\includegraphics{run-change} \\includegraphics{yard.png} run-change', { run: 4, 'run-2': 3, yard: 2 }), '\\includegraphics[width=2cm]{figures/run-2-3-change.pdf} \\includegraphics{figures/run-4-change} \\includegraphics{figures/yard-2.png} run-change');
+});
+
+test('readableTex cleans slide formatting commands and converts paper tables to Markdown tables', () => {
+  const slide = readableTex('\\begin{frame}{Timing}\\Large\\bfseries Overview\\par\\vspace{1.5em}\\begin{itemize}\\setlength\\itemsep{0.7em}\\item Saved 12.4\\% energy.\\addlinespace\\end{itemize}\\end{frame}');
+  assert.match(slide, /### Timing/);
+  assert.match(slide, /Overview/);
+  assert.match(slide, /- Saved 12\.4% energy\./);
+  assert.doesNotMatch(slide, /\\(?:Large|bfseries|par|vspace|setlength|itemsep|addlinespace)\b/);
+
+  const table = readableTex('\\section{What was found}\\small\\setlength{\\tabcolsep}{4pt}\\begin{tabular}{lrr}\\toprule\\multicolumn{1}{l}{Mode} & \\multicolumn{2}{c}{Metrics}\\\\\\cmidrule(lr){2-3}Config & Energy & p95\\\\\\midrule DVFS & 118.2 & 19.1\\\\\\bottomrule\\end{tabular}');
+  assert.match(table, /### What was found/);
+  assert.match(table, /\| Mode \| Metrics \|\s*\|/);
+  assert.match(table, /\| --- \| --- \| --- \|/);
+  assert.match(table, /\| DVFS \| 118\.2 \| 19\.1 \|/);
+  assert.doesNotMatch(table, /\\(?:small|setlength|multicolumn|cmidrule|toprule|midrule|bottomrule)\b/);
+  assert.ok(!table.includes(' & '));
 });
