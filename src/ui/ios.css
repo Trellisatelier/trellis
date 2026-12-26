@@ -26,16 +26,15 @@
 [data-ios] [data-phone] .gb[data-talking] {
   border-radius: 18px; padding: 6px 8px 8px; gap: 4px 6px;
   & textarea { flex: 1 0 100%; order: -1; padding: 6px; min-height: 36px; max-height: 22dvh; overflow-y: auto; }
-  & .mic.labeled { flex: 0 1 auto; margin: 0; overflow-wrap: anywhere; }
+  & .mic.labeled {
+    width: 44px; height: 44px; margin: 0; padding: 0; justify-content: center;
+    border: 0; border-radius: 50%; color: var(--ac); background: transparent;
+  }
+  & .mic.labeled:active { background: var(--hov); }
+  & .mic.labeled span { display: none; }
   & .mic.dictate { margin-inline-start: auto; }
   & .b { margin-inline-start: 0; border-radius: 14px; }
 }
-@media (max-width: 360px), (max-height: 460px) {
-  [data-ios] [data-phone] .gb[data-talking] .mic.labeled span { display: none; }
-}
 @media (max-height: 460px) {
-  [data-ios] [data-phone] .gb[data-talking] {
-    & textarea { order: 0; flex: 1 1 80px; }
-    & .mic.labeled { padding: 0; justify-content: center; }
-  }
+  [data-ios] [data-phone] .gb[data-talking] textarea { order: 0; flex: 1 1 80px; }
 }
