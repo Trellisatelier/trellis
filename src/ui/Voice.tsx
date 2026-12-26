@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { VoiceView } from '../shared/types.ts';
 import { app, plain } from './bridge.ts';
+import { ios } from './ios.ts';
 import { insert } from './insert.ts';
 
 const Mic = () => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" /><path d="M5 11.5a7 7 0 0 0 14 0M12 18.5v3" /></svg>;
@@ -18,7 +19,10 @@ export function followKey() {
   let press: { at: number; box?: { current: Box } } | null = null;
   const drop = () => { const b = press?.box; press = null; b?.current.stop(false); };
   window.addEventListener('keydown', (e) => {
-    if (e.code !== 'AltRight') return drop(); // it was held to type a letter such as é, or Esc was pressed
+    if (e.key === 'Escape' && current) {
+      e.preventDefault(); e.stopImmediatePropagation(); press = null; current.drop(); return;
+    }
+    if (e.code !== 'AltRight') return drop(); // it was held to type a letter such as é
     if (e.repeat || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault(); const running = [...boxes.values()].find((b) => b.current.state === 'asking' || b.current.state === 'on');
     if (running) { press = null; running.current.stop(true); return; }
@@ -45,12 +49,55 @@ async function record(onLevel: (level: number) => void, onEnd: (sound: Float32Ar
   return { finish: () => end(true), drop: () => end(false) };
 }
 
-/** The microphone button of a text box. While you speak it shows that it hears you. */
-export function Speak({ id, value, onChange, onHeard }: { /** The box the words go to. */ id: string; value: string; onChange: (text: string) => void; /** Instead of only putting the words in the box. */ onHeard?: (text: string) => void }) {
+type SpeechProps = { id: string; value: string; onChange: (text: string) => void; onHeard?: (text: string) => void };
+
+/** Only the Mac uses the desktop speech model and its keyboard shortcut. */
+export function Speak(props: SpeechProps) {
+  if (ios) return <Dictate {...props} bridge={ios} />;
+  return <DesktopSpeak {...props} />;
+}
+
+let sequence = 0;
+function Dictate({ id, onChange, bridge }: SpeechProps & { bridge: NonNullable<typeof ios> }) {
+  const pending = useRef<string | null>(null);
+  const [busy, setBusy] = useState(false), [problem, setProblem] = useState('');
+  useEffect(() => () => {
+    if (pending.current) void bridge.cancelDictation(pending.current).catch(() => {});
+    pending.current = null;
+  }, [id, bridge]);
+
+  const start = async () => {
+    const field = document.getElementById(id);
+    if (!(field instanceof HTMLTextAreaElement) || field.disabled || field.readOnly || pending.current) return;
+    const token = String(++sequence), { value, selectionStart, selectionEnd } = field;
+    pending.current = token;
+    setBusy(true); setProblem('');
+    try {
+      const words = await bridge.dictate(token);
+      if (pending.current !== token || !words.trim() || document.getElementById(id) !== field || field.readOnly || field.disabled) return;
+      if (field.value !== value) { setProblem('The text changed while you were speaking. Try again.'); return; }
+      const got = insert(value, selectionStart, words, selectionEnd);
+      onChange(got.text);
+      requestAnimationFrame(() => {
+        if (field.isConnected) { field.focus(); field.setSelectionRange(got.at, got.at); }
+      });
+    } catch (error) {
+      if (pending.current === token) setProblem(plain(error));
+    } finally {
+      if (pending.current === token) { pending.current = null; setBusy(false); }
+    }
+  };
+  return <>
+    <button type="button" className="mic dictate" aria-label="Speak instead of typing" aria-controls={id} title="Speak instead of typing" disabled={busy} onClick={() => void start()}><Mic /></button>
+    {problem && <p className="heard" role="status">{problem}</p>}
+  </>;
+}
+
+function DesktopSpeak({ id, value, onChange, onHeard }: SpeechProps) {
   const [state, setState] = useState<Box['state']>(''), [level, setLevel] = useState(0), [since, setSince] = useState(0), [note, setNote] = useState<Note | null>(null);
   const mine = useRef<Recording>(undefined), gone = useRef(false), early = useRef(false), key = useRef<Box>(null!), now = useRef({ value, onChange, onHeard }); now.current = { value, onChange, onHeard };
   useEffect(() => { gone.current = false; boxes.set(id, key); return () => { gone.current = true; if (boxes.get(id) === key) boxes.delete(id); mine.current?.drop(); }; }, [id]);
-  useEffect(() => { if (state !== 'on') return; const t = setInterval(() => setSince((n) => n + 1), 1000), esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); mine.current?.drop(); } }; window.addEventListener('keydown', esc, true); return () => { clearInterval(t); window.removeEventListener('keydown', esc, true); }; }, [state]);
+  useEffect(() => { if (state !== 'on') return; const t = setInterval(() => setSince((n) => n + 1), 1000); return () => clearInterval(t); }, [state]);
   useEffect(() => { if (since >= LONGEST) mine.current?.finish(); }, [since]);
   useEffect(() => { if (!note?.busy) return; const t = setTimeout(() => void app.voice().then(model), 700); return () => clearTimeout(t); }, [note]);
   /** Says what is known about the speech model. True if it can be used. */

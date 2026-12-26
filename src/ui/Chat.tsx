@@ -7,6 +7,7 @@ import { app, list } from './bridge.ts';
 import { again, outcome } from './Editor.tsx';
 import { Clip, Icon, onEnter } from './fields.tsx';
 import { Words } from './Sheet.tsx';
+import { ios } from './ios.ts';
 import { Speak } from './Voice.tsx';
 import { hue } from '../shared/who.ts';
 
@@ -24,7 +25,10 @@ export function ChatBox({ thinking, hint, draft, onDraft, act, onSend, onStop, o
       {onTalk && <button type="button" className="mic labeled" aria-label="Conversation" title="Open conversation" aria-pressed={!!talking} onClick={onTalk}><Past /><span>Conversation</span></button>}
       <textarea id="chat" aria-label="Message to the coordinator" rows={1} value={draft} placeholder={hint} onChange={(e) => onDraft(e.target.value)}
         onKeyDown={onEnter(send)} />
-      <Speak id="chat" value={draft} onChange={onDraft} />
+      <Speak id="chat" value={draft} onChange={(text) => {
+        onDraft(text);
+        if (ios && !talking && document.getElementById('chat')?.closest('[data-phone]')) onTalk?.();
+      }} />
       {thinking ? <button className="b sm" onClick={() => void act(onStop)}>Stop answer</button> : <button className="b k sm" disabled={!draft.trim()} onClick={send}>Send</button>}
     </div>
   );

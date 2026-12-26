@@ -10,6 +10,12 @@ This branch pairs a native iOS shell with the same React workspace as the browse
 4. Use the monitor icon to reconnect or forget the Mac. iPhone starts with the step list and iPad offers the full workflow map when space permits. Tap **Trellis** for a new project. Return inserts a line break in chat. Send with the button or Command-Return.
 5. Use the paperclip or the project menu to send files and photos. Uploads are limited to 50 MB each. The Photos picker sends a JPEG resized to at most 4,096 pixels on its longest side without camera metadata. Choose Files for originals. Use the step menu to share text files or open PDFs and pictures in Quick Look.
 
+## Voice input
+
+Tap the microphone in a project, a step conversation, **All projects** or a new project. The same control is available when writing step instructions, providing written inputs or asking for a change. On iPhone you can also start from the microphone beside **Conversation**.
+
+Allow Speech Recognition and Microphone when prompted. Speak, tap **Done speaking**, then **Insert text**. Dictation replaces the selected text or inserts at the cursor. Review the draft and send it yourself. Cancel to keep the draft unchanged. Audio is processed on the device. If the system language lacks on-device speech support, use keyboard dictation or type instead.
+
 ## How it works
 
 - `ios/bundle.mjs` builds `src/ui/index.html` and its imports with the same translation plugin and React components as the Mac. The app serves only its bundled files at `trellis-ui://app`. It needs no local server or JavaScript runtime installation on the phone.
@@ -31,4 +37,4 @@ xcodebuild -project ios/Trellis.xcodeproj -scheme Trellis -configuration Debug \
 node test/ios/simulator.ts ios/DerivedData/Build/Products/Debug-iphonesimulator/Trellis.app booted
 ```
 
-Before distribution, check camera pairing, local network permission, keyboard behavior, attachments and the system share sheet on physical hardware.
+Before distribution, check camera pairing, local network permission, keyboard behavior, attachments and the system share sheet on physical hardware. Test voice input with both permissions granted and each permission denied. Verify cancellation, cursor insertion, switching projects, and that backgrounding the app stops the microphone.

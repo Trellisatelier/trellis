@@ -6,10 +6,22 @@ struct Workspace: View {
     @Bindable var session: Session
     let id: UUID
     @State private var tools = FileTools()
+    @State private var voice = VoiceInput()
+    @Environment(\.scenePhase) private var scene
     @State private var slow = false
 
     var body: some View {
-        Renderer(session: session, id: id, tools: tools)
+        Renderer(session: session, id: id, tools: tools, voice: voice)
+            .sheet(isPresented: $voice.presented, onDismiss: { if !voice.presented { voice.dismiss() } }) {
+                DictationSheet(voice: voice).presentationDetents([.medium, .large])
+            }
+            .onChange(of: scene) { _, phase in
+                if phase == .background { voice.dismiss() }
+                else if phase == .inactive { voice.finish() }
+            }
+            .onChange(of: session.phase) { _, phase in
+                if phase != .online { voice.dismiss() }
+            }
             .task(id: tools.opened) {
                 guard !tools.opened else { return }
                 try? await Task.sleep(for: .seconds(20))
@@ -99,6 +111,7 @@ private struct Renderer: UIViewRepresentable {
     let session: Session
     let id: UUID
     let tools: FileTools
+    let voice: VoiceInput
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -131,6 +144,7 @@ private struct Renderer: UIViewRepresentable {
     static func dismantleUIView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()
         view.configuration.userContentController.removeScriptMessageHandler(forName: "trellisIOS", contentWorld: .page)
+        coordinator.owner.voice.dismiss()
         coordinator.owner.tools.finish([])
         coordinator.owner.tools.cleanup()
     }
@@ -141,7 +155,10 @@ private struct Renderer: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
             guard let url = action.request.url else { return .cancel }
-            if action.targetFrame?.isMainFrame == true && url == BundleAssets.index { return .allow }
+            if action.targetFrame?.isMainFrame == true && url == BundleAssets.index {
+                owner.voice.dismiss()
+                return .allow
+            }
             if action.targetFrame?.isMainFrame == false && url.scheme == "blob" { return .allow }
             if action.navigationType == .linkActivated && action.sourceFrame.isMainFrame {
                 _ = try? await visit(url)
@@ -150,6 +167,7 @@ private struct Renderer: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            owner.voice.dismiss()
             owner.tools.opened = false
             webView.load(URLRequest(url: BundleAssets.index))
         }
@@ -181,6 +199,11 @@ private struct Renderer: UIViewRepresentable {
                         return String(decoding: try JSONEncoder().encode(paths), as: UTF8.self)
                     }
                     return (result, nil)
+                case "dictate":
+                    let words = await owner.voice.dictate(body["token"] ?? "")
+                    guard session.renderer == id, session.phase == .online else { return ("", nil) }
+                    return (words, nil)
+                case "cancelDictation": owner.voice.cancel(body["token"] ?? "")
                 case "opened": owner.tools.opened = true
                 case "connection": session.showConnection = true
                 case "visit":

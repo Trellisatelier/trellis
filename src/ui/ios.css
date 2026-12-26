@@ -15,3 +15,9 @@
   [data-ios] [data-phone]:has(:is(input,textarea):focus) .top { display: none; }
   [data-ios] [data-phone] main.sheet .scr { min-height: 72px; }
 }
+
+/* A collapsed conversation has a separate dictation shortcut. On insert it opens the draft. */
+[data-ios] [data-phone] .mid:has(.gb[data-talking=false]) { grid-template-columns: minmax(0, 1fr); }
+[data-ios] [data-phone] .gb[data-talking=false] .mic.labeled { flex: 1; width: auto; }
+[data-ios] .mic.dictate { color: var(--ac); background: var(--tint); border-radius: 50%; }
+[data-ios] .mic.dictate:active { background: var(--hov); }

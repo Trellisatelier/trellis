@@ -15,6 +15,8 @@ export const ios = handler && {
   async pick(many: boolean): Promise<string[]> {
     return JSON.parse(await handler.postMessage({ action: 'pick', many: String(many) }));
   },
+  dictate: (token: string) => handler.postMessage({ action: 'dictate', token }),
+  cancelDictation: (token: string) => handler.postMessage({ action: 'cancelDictation', token }),
   opened: () => handler.postMessage({ action: 'opened' }),
   connection: () => handler.postMessage({ action: 'connection' }),
   visit: (url: string) => handler.postMessage({ action: 'visit', url }),
