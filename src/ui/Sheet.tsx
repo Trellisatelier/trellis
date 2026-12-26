@@ -103,6 +103,17 @@ export function Sheet({ phone, onTalk, at, initialHow, initialSlide, initialScro
   const p = view.project, s = p.steps.find((x) => x.id === id)!, state = view.states[id]!, a = p.attempts[id], versions = p.versions[id] ?? [], now = versions.at(-1), away = view.outside[id], draft = a?.state === 'ready';
   const hist = draftHistory(p, id);
   const [tab, setTab] = useState<Tab>(at ?? 'doc'), [older, setOlder] = useState<number | null>(null), [text, setText] = useState<string | null>(null), [mine, setMine] = useState(''), [reason, setReason] = useState(''), [removing, setRemoving] = useState(false), [how, setHow] = useState<How>(initialHow ?? 'pages'), [picked, setPicked] = useState(''), [large, setLarge] = useState(false), [off, setOff] = useState<string[]>([]), [saying, setSaying] = useState<'' | 'change' | 'aside' | 'unlock' | 'write' | 'models'>(''), [models, setModels] = useState<StepSettings | null>(null), [words, setWords] = useState('');
+  // The keyboard can leave less height than the step header and revision controls combined.
+  useEffect(() => {
+    if (!ios || !phone || !saying) return;
+    const form = document.getElementById('wish')?.closest('.say-it');
+    if (!form) return;
+    const reveal = () => form.scrollIntoView({ block: 'nearest' });
+    const observer = new ResizeObserver(reveal);
+    observer.observe(form);
+    window.addEventListener('resize', reveal);
+    return () => { observer.disconnect(); window.removeEventListener('resize', reveal); };
+  }, [phone, saying]);
   const [part, setPart] = useState<{ title: string } | undefined>(), [apart, setApart] = useState(false);
   const [viewingLast, setViewingLast] = useState(false), [lastDraft, setLastDraft] = useState<string | null>(null);
   const [fetchingLinks, setFetchingLinks] = useState(false);

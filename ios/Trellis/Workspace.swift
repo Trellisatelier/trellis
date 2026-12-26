@@ -20,9 +20,13 @@ struct Workspace: View {
                 else if phase == .inactive { voice.finish() }
             }
             .onChange(of: session.phase) { _, phase in
-                if phase != .online { voice.dismiss() }
+                guard phase != .online else { return }
+                voice.dismiss()
+                // Startup calls interrupted by suspension cannot complete on the next connection.
+                if !tools.opened { session.discardRenderer(id) }
             }
             .task(id: tools.opened) {
+                slow = false
                 guard !tools.opened else { return }
                 try? await Task.sleep(for: .seconds(20))
                 if !Task.isCancelled { slow = true }
@@ -157,6 +161,7 @@ private struct Renderer: UIViewRepresentable {
             guard let url = action.request.url else { return .cancel }
             if action.targetFrame?.isMainFrame == true && url == BundleAssets.index {
                 owner.voice.dismiss()
+                owner.tools.opened = false
                 return .allow
             }
             if action.targetFrame?.isMainFrame == false && url.scheme == "blob" { return .allow }
@@ -167,9 +172,7 @@ private struct Renderer: UIViewRepresentable {
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            owner.voice.dismiss()
-            owner.tools.opened = false
-            webView.load(URLRequest(url: BundleAssets.index))
+            owner.session.discardRenderer(owner.id)
         }
 
         private func visit(_ url: URL) async throws {
@@ -193,6 +196,7 @@ private struct Renderer: UIViewRepresentable {
                 case "pick":
                     let files = try await owner.tools.pick(multiple: body["many"] == "true")
                     defer { owner.tools.photos = PhotoCopies() }
+                    guard !files.isEmpty else { return ("[]", nil) }
                     let result = try await session.request(id) { transport in
                         var paths: [String] = []
                         for file in files { paths.append(try await transport.upload(file)) }

@@ -55,7 +55,17 @@ private final class MemoryStore: PairingStore {
         client.foreground()
         try await wait { client.phase == .online && events.contains(#"changed {"revision":2}"#) }
         guard client.renderer == id else { throw Failure.badAction }
-        _ = try await client.request(id) { try await $0.call("look", args: "[]") }
+        client.background()
+        client.discardRenderer(id)
+        guard client.renderer == nil, client.deliver == nil else { throw Failure.badAction }
+        client.foreground()
+        try await wait { client.phase == .online }
+        guard let replacement = client.renderer, replacement != id else { throw Failure.badAction }
+        client.discardRenderer(id) // A late callback from the previous web view must do nothing.
+        guard client.renderer == replacement else { throw Failure.badAction }
+        client.discardRenderer(replacement)
+        guard let reloaded = client.renderer, reloaded != replacement else { throw Failure.badAction }
+        _ = try await client.request(reloaded) { try await $0.call("look", args: "[]") }
         try await wait { client.phase == .unpaired }
         guard client.renderer == nil, store.record == nil else { throw Failure.badAction }
     }

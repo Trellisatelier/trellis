@@ -3,13 +3,17 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { sha } from '../src/engine/project.ts';
 import { fakes } from './fakes.ts';
-import { make } from './make.ts';
+import { make, REPORT } from './make.ts';
 import { launch } from './window.ts';
 
-test('phone settings fit long project names and keep the project picker usable', { timeout: 45000 }, async () => {
+test('mobile navigation keeps drafts and fits long names in Settings, menus and All projects', { timeout: 45000 }, async () => {
   const data = mkdtempSync(join(tmpdir(), 'trellis-settings-'));
   const current = make(join(data, 'Current'), [], {}, 'A comparative study of school start times and student attendance across a large group of districts');
+  const attempt = current.begin('report');
+  writeFileSync(join(current.attemptDir(attempt), 'Report.md'), REPORT);
+  current.update(attempt, { state: 'ready', sha: sha(REPORT), results: [{ check: 'Evidence', by: 'program', pass: true, reason: 'Verified' }] });
   const other = make(join(data, 'Other'), [], {}, 'Project' + 'X'.repeat(90));
   const recent = [current, other].map(({ project, folder }) => ({ id: project.id, folder, name: project.name }));
   writeFileSync(join(data, 'settings.json'), JSON.stringify({ last: current.folder, recent }));
@@ -22,9 +26,10 @@ test('phone settings fit long project names and keep the project picker usable',
     phone = await launch({ TRELLIS_PAGE: page }, [375, 667], true);
     await phone.until(`document.querySelector('.join input')?.value.length===8`);
     await phone.click('Connect');
-    await phone.project();
+    await phone.until("document.querySelector('#question') && !document.querySelector('.load')");
     // Use the app's mobile CSS, including its larger native form controls.
     await phone.run("document.documentElement.dataset.ios = ''");
+    await phone.type('#question', 'Unfinished project');
     await phone.click('Settings');
     await phone.until("document.querySelector('.setn')");
     await phone.click('Agents and models');
@@ -52,6 +57,65 @@ test('phone settings fit long project names and keep the project picker usable',
         `), `Project picker at ${width}px with ${zoom}x text`);
       }
     }
+
+    await phone.resize(320, 365);
+    await phone.run("document.documentElement.style.zoom = '1.25'; document.documentElement.style.setProperty('--zoom', '1.25')");
+    await phone.click('Appearance');
+    await phone.until("document.querySelector('.opts .fnt')");
+    await phone.settle();
+    assert.ok(await phone.run("const page = document.querySelector('main.page'); return page.scrollWidth <= page.clientWidth"));
+    await phone.click('Settings');
+    await phone.until("document.querySelector('#question')?.offsetWidth");
+    assert.ok(await phone.run("const page = document.querySelector('main.page'); return page.scrollWidth <= page.clientWidth"));
+    assert.equal(await phone.run("return document.querySelector('#question').value"), 'Unfinished project');
+    await phone.resize(768, 800);
+    await phone.run("document.documentElement.style.zoom = '1'; document.documentElement.style.setProperty('--zoom', '1')");
+    await phone.click('All projects');
+    await phone.until("document.querySelectorAll('.prow').length === 2");
+    await phone.click('Settings');
+    await phone.click('Settings');
+    await phone.until("document.querySelector('main.every')");
+    assert.ok(await phone.run("return [...document.querySelectorAll('.prow')].every(row => row.scrollWidth <= row.clientWidth)"));
+
+    await phone.run("document.querySelector('.switcher').click()");
+    await phone.until("document.querySelector('.goalrow')");
+    await phone.type('#chat', 'Just for this project');
+    await phone.run("document.querySelector('.switcher').click()");
+    await phone.until("document.querySelector('.menu')");
+    for (const [width, height, zoom] of [[768, 800, 1], [375, 667, 1.25], [320, 300, 1.25]] as const) {
+      await phone.run(`document.documentElement.style.zoom = '${zoom}'; document.documentElement.style.setProperty('--zoom', '${zoom}')`);
+      await phone.resize(width, height);
+      await phone.settle();
+      assert.ok(await phone.run(`
+        const menu = document.querySelector('.menu');
+        const r = menu.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+          menu.scrollWidth <= menu.clientWidth && menu.clientHeight > 0;
+      `), `Project menu at ${width}×${height} with ${zoom}x text`);
+    }
+    await phone.click('ProjectXXX');
+    await phone.until("document.querySelector('.switcher span')?.innerText.startsWith('ProjectXXX')");
+    assert.equal(await phone.run("return document.querySelector('#chat').value"), '');
+    await phone.run("document.querySelector('.switcher').click()");
+    await phone.click('A comparative study');
+    await phone.until("document.querySelector('.switcher span')?.innerText.startsWith('A comparative')");
+    assert.equal(await phone.run("return document.querySelector('#chat').value"), 'Just for this project');
+    await phone.click('Review draft');
+    await phone.until("document.querySelector('.flag-nav')");
+    assert.ok(await phone.run("const body = document.querySelector('.sheet .scr'); return body.scrollWidth <= body.clientWidth"));
+
+    // The tablet composer should stay attached to this step when opening history.
+    await phone.resize(834, 1100);
+    await phone.until("document.querySelector('.foot #chat')");
+    assert.equal(await phone.run("return document.querySelector('#chat').value"), '');
+    await phone.type('#chat', 'Only for the report');
+    await phone.click('Conversation');
+    await phone.until("document.querySelector('[aria-label=Conversation]')?.getAttribute('aria-pressed') === 'true'");
+    assert.equal(await phone.run("return document.querySelector('#chat').value"), 'Only for the report');
+    await phone.click('Conversation');
+    await phone.until("document.querySelector('.flag-nav')");
+    await phone.click('Overview');
+    assert.equal(await phone.run("return document.querySelector('#chat').value"), 'Just for this project');
   } finally {
     await phone?.close();
     await host.close();

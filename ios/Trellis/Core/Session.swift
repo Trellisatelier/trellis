@@ -56,6 +56,13 @@ import Observation
         showConnection = false
     }
 
+    // A replacement web view must wait for a live bridge before it can request its initial state.
+    func discardRenderer(_ id: UUID) {
+        guard renderer == id else { return }
+        clearRenderer()
+        if phase == .online { renderer = UUID() }
+    }
+
     func forget() {
         disconnect()
         clearRenderer()

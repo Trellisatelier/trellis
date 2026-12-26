@@ -9,13 +9,6 @@
 [data-ios] .top .connection + .gear { margin-inline-start: 0; }
 [data-ios] .top .connection svg { display: block; margin: auto; }
 [data-ios] :is(.doc, .scr, .menu, .bd, .sheet, .page) { overscroll-behavior: contain; }
-@media (max-width: 380px) {
-  [data-ios] .top .logo span { display: none; }
-}
-@media (max-height: 460px) {
-  [data-ios] [data-phone]:has(:is(input,textarea):focus) .top { display: none; }
-  [data-ios] [data-phone] main.sheet .scr { min-height: 72px; }
-}
 
 [data-ios] .mic.dictate { color: var(--ac); background: var(--tint); border-radius: 50%; }
 [data-ios] .mic.dictate:active { background: var(--hov); }
@@ -36,6 +29,48 @@
   & .mic.dictate { margin-inline-start: auto; }
   & .b { margin-inline-start: 0; border-radius: 14px; }
 }
+
+/* Menus are portaled to body, outside the phone layout. Allow for larger text on both devices. */
+:root[data-ios] .menu {
+  --available: calc(100vw / var(--zoom, 1) - 16px);
+  width: max-content; min-width: min(230px, var(--available)); max-width: var(--available);
+  max-height: calc(100dvh / var(--zoom, 1) - 16px);
+  overflow: auto; overflow-wrap: anywhere;
+}
+[data-ios] .prow-top b { overflow-wrap: anywhere; }
+[data-ios] [data-phone]:has(main.sheet .ft.say-it) .chat-dock { display: none; }
+[data-ios] .top .switcher span { overflow: hidden; text-overflow: ellipsis; }
+[data-ios] .phone-overview .ttl .switcher span {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+[data-ios] .workspace:has(main.sheet .ft.say-it) .foot.solo .gb.ask { display: none; }
+
+/* On small screens a sticky warning can obscure the passage it links to. */
+[data-ios] [data-phone] .flag-bar { position: static; }
+[data-ios] .flag-nav { max-width: 100%; flex-wrap: wrap; }
+[data-ios] .flag-nav .b { flex: 1 1 100px; white-space: normal; overflow-wrap: anywhere; }
+[data-ios] .top .place-nav { flex: none; max-width: 22%; }
+[data-ios] .top .resume-btn span { overflow: hidden; text-overflow: ellipsis; }
+
+[data-ios] .page:has(> .start) { grid-template-columns: minmax(0, 1fr); }
+[data-ios] .cen.start { width: 100%; overflow-wrap: anywhere; }
+[data-ios] .opts .fnt { overflow: hidden; text-overflow: ellipsis; }
+[data-ios] .opts .smp { max-width: 100%; overflow-wrap: anywhere; }
+
+@media (max-width: 380px) {
+  [data-ios] .top .logo { margin-inline-start: 0; padding-inline: 3px; }
+  [data-ios] .top .logo span { display: none; }
+  [data-ios] [data-phone] .top { padding-inline: 4px; gap: 2px; }
+  [data-ios] [data-phone] .top .every { padding-inline: 2px; font-size: 12.5px; overflow-wrap: anywhere; }
+  [data-ios] [data-phone] .top .switcher { min-width: 44px; padding-inline: 4px; }
+  [data-ios] [data-phone] main.sheet .dh .r > h1 { flex-basis: 110px; }
+}
 @media (max-height: 460px) {
-  [data-ios] [data-phone] .gb[data-talking] textarea { order: 0; flex: 1 1 80px; }
+  [data-ios] [data-phone]:has(:is(input,textarea):focus) .top { display: none; }
+  [data-ios] [data-phone] main.sheet .scr { min-height: 72px; }
+  [data-ios] [data-phone] .gb[data-talking] textarea {
+    order: 0; flex: 1 1 80px; field-sizing: fixed; height: 44px; max-height: 48px;
+  }
+  [data-ios] [data-phone] main.sheet .ft.say-it { gap: 6px; padding: 6px 10px; }
+  [data-ios] [data-phone] main.sheet .ft.say-it > .b { flex: 1 1 84px; padding-inline: 6px; }
 }
