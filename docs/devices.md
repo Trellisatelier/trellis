@@ -32,7 +32,7 @@ The preview remembers one Mac and reconnects when you return. To change Macs, ch
 
 ## Manage access
 
-![Map of a connected iPad and a paused phone in Settings, with controls for the selected device](images/devices.png)
+![Map of a connected iPad and a paused phone in Settings, with controls for the selected device](images/0.2.4/devices.png)
 
 Open **Settings → Devices** on the Mac. Switch between **Map** and **List** to check which devices are online, how they connected, and when they were last seen. Select a device to rename it or change its access.
 
