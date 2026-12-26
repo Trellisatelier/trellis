@@ -64,7 +64,7 @@ struct PairView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 9) {
                     Mark().frame(width: 28, height: 28)
-                    Text("Trellis").font(.title2.bold())
+                    Text("Trellis Companion").font(.title2.bold())
                 }.padding(.bottom, 30)
                 PairGraphic()
                 Text("Connect your Mac").font(.largeTitle.bold()).padding(.top, 25)

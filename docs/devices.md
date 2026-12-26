@@ -21,12 +21,12 @@ The browser supports file uploads and draft review. Manage sign-ins, service key
 
 ## Pair an iPhone or iPad with the native preview
 
-The companion is a separate test build. If you don’t have it, use the browser steps above.
+Trellis Companion is available through internal TestFlight. If you don’t have it, use the browser steps above.
 
-**Shared workspace preview on this branch** requires the [matching Mac host](../ios/README.md). Follow steps 1–3 below. The workspace opens with the same project screens as the browser. Choose **All projects** to switch, **Trellis** to create a project, or the monitor button to manage your connection. The older TestFlight preview uses the controls in steps 4–5.
+**Trellis Companion 0.1.0 build 4** requires the [matching Mac host](../ios/README.md). Follow steps 1–3 below. The workspace opens with the same project screens as the browser. Choose **All projects** to switch, **Trellis** to create a project, or the monitor button to manage your connection. The older TestFlight preview uses the controls in steps 4–5.
 
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
-2. In the Trellis app on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
+2. In Trellis Companion on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
 3. Check the Mac address, choose a device name, and confirm pairing. Allow local network access when prompted. The companion verifies the Mac’s certificate and saves its pairing in Keychain.
 4. Open a project to view steps, review checks, or chat with the coordinator. The app can approve eligible drafts after verifying the displayed content.
 5. With Trellis 0.2.6 for Mac and the internal TestFlight preview 0.1.0 build 2, use **+** to create a project or the paperclip to add files. Review the proposed workflow in Steps or Chat. Open an individual step to supply an input, inspect evidence, request a revision or choose sources. Use the Mac for complex approvals or overriding checks.

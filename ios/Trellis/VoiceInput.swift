@@ -61,7 +61,7 @@ import SwiftUI
         guard ticket == generation else { return }
         guard permission == .authorized else {
             settings = permission == .denied
-            stop("Allow speech recognition for Trellis in Settings, or use the keyboard.")
+            stop("Allow speech recognition for Trellis Companion in Settings, or use the keyboard.")
             return
         }
         guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition else {
@@ -72,7 +72,7 @@ import SwiftUI
         guard ticket == generation else { return }
         guard microphone else {
             settings = true
-            stop("Allow microphone access for Trellis in Settings to dictate.")
+            stop("Allow microphone access for Trellis Companion in Settings to dictate.")
             return
         }
         guard recognizer.isAvailable else { stop("Speech recognition is unavailable. Try again later."); return }

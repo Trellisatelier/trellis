@@ -1,6 +1,6 @@
-# Trellis for iPhone and iPad
+# Trellis Companion for iPhone and iPad
 
-This branch pairs a native iOS shell with the same React workspace as the browser. It requires the **Mac host built from this branch**. Mac 0.2.6 supports the previous TestFlight client and the browser. It lacks the new shared workspace endpoint.
+Trellis Companion 0.1.0 build 4 pairs a native iOS shell with the same React workspace as the browser. It requires the **Mac host built from this branch**. The public Mac 0.2.6 release supports TestFlight build 2 and the browser. It lacks the new shared workspace endpoint.
 
 ## Build and pair
 

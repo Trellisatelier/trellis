@@ -31,7 +31,7 @@ extension Color {
             }
             .environment(session)
             .tint(Color.thread)
-            .alert("Trellis", isPresented: Binding(get: { session.alert != nil }, set: { if !$0 { session.alert = nil } })) {
+            .alert("Trellis Companion", isPresented: Binding(get: { session.alert != nil }, set: { if !$0 { session.alert = nil } })) {
                 Button("OK") { session.alert = nil }
             } message: { Text(session.alert ?? "") }
             .overlay {
@@ -92,7 +92,7 @@ private struct ConnectionView: View {
             case .update: Text("This app needs the Mac version with shared workspace support. Your pairing is saved. Try again after updating.")
             case .locked: Text(CompanionError.storage.localizedDescription)
             case .connecting: ProgressView()
-            default: Text("Keep Trellis open on your Mac and check Wi-Fi or Tailscale. Trellis will retry automatically.")
+            default: Text("Keep Trellis open on your Mac and check Wi-Fi or Tailscale. Trellis Companion will retry automatically.")
             }
         } actions: {
             if session.phase != .connecting {
