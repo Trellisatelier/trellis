@@ -34,7 +34,7 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
   const send = (method: string, params = {}) => new Promise<any>((r) => { waiting.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
   await send('Runtime.enable'); await send('Log.enable');
   await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // macOS stops drawing a window that others cover, and then a test would wait forever
-  const resize = (width: number, height: number) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: browser });
+  const resize = (width: number, height: number, deviceScaleFactor = 1) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: browser });
   await resize(size[0]!, size[1]!);
   const run = async (js: string) => {
     const { result, error } = await send('Runtime.evaluate', { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true, userGesture: true });

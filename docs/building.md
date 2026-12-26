@@ -56,6 +56,12 @@ Set `TRELLIS_APP` to the executable inside a packaged app to test that build, fo
 - Run `npm run words` to ask Claude to translate new English interface text into the other 12 languages. Review the changes before committing.
 - Run `node build/skills.ts` to refresh the four bundled skills and their licenses.
 
+### Refresh the product tour
+
+Run `node test/tour.ts docs/images` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
+
+Review the captures for clipping and private information. Copy the same files to `assets/` in [trellis-web](https://github.com/Trellisatelier/trellis-web) and update the version, image URLs, tour descriptions, and Research demo together. The device map is captured separately.
+
 ## Package a public release
 
 1. Set the version in `package.json` and the root entries in `package-lock.json`. Write the release notes in `docs/releases/`. Build the Tailscale helper and run the checks above.
