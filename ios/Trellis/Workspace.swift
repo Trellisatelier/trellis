@@ -49,6 +49,7 @@ struct Workspace: View {
                         LabeledContent("Mac", value: session.host)
                         LabeledContent("This device", value: session.device)
                         Button("Reconnect") { session.showConnection = false; session.reconnect() }
+                        CompanionUpdateLink()
                         ForgetButton()
                     }
                     .navigationTitle("Mac connection")
@@ -210,6 +211,8 @@ private struct Renderer: UIViewRepresentable {
                 case "cancelDictation": owner.voice.cancel(body["token"] ?? "")
                 case "opened": owner.tools.opened = true
                 case "connection": session.showConnection = true
+                case "companionVersion": return (CompanionUpdates.installed, nil)
+                case "openTestFlight": try await visit(CompanionUpdates.testFlight)
                 case "visit":
                     guard let url = URL(string: body["url"] ?? "") else { throw CompanionError.invalidLink }
                     try await visit(url)

@@ -1,9 +1,10 @@
-// Settings, Updates: user-initiated check and one-click update for newer stable Trellis releases from GitHub.
+// TestFlight manages Companion builds. Only the desktop app can install a Mac release.
 import { useEffect, useState } from 'react';
 import { spoken } from '../shared/words.ts';
 import type { InstallMethod, UpdateCheckResult, UpdateInfo, UpdateInstallState } from '../shared/types.ts';
 import { HOMEBREW_UPGRADE_CMD, UPSTREAM_RELEASES_URL } from '../shared/updates.ts';
 import { app, away, plain } from './bridge.ts';
+import { ios } from './ios.ts';
 
 const L = (s: TemplateStringsArray) => s[0]!;
 
@@ -26,7 +27,54 @@ function methodLabel(method: InstallMethod): string {
   return 'Installed as a Mac app';
 }
 
-export function UpdatesPanel({ highlightedId }: { highlightedId?: string | null }) {
+type UpdatesProps = { highlightedId?: string | null };
+
+export function UpdatesPanel(props: UpdatesProps) {
+  return ios ? <CompanionUpdates {...props} device={ios} /> : <MacUpdates {...props} />;
+}
+
+function CompanionUpdates({ highlightedId, device }: UpdatesProps & { device: NonNullable<typeof ios> }) {
+  const [version, setVersion] = useState<string | null>(null);
+  const [mac, setMac] = useState('');
+  const [opening, setOpening] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    void device.companionVersion().then((value) => { if (live) setVersion(value); }, () => { if (live) setVersion(''); });
+    void app.updateInfo().then((info) => { if (live) setMac(info.currentVersion); }, () => {});
+    return () => { live = false; };
+  }, [device]);
+
+  const check = async () => {
+    setOpening(true);
+    setFailed(false);
+    try { await device.openTestFlight(); }
+    catch { setFailed(true); }
+    finally { setOpening(false); }
+  };
+
+  return <>
+    <div className="sh"><h1>Updates</h1></div>
+    <section className={`set-card upd-card${highlightedId === 'updates-app' ? ' setting-hit' : ''}`} data-setting-id="updates-app">
+      <div className="upd-meta">
+        <div>
+          <h2>Trellis Companion</h2>
+          <p className="g">{version === null ? 'Reading version information…' : version ? `Installed on this device · ${version}` : 'Version unavailable'}</p>
+        </div>
+        <button type="button" className="b k" disabled={opening} onClick={check}>{opening ? 'Opening…' : 'Check in TestFlight'}</button>
+      </div>
+      {failed && <p className="err" role="alert">Couldn’t open TestFlight. Open it manually and select Trellis Companion.</p>}
+      <p>In TestFlight, tap Update if a new build is available. Turn on Automatic Updates there to install future builds automatically.</p>
+    </section>
+    <section className="set-card upd-state">
+      <h2>{mac ? `Trellis for Mac ${mac}` : 'Trellis for Mac'}</h2>
+      <p className="g">To update the host, open Settings → Updates in Trellis on your Mac.</p>
+    </section>
+  </>;
+}
+
+function MacUpdates({ highlightedId }: UpdatesProps) {
   const [info, setInfo] = useState<UpdateInfo | null>(null);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateCheckResult | null>(null);

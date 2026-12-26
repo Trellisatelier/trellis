@@ -98,6 +98,7 @@ private struct ConnectionView: View {
             if session.phase != .connecting {
                 Button("Try again") { session.reconnect() }.buttonStyle(.borderedProminent)
             }
+            CompanionUpdateLink()
             ForgetButton()
         }
     }

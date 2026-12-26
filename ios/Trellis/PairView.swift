@@ -90,6 +90,7 @@ struct PairView: View {
                             .buttonStyle(.bordered)
                         Text("a pairing link").foregroundStyle(.secondary)
                     }.padding(.top, 18)
+                    CompanionUpdateLink().padding(.top, 24)
                 }
             }
             .multilineTextAlignment(.center).frame(maxWidth: 410).padding(24)

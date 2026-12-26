@@ -10,6 +10,12 @@ Trellis Companion 0.1.0 build 5 pairs a native iOS shell with the same React wor
 4. Use the monitor icon to reconnect or forget the Mac. iPhone starts with the step list and iPad offers the full workflow map when space permits. Tap **Trellis** for a new project. Return inserts a line break in chat. Send with the button or Command-Return.
 5. Use the paperclip or the project menu to send files and photos. Uploads are limited to 50 MB each. The Photos picker sends a JPEG resized to at most 4,096 pixels on its longest side without camera metadata. Choose Files for originals. Use the step menu to share text files or open PDFs and pictures in Quick Look.
 
+## Updating Companion
+
+Open **Settings → Updates** to see the installed Companion version and build. Tap **Check in TestFlight** to open [Trellis Companion in TestFlight](https://testflight.apple.com/v1/app/6852337401). Tap **Update** if offered, or turn on **Automatic Updates** in TestFlight. Apple determines which builds are available to your tester account.
+
+The same link is available on the pairing screen, in **Mac connection** and when your Mac is offline. To update Trellis for Mac, use **Settings → Updates** on the Mac.
+
 ## Voice input
 
 Tap the microphone in a project, a step conversation, **All projects** or a new project. The same control is available when writing step instructions, providing written inputs or asking for a change. On iPhone the message box stays at the bottom while you scroll. Tap the clock icon to open conversation history. Sending a message opens the conversation so you can read the reply.

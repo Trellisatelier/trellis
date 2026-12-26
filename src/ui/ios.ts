@@ -19,6 +19,8 @@ export const ios = handler && {
   cancelDictation: (token: string) => handler.postMessage({ action: 'cancelDictation', token }),
   opened: () => handler.postMessage({ action: 'opened' }),
   connection: () => handler.postMessage({ action: 'connection' }),
+  companionVersion: () => handler.postMessage({ action: 'companionVersion' }),
+  openTestFlight: () => handler.postMessage({ action: 'openTestFlight' }),
   visit: (url: string) => handler.postMessage({ action: 'visit', url }),
   share: (name: string, text: string) => handler.postMessage({ action: 'share', name, text }),
   async preview(file: Blob, picture: boolean) {
