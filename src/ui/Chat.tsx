@@ -18,18 +18,34 @@ type BoxProps = { /** Opens what was said so far, and closes it again. */ onTalk
 const Past = () => <Icon d="M3 12a9 9 0 1 0 2.700-6.400L3 8M3 3v5h5M12 7.500V12l3.200 2" />;
 
 export function ChatBox({ thinking, hint, draft, onDraft, act, onSend, onStop, onAdd, onTalk, talking }: BoxProps) {
-  const send = () => { if (draft.trim() && !thinking) void act(onSend).then((ok) => ok && onDraft('')); };
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [sending, setSending] = useState(false);
+  useLayoutEffect(() => {
+    const input = field.current;
+    if (!ios || !input || CSS.supports('field-sizing', 'content')) return;
+    // Older WebKit versions need an explicit height for multiline drafts.
+    const resize = () => { input.style.height = 'auto'; input.style.height = input.scrollHeight + 'px'; };
+    resize();
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, [draft, talking]);
+  const send = () => {
+    if (!draft.trim() || thinking || sending) return;
+    const input = field.current;
+    if (ios && !talking && input?.closest('[data-phone]')) onTalk?.();
+    setSending(true);
+    void act(onSend).then((ok) => {
+      if (ok && input?.value === draft) onDraft('');
+    }).finally(() => setSending(false));
+  };
   return (
     <div className="gb ask" data-talking={talking}>
       {onAdd && <button type="button" className="mic" aria-label="Add files to the project" title="Add files to the project" onClick={() => void act(onAdd)}><Clip /></button>}
       {onTalk && <button type="button" className="mic labeled" aria-label="Conversation" title="Open conversation" aria-pressed={!!talking} onClick={onTalk}><Past /><span>Conversation</span></button>}
-      <textarea id="chat" aria-label="Message to the coordinator" rows={1} value={draft} placeholder={hint} onChange={(e) => onDraft(e.target.value)}
+      <textarea ref={field} id="chat" aria-label="Message to the coordinator" rows={1} value={draft} placeholder={hint} onChange={(e) => onDraft(e.target.value)}
         onKeyDown={onEnter(send)} />
-      <Speak id="chat" value={draft} onChange={(text) => {
-        onDraft(text);
-        if (ios && !talking && document.getElementById('chat')?.closest('[data-phone]')) onTalk?.();
-      }} />
-      {thinking ? <button className="b sm" onClick={() => void act(onStop)}>Stop answer</button> : <button className="b k sm" disabled={!draft.trim()} onClick={send}>Send</button>}
+      <Speak id="chat" value={draft} onChange={onDraft} />
+      {thinking ? <button className="b sm" onClick={() => void act(onStop)}>Stop answer</button> : <button className="b k sm" disabled={sending || !draft.trim()} onClick={send}>Send</button>}
     </div>
   );
 }

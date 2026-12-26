@@ -12,7 +12,7 @@ This branch pairs a native iOS shell with the same React workspace as the browse
 
 ## Voice input
 
-Tap the microphone in a project, a step conversation, **All projects** or a new project. The same control is available when writing step instructions, providing written inputs or asking for a change. On iPhone you can also start from the microphone beside **Conversation**.
+Tap the microphone in a project, a step conversation, **All projects** or a new project. The same control is available when writing step instructions, providing written inputs or asking for a change. On iPhone the message box stays at the bottom while you scroll. Tap **Conversation** for history. Sending a message opens the conversation so you can read the reply.
 
 Allow Speech Recognition and Microphone when prompted. Speak, tap **Done speaking**, then **Insert text**. Dictation replaces the selected text or inserts at the cursor. Review the draft and send it yourself. Cancel to keep the draft unchanged. Audio is processed on the device. If the system language lacks on-device speech support, use keyboard dictation or type instead.
 

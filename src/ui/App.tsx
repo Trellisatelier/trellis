@@ -287,6 +287,18 @@ export function App() {
     : <Editor key={id ?? ('preset' in open && open.preset ? `add-${open.preset.format}-${open.preset.name}` : 'add')} change={change} view={shape!} agents={agents} usual={usual} id={id ?? null} using={'using' in open ? open.using : undefined} preset={'preset' in open ? open.preset : undefined} proposed={isNew} onCreateOtherSlideFormat={usual ? (src) => openSlideAlternative(src, /\.slides\.json$/i.test(src.file) ? 'deck' : 'slides') : undefined} act={act} onPreview={setPreview} onClose={() => show(id ? { kind: 'step', id } : null)} />);
   const noticeScope = say ? coordinatorNoticeScope({ hasSheet: !!sheet, openStepId: open?.kind === 'step' ? open.id : null, statusStepId: say.stepId, statusStepName: say.stepName }) : null;
 
+  // Keep the phone composer outside the scrolling project and its step list.
+  const dock = !!ios && phone;
+  const conversation = open?.kind === 'talk';
+  const openChat = dock && chatStep ? () => show({ kind: 'talk', step: chatStep }) : talk;
+  const chat = view && <ChatBox
+    thinking={!!view.thinking}
+    hint={chatStep ? `Ask about ${shape!.project.steps.find((s) => s.id === chatStep)?.name ?? 'this'}, or say what to change` : dock ? 'Message the coordinator…' : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'}
+    draft={draft} onDraft={setDraft} act={act}
+    onSend={() => app.say(draft, chatStep ?? null)} onStop={() => app.hush()}
+    onAdd={dock || !phone || conversation ? () => app.addFiles() : undefined}
+    onTalk={conversation ? closeTalk : openChat} talking={conversation}
+  />;
   const listView = !sheet && viewMode === 'list' && shape && <StepList phone={phone} view={shape} onOpen={openStep} />;
   const switchButton = p && <button className="nav switcher" aria-pressed={page === 'project'} aria-haspopup="menu" aria-expanded={!!switcher} title="Switch project" onClick={(e) => {
       if (page !== 'project') { setPage('project'); return; }
@@ -316,7 +328,7 @@ export function App() {
         {start.lost && !view && <p className="lost" role="alert">Your last project was in {place(start.lost)}, but that folder is not there now. If you moved it, press the folder at the top and choose its new place.</p>}
         {error && <p className="err lost" role="alert">{error}</p>}
         <NewProject agents={agents} coordinator={usual?.coordinator} asked={fresh0} onMade={(v) => go(v, false)} onOpen={openProject} onAgents={refresh} onSettings={settings} />
-      </> : <div className={phone && !sheet ? 'phone-overview' : 'workspace'} key={view.folder}>
+      </> : <><div className={phone && !sheet ? 'phone-overview' : 'workspace'} key={view.folder}>
         {!sheet && <div className="goalrow">
           <div className="ttl-row">
             <span aria-hidden="true" />
@@ -356,11 +368,11 @@ export function App() {
         {listView ? !phone && listView
           : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave key={view.folder} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu} onMove={phone || sheet || preview ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
         {sheet}
-        {phone && sheet && open?.kind !== 'talk' ? (error && <p className="err lost" role="alert">{error}</p>) :
+        {phone && sheet && (dock || !conversation) ? (error && <p className="err lost" role="alert">{error}</p>) :
         <footer className={sheet ? 'foot solo' : 'foot'}>
           <div className="mid">
             {(open?.kind !== 'talk' || error) && <div className={`msg${!sheet && say.actions.length > 2 ? ' below' : ''}${sheet && !fresh && !view.thinking && !error && noticeScope?.scope !== 'other-step' ? ' quiet' : ''}`}><Knot busy={busy || !!view.thinking} /><div role="status">{sheet && noticeScope?.badge && <span className={`coord-scope scope-${noticeScope.scope}`}>{noticeScope.badge}</span>}{(fresh || view.thinking) && !sheet && asked && <p className="g one">You: {asked.text}</p>}{open?.kind !== 'talk' && <Say text={say.text} short={!!sheet} onMore={talk} />}{error && !say.text.includes(error) && <p className="err" role="alert">{error}</p>}</div>{!sheet ? <div className="row">{say.actions.map((a) => <button key={a.label} className={a.main ? 'b k' : 'b'} onClick={a.go}>{a.label}</button>)}</div> : noticeScope?.jumpStepId && noticeScope.jumpLabel ? <div className="row coord-jump"><button type="button" className="b sm" onClick={() => openStep(noticeScope.jumpStepId!)}>{noticeScope.jumpLabel}</button></div> : null}</div>}
-            <ChatBox thinking={!!view.thinking} hint={chatStep ? `Ask about ${shape!.project.steps.find((s) => s.id === chatStep)?.name ?? 'this'}, or say what to change` : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'} draft={draft} onDraft={setDraft} act={act} onSend={() => app.say(draft, chatStep ?? null)} onStop={() => app.hush()} onAdd={!phone || open?.kind === 'talk' ? () => app.addFiles() : undefined} onTalk={open?.kind === 'talk' ? closeTalk : talk} talking={open?.kind === 'talk'} />
+            {!dock && chat}
             {!sheet && <div className="foot-sec">
               <div className="foot-bar" role="group" aria-label="Project details">
                 <button type="button" className="foot-trig" aria-expanded={drawer === 'latest'} aria-controls="panel-latest" onClick={() => setDrawer((d) => (d === 'latest' ? null : 'latest'))}>
@@ -389,7 +401,9 @@ export function App() {
           </div>
         </footer>}
         {phone && listView}
-      </div>}
+      </div>
+      {dock && (!sheet || conversation || open?.kind === 'step') && <footer className="foot chat-dock" key={JSON.stringify([view.folder, chatStep])}>{chat}</footer>}
+      </>}
     </div>
   );
 }

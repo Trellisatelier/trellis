@@ -16,8 +16,26 @@
   [data-ios] [data-phone] main.sheet .scr { min-height: 72px; }
 }
 
-/* A collapsed conversation has a separate dictation shortcut. On insert it opens the draft. */
-[data-ios] [data-phone] .mid:has(.gb[data-talking=false]) { grid-template-columns: minmax(0, 1fr); }
-[data-ios] [data-phone] .gb[data-talking=false] .mic.labeled { flex: 1; width: auto; }
 [data-ios] .mic.dictate { color: var(--ac); background: var(--tint); border-radius: 50%; }
 [data-ios] .mic.dictate:active { background: var(--hov); }
+
+/* Leave space for the composer even when the keyboard reduces the viewport. */
+[data-ios] .phone-overview { flex: 1 1 0; }
+[data-ios] .phone-overview .mid { grid-template-columns: minmax(0, 1fr); }
+[data-ios] [data-phone] .chat-dock { padding: 8px 12px; }
+[data-ios] [data-phone] .gb[data-talking] {
+  border-radius: 18px; padding: 6px 8px 8px; gap: 4px 6px;
+  & textarea { flex: 1 0 100%; order: -1; padding: 6px; min-height: 36px; max-height: 22dvh; overflow-y: auto; }
+  & .mic.labeled { flex: 0 1 auto; margin: 0; overflow-wrap: anywhere; }
+  & .mic.dictate { margin-inline-start: auto; }
+  & .b { margin-inline-start: 0; border-radius: 14px; }
+}
+@media (max-width: 360px), (max-height: 460px) {
+  [data-ios] [data-phone] .gb[data-talking] .mic.labeled span { display: none; }
+}
+@media (max-height: 460px) {
+  [data-ios] [data-phone] .gb[data-talking] {
+    & textarea { order: 0; flex: 1 1 80px; }
+    & .mic.labeled { padding: 0; justify-content: center; }
+  }
+}

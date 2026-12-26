@@ -47,6 +47,7 @@
    buildActionMask = 2147483647;
    files = ();
    name = "Bundle shared Trellis UI";
+   outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Web/index.html",);
    runOnlyForDeploymentPostprocessing = 0;
    shellPath = /bin/sh;
    shellScript = "/bin/sh \"$PROJECT_DIR/bundle.sh\"";

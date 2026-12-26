@@ -511,7 +511,7 @@ body:has([data-phone]) .menu button { min-height: 42px; }
   & .ft.say-it textarea { max-height: 18dvh; }
 }
 [data-phone] .lost { max-height: 25dvh; overflow-y: auto; }
-[data-phone] .gb[data-talking=false] {
+:root:not([data-ios]) [data-phone] .gb[data-talking=false] {
   padding: 0; border: 0; background: none; justify-content: center;
   & > textarea, & > .k { display: none; }
   & .mic.labeled { margin: 0; background: var(--card); }
