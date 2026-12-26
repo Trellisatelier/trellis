@@ -1,10 +1,10 @@
 # Trellis Companion for iPhone and iPad
 
-Trellis Companion 0.1.0 build 4 pairs a native iOS shell with the same React workspace as the browser. It requires the **Mac host built from this branch**. The public Mac 0.2.6 release supports TestFlight build 2 and the browser. It lacks the new shared workspace endpoint.
+Trellis Companion 0.1.0 build 4 pairs a native iOS shell with the same React workspace as the browser. It requires **[Trellis for Mac 0.2.7](https://github.com/Trellisatelier/trellis/releases/tag/v0.2.7) or later**. Open the updated Mac app and tap **Try again** on your paired device.
 
 ## Build and pair
 
-1. On a Mac with Xcode 16 or later and Node 24, run `npm ci` at the repository root. Run `npm run app` to build the Mac host. Quit any running Trellis for Mac and open `dist/mac-arm64/Trellis.app`.
+1. On a Mac with Xcode 16 or later and Node 24, run `npm ci` at the repository root. Use the published Mac release or build a local host with `npm run app`. For a local build, quit any running Trellis for Mac and open `dist/mac-arm64/Trellis.app`.
 2. Open `ios/Trellis.xcodeproj`. Select the Trellis scheme and an iPhone or iPad running iOS 17 or later. Select a signing team for a physical device. Xcode runs Vite through `ios/bundle.sh` and embeds the renderer in the app. If Xcode cannot find Node, set the build setting `NODE_BINARY` to the full path of the Node 24 executable.
 3. On the Mac, open **Settings → Devices → Add a device → iOS app (preview)**. Scan the QR code in Trellis or paste the invitation in the app. Confirm the address and allow local network access. Existing iOS pairings are reused when upgrading in place.
 4. Use the monitor icon to reconnect or forget the Mac. iPhone starts with the step list and iPad offers the full workflow map when space permits. Tap **Trellis** for a new project. Return inserts a line break in chat. Send with the button or Command-Return.
