@@ -331,13 +331,15 @@ export type Start = { view: ProjectView | null; agents: AgentInfo[]; /** The las
 
 export type DeviceRoute = 'network' | 'tailscale';
 export type DeviceKind = 'phone' | 'tablet' | 'computer';
+export type DeviceClient = 'browser' | 'ios';
 export type DeviceInfo = {
   id: string; name: string; added: string; seen: string; online: boolean; paused: boolean;
-  kind: DeviceKind; lastRoute?: DeviceRoute; activeRoutes: DeviceRoute[];
+  client: DeviceClient; kind: DeviceKind; lastRoute?: DeviceRoute; activeRoutes: DeviceRoute[];
 };
 export type DeviceLink = {
-  code: string; until: number; come: 'no' | 'reached' | 'page';
+  client: DeviceClient; code: string; until: number; come: 'no' | 'reached' | 'page';
   ways: { how: DeviceRoute; url: string; plain: string; qr: string }[];
+  invitation?: { url: string; qr: string };
 };
 export type DevicesView = {
   list: DeviceInfo[]; link: DeviceLink | null;
@@ -361,7 +363,7 @@ export type Api = {
   keyPage(kind: string): Promise<void>;
   devices(): Promise<DevicesView>;
   /** Makes a link and a code that add one device. */
-  addDevice(): Promise<DevicesView>;
+  addDevice(client?: DeviceClient): Promise<DevicesView>;
   editDevice(id: string, change: { name: string } | { paused: boolean }): Promise<void>;
   stopLink(): Promise<void>;
   removeDevice(id: string): Promise<void>;

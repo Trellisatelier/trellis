@@ -20,7 +20,7 @@ export function DeviceList({ highlightedId }: { highlightedId?: string | null })
   };
   if (!d) return error ? <p className="err" role="alert">{error}</p> : null;
   const how = route ?? (d.link?.ways.some((w) => w.how === 'network') ? 'network' : 'tailscale');
-  const setup = d.link && how === 'tailscale' && !d.link.ways.some((w) => w.how === 'tailscale');
+  const setup = d.link?.client === 'browser' && how === 'tailscale' && !d.link.ways.some((w) => w.how === 'tailscale');
   return <>
     <div className={`sh${highlightedId === 'devices-add' ? ' setting-hit' : ''}`} data-setting-id="devices-add">
       <div><h1>Devices</h1><p className="g">Use Trellis from a phone, tablet or computer. Projects run on this Mac. Keep it awake with Trellis open.</p></div>
@@ -79,7 +79,7 @@ function Details({ x, act, doing }: { x: DeviceInfo; act: Act; doing: boolean })
   const [mode, setMode] = useState(''), [name, setName] = useState(x.name);
   const route = x.activeRoutes.map(routeName).join(' + ') || (x.lastRoute && `Last via ${routeName(x.lastRoute)}`);
   return <div className="device-detail">
-    <div><h2>{x.name}</h2><p className="g"><span>Browser</span>{route && ` · ${route}`} · <span>Added {ago(x.added)}</span>{!x.online && <> · <span>Last seen {ago(x.seen)}</span></>}</p></div>
+    <div><h2>{x.name}</h2><p className="g">{x.client === 'ios' ? 'iOS' : 'Browser'}{route && ` · ${route}`} · <span>Added {ago(x.added)}</span>{!x.online && <> · <span>Last seen {ago(x.seen)}</span></>}</p></div>
     {mode === 'rename' ? <form className="row" onSubmit={(e) => {
       e.preventDefault(); void act(async () => { await app.editDevice(x.id, { name }); setMode(''); });
     }}>
@@ -106,30 +106,38 @@ function Countdown({ until }: { until: number }) {
 
 function Pair({ how, setHow, link, t, act, doing, highlighted }: { how: DeviceRoute; setHow: (how: DeviceRoute) => void; link: DeviceLink; t: DevicesView['tailscale']; act: Act; doing: boolean; highlighted: boolean }) {
   const [copied, setCopied] = useState(''), [failed, setFailed] = useState(false);
-  const way = link.ways.find((w) => w.how === how);
-  const choose = (route: DeviceRoute) => { setFailed(false); setCopied(''); setHow(route); };
+  const native = link.client === 'ios', way = link.ways.find((w) => w.how === how), target = native ? link.invitation : way;
+  const choose = (route: DeviceRoute | 'ios') => {
+    setFailed(false); setCopied('');
+    if (route === 'ios' || native) void act(() => app.addDevice(route === 'ios' ? 'ios' : 'browser'));
+    if (route !== 'ios') setHow(route);
+  };
   return <section className="pair" aria-label="Add a device">
     <div className="row pair-top">
       <div className="seg" role="group" aria-label="How to connect">
-        {([['network', 'Same network'], ['tailscale', 'From anywhere']] as const).map(([k, name]) =>
-          <button key={k} disabled={doing} aria-pressed={how === k} onClick={() => { if (how !== k) choose(k); }}>{name}</button>)}
+        {([['network', 'Same network'], ['tailscale', 'From anywhere'], ['ios', 'iOS app (preview)']] as const).map(([k, name]) =>
+          <button key={k} disabled={doing} aria-pressed={(native ? 'ios' : how) === k} onClick={() => { if ((native ? 'ios' : how) !== k) choose(k); }}>{name}</button>)}
       </div>
       <Countdown until={link.until} />
     </div>
-    {way?.qr && <img src={way.qr} alt="Code for the camera of the other device" />}
-    {!way ? how === 'tailscale' ? <><p>This also works where a network keeps devices apart. Tailscale, a private network for your own devices, has to be on at both ends.</p><Tailscale t={t} act={act} highlighted={highlighted} /></> : <p>This computer is not on a network that other devices can share. Choose From anywhere.</p>
+    {target?.qr && <img className={native ? 'companion-qr' : undefined} src={target.qr} alt="Code for the camera of the other device" />}
+    {native ? <div>
+      <h2>Pair an iPhone or iPad test build</h2>
+      <p>{target ? 'Open Trellis on your iPhone or iPad and scan the QR code or paste the link.' : 'Waiting for a private network…'}</p>
+      <p className="g">The iOS app is in development. To connect with Safari today, choose Same network or From anywhere.</p>
+    </div> : !way ? how === 'tailscale' ? <><p>This also works where a network keeps devices apart. Tailscale, a private network for your own devices, has to be on at both ends.</p><Tailscale t={t} act={act} highlighted={highlighted} /></> : <p>This computer is not on a network that other devices can share. Choose From anywhere.</p>
     : <div>
       <h2>{way.qr ? 'Scan this with the camera of the other device' : 'Enter the code in your browser'}</h2>
       <p>{way.qr ? 'Or open this address there, and write the code' : 'Open this address and enter the code'} <b className="code">{link.code.slice(0, 4)} {link.code.slice(4)}</b></p>
       <p className="addr">{way.url.replace(/\/#.*/, '')}</p>
       {way.plain !== way.url && <p className="g">Alternate address <span className="addr">{way.plain.replace(/\/#.*/, '')}</span></p>}
-      <p className={link.come === 'no' ? 'why' : 'why come'} role="status">{link.come === 'page' ? <><b>A device has opened the page.</b> Press Connect there.</> : link.come === 'reached' ? <><b>A device has reached this computer.</b></>
+      <p className={link.come === 'no' ? 'why' : 'why come'} role="status">{link.come === 'page' ? <><b>A device has opened the page.</b> Press Connect there.</> : link.come === 'reached' ? <><b>A device has reached this computer.</b> {how === 'network' && ' Its browser now warns about the certificate, because this computer made it itself. On an iPhone press Show Details, then visit this website. In Chrome press Advanced, then Proceed.'}</>
         : <><b>Nothing has arrived from another device yet.</b> {how === 'network' ? <>Some networks keep devices apart. <button className="lk" onClick={() => choose('tailscale')}>Connect from anywhere instead</button></> : 'If the page does not open there, check that its Tailscale app is on and signed in to the same account.'}</>}</p>
       <p className="g">{how === 'network' ? 'Both devices must be on the same network. Continue past a warning only if the address is exactly the one above.' : 'The other device needs the Tailscale app. Tailscale encrypts the connection, although the browser may say “not secure”.'}</p>
     </div>}
-    {way && <p className="g">This private link works once. Anyone who uses it can read projects, start work and approve results.</p>}
+    {target && <p className="g">This private link works once. Anyone who uses it can read projects, start work and approve results.</p>}
     {failed && <p role="alert" className="err">The link could not be copied.</p>}
-    <div className="row">{way && <button className="b sm" disabled={doing} onClick={() => void navigator.clipboard.writeText(way.url).then(() => { setCopied(way.url); setFailed(false); }, () => setFailed(true))}>{copied === way.url ? 'Copied' : 'Copy the link'}</button>}
+    <div className="row">{target && <button className="b sm" disabled={doing} onClick={() => void navigator.clipboard.writeText(target.url).then(() => { setCopied(target.url); setFailed(false); }, () => setFailed(true))}>{copied === target.url ? 'Copied' : 'Copy the link'}</button>}
       <button className="b sm" disabled={doing} onClick={() => void act(app.stopLink)}>Cancel</button></div>
   </section>;
 }

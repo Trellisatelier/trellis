@@ -1,4 +1,4 @@
-// A browser connects to this Mac. Each page has its own project seat.
+// A browser or native companion connects to this Mac. Each page has its own project seat.
 // The rules come from Infinitary: nothing listens until a device is added, a link works once and for ten minutes, a device
 // proves itself with a secret of its own, and removing it cuts it off at once.
 // On the local network the connection is encrypted with a certificate made here. Over Tailscale it is encrypted by Tailscale,
@@ -12,15 +12,16 @@ import net from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
-import { Plain, type DeviceKind, type DeviceLink, type DeviceRoute, type DevicesView } from '../shared/types.ts';
+import { Plain, type DeviceClient, type DeviceKind, type DeviceLink, type DeviceRoute, type DevicesView } from '../shared/types.ts';
+import { command, companionValue, invitation, version } from './companion.ts';
 import { Tailscale } from './tailscale.ts';
 
 const exec = promisify(execFile), PORT = 47630, MINUTES = 10, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.svg': 'image/svg+xml' };
-type Saved = { id: string; name: string; hash: string; added: string; seen: string; kind?: DeviceKind; paused?: boolean; lastRoute?: DeviceRoute };
+type Saved = { id: string; name: string; hash: string; added: string; seen: string; client?: DeviceClient; kind?: DeviceKind; paused?: boolean; lastRoute?: DeviceRoute };
 type Way = { how: DeviceRoute; address: string; port: number };
 /** One open page on another device. It has its own open project. */
-export type Client = { call(name: string, args: unknown[]): Promise<unknown>; /** Takes a file from the device and returns where it is. */ take(name: string, data: Buffer): string; /** Tells the page everything as it is now. */ again(): void; close(): void };
+export type Client = { readonly project?: string; call(name: string, args: unknown[]): Promise<{ value?: unknown; error?: string }>; /** Takes a file from the device and returns where it is. */ take(name: string, data: Buffer): string; /** Tells the page everything as it is now. */ again(): void; close(): void };
 type Page = { client: Client; device: string; route: DeviceRoute; out?: ServerResponse | undefined; gone?: NodeJS.Timeout };
 type Options = { folder: string; /** Trellis's own Tailscale program. */ tailscale: string; /** The built window. */ ui: string; open: (tell: (channel: string, value: unknown) => void) => Client; changed: () => void };
 
@@ -52,6 +53,7 @@ export class Devices {
   private readonly o: Options; private list: Saved[] = []; private readonly pages = new Map<string, Page>(); private readonly open = new Map<string, () => void>();
   private link?: DeviceLink & { wrong: number; timer: NodeJS.Timeout };
   private closed = false;
+  private identity?: { key: Buffer; cert: Buffer; pin: string };
   private problem = ''; private name = ''; private watch: NodeJS.Timeout | undefined; private files: Map<string, string> | undefined;
   private busy: Promise<void> = Promise.resolve();
 
@@ -64,19 +66,19 @@ export class Devices {
   view(): DevicesView {
     const list = this.list.map(({ hash: _, ...d }) => {
       const activeRoutes = [...new Set([...this.pages.values()].filter((p) => p.device === d.id && p.out).map((p) => p.route))];
-      return { ...d, kind: d.kind ?? 'computer', paused: !!d.paused, online: activeRoutes.length > 0, activeRoutes };
+      return { ...d, client: d.client ?? 'browser', kind: d.kind ?? 'computer', paused: !!d.paused, online: activeRoutes.length > 0, activeRoutes };
     });
     const routes = this.ways().map((w) => ({ how: w.how, address: w.address, listening: this.open.has(idOf(w)) }));
     const l = this.link;
-    return { list, routes, link: l ? { code: l.code, until: l.until, come: l.come, ways: l.ways } : null, tailscale: this.tailscale.view(), problem: this.problem };
+    return { list, routes, link: l ? { client: l.client, code: l.code, until: l.until, come: l.come, ways: l.ways, invitation: l.invitation } : null, tailscale: this.tailscale.view(), problem: this.problem };
   }
 
-  /** A new link replaces the previous one. */
-  async add(): Promise<DevicesView> {
+  /** An invitation can be redeemed only by the selected client. Switching replaces it. */
+  async add(client: DeviceClient = 'browser'): Promise<DevicesView> {
     if (this.link) clearTimeout(this.link.timer);
-    const code = Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
+    const code = client === 'ios' ? randomBytes(32).toString('base64url') : Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
     const ttl = MINUTES * 60_000;
-    this.link = { code, until: Date.now() + ttl, wrong: 0, come: 'no', ways: [], timer: setTimeout(() => this.stop(), ttl).unref() };
+    this.link = { client, code, until: Date.now() + ttl, wrong: 0, come: 'no', ways: [], timer: setTimeout(() => this.stop(), ttl).unref() };
     await this.settle();
     if (this.link?.code === code && !this.open.size) { const why = this.problem || 'This computer is not on a network now. Connect it to one and try again.'; this.stop(); throw new Plain(why); }
     return this.view();
@@ -86,12 +88,20 @@ export class Devices {
   private async offer(ways: Way[]) {
     const link = this.link;
     if (!link) return;
+    if (link.client === 'ios') {
+      const url = ways.length && this.identity ? invitation(this.routes(ways), this.identity.pin, link.code, link.until) : '';
+      if (url !== link.invitation?.url) link.invitation = url ? { url, qr: await qr(url) } : undefined;
+      return;
+    }
     const seen = new Set<DeviceRoute>();
     link.ways = await Promise.all(ways.filter((w) => !seen.has(w.how) && seen.add(w.how)).map(async (w) => {
       const to = (host: string) => `${w.how === 'network' ? 'https' : 'http'}://${host}${w.port === 80 ? '' : `:${w.port}`}/#${link.code}`;
       const url = to(w.how === 'network' ? this.name : w.address);
       return { how: w.how, url, plain: to(w.address), qr: link.ways.find((old) => old.url === url)?.qr ?? await qr(url) };
     }));
+  }
+  private routes(ways = this.ways().filter((w) => this.open.has(idOf(w)))) {
+    return [...new Set(ways.flatMap((w) => (w.how === 'network' ? [this.name, w.address] : [w.address]).map((host) => `https://${host}:${w.port}`)))];
   }
   stop() { if (!this.link) return; clearTimeout(this.link.timer); this.link = undefined; void this.settle(); this.o.changed(); }
 
@@ -138,24 +148,26 @@ export class Devices {
     for (const w of want) if (!this.open.has(idOf(w))) {
       const hear = (q: IncomingMessage, r: ServerResponse) => void this.handle(q, r, w).catch((e) => { if (!(e instanceof Plain)) console.error(e); if (!r.headersSent) r.writeHead(e instanceof Plain ? 413 : 500).end(); });
 
-      const safe = w.how === 'network' ? https.createServer({ ...await this.certificate(), minVersion: 'TLSv1.2' }, hear) : undefined;
+      // The Tailscale helper forwards raw TCP. Native clients use pinned TLS there too,
+      // while existing browsers keep using HTTP inside the private tunnel.
+      this.identity ??= await this.certificate();
       if (this.closed) return;
-      const bare = safe ? http.createServer((q, r) => {
+      const { key, cert } = this.identity;
+      const safe = https.createServer({ key, cert, minVersion: 'TLSv1.2' }, hear);
+      const bare = w.how === 'tailscale' ? http.createServer(hear) : http.createServer((q, r) => {
         const h = this.hosts(w).find((x) => x === q.headers.host?.toLowerCase());
         r.writeHead(h ? 307 : 421, h ? { location: `https://${h}/` } : {}).end();
-      }) : http.createServer(hear);
+      });
       const pending = new Set<net.Socket>();
-      const s = safe ? net.createServer((c) => {
+      const s = net.createServer((c) => {
+        pending.add(c); c.once('close', () => pending.delete(c)); c.on('error', () => {});
         c.setTimeout(20_000, () => c.destroy());
         c.once('data', (first) => {
           c.pause(); c.setTimeout(0); c.unshift(first);
           (first[0] === 22 ? safe : bare).emit('connection', c); process.nextTick(() => c.resume());
         });
-      }) : bare;
-      s.on('connection', (c: net.Socket) => {
-        pending.add(c); c.once('close', () => pending.delete(c)); c.on('error', () => {});
-        if (w.how === 'tailscale' || process.env.TRELLIS_NET || c.remoteAddress !== w.address) this.came('reached');
       });
+      s.on('connection', (c) => { if (w.how === 'tailscale' || process.env.TRELLIS_NET || c.remoteAddress !== w.address) this.came('reached'); }); // not from this computer itself
       const shut = () => { s.close(); for (const c of pending) c.destroy(); };
       await new Promise<void>((ok) => { s.once('error', (e: NodeJS.ErrnoException) => { this.problem = e.code === 'EADDRINUSE' ? 'Another program, perhaps a second Trellis, uses the connection Trellis needs for devices.' : 'Trellis could not listen for other devices on this network.'; ok(); }); const heard = () => { if (this.closed) shut(); else this.open.set(idOf(w), shut); ok(); }; if (w.how === 'network') s.listen(w.port, w.address, heard); else { const path = join(this.room, 's'); rmSync(path, { force: true }); s.listen(path, heard); } });
     }
@@ -166,56 +178,70 @@ export class Devices {
   private async certificate() {
     const key = join(this.o.folder, 'key.pem'), cert = join(this.o.folder, 'certificate.pem'), good = () => { try { return Date.parse(new X509Certificate(readFileSync(cert)).validTo) > Date.now() + 7 * 86_400_000 && existsSync(key); } catch { return false; } };
     if (!good()) { this.folder(); const old = process.umask(0o077); try { await exec('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '800', '-subj', '/CN=Trellis', '-addext', `subjectAltName=${/^[\d.]+$/.test(this.name) ? 'IP' : 'DNS'}:${this.name}`, '-addext', 'extendedKeyUsage=serverAuth', '-keyout', key, '-out', cert]); } finally { process.umask(old); } }
-    return { key: readFileSync(key), cert: readFileSync(cert) };
+    const pem = readFileSync(cert);
+    return { key: readFileSync(key), cert: pem, pin: new X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase() };
   }
   private folder() { mkdirSync(this.o.folder, { recursive: true, mode: 0o700 }); }
   private save() { this.folder(); const f = join(this.o.folder, 'list.json'); writeFileSync(`${f}.new`, JSON.stringify(this.list), { mode: 0o600 }); renameSync(`${f}.new`, f); }
 
   private hosts(w: Way) { return w.how === 'tailscale' ? this.tailscale.names : [`${this.name}:${w.port}`, `${w.address}:${w.port}`]; }
   /** Shows the person how far the new device has come, so that a network that keeps devices apart is not a riddle. */
-  private came(how: 'reached' | 'page') { const l = this.link; if (!l || l.come === how || l.come === 'page') return; l.come = how; this.o.changed(); }
+  private came(how: 'reached' | 'page') { const l = this.link; if (!l || l.client === 'ios' || l.come === how || l.come === 'page') return; l.come = how; this.o.changed(); }
   /** The device this request proves to be. */
-  private who(q: IncomingMessage): Saved | undefined {
-    const credentials = /(?:^|;\s*)trellis=([\w-]+)\.([\w-]+)(?:;|$)/.exec(q.headers.cookie ?? '');
+  private who(q: IncomingMessage, client: DeviceClient): Saved | undefined {
+    const credentials = client === 'ios'
+      ? /^Bearer ([\w-]+)\.([\w-]+)$/.exec(q.headers.authorization ?? '')
+      : /(?:^|;\s*)trellis=([\w-]+)\.([\w-]+)(?:;|$)/.exec(q.headers.cookie ?? '');
     if (!credentials) return;
-    const d = this.list.find((x) => x.id === credentials[1]);
+    const d = this.list.find((x) => x.id === credentials[1] && (x.client ?? 'browser') === client);
     if (d && /^[a-f0-9]{64}$/.test(d.hash) && timingSafeEqual(Buffer.from(hashOf(credentials[2]!)), Buffer.from(d.hash))) return d;
   }
   private drop(k: string, p: Page) { clearTimeout(p.gone); this.pages.delete(k); p.out?.end(); p.out = undefined; p.client.close(); }
 
   private async handle(q: IncomingMessage, r: ServerResponse, w: Way) {
     const path = (q.url ?? '/').split('?')[0]!, host = (q.headers.host ?? '').toLowerCase();
+    const native = path.startsWith('/v1/'), client = native ? 'ios' : 'browser';
     const send = (status: number, value: unknown, more = {}) => void r.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...more }).end(pack(value));
     r.setHeader('x-content-type-options', 'nosniff'); r.setHeader('referrer-policy', 'no-referrer'); r.setHeader('x-frame-options', 'DENY');
-    if (!this.hosts(w).includes(host)) return send(421, {});
-    const from = `${w.how === 'network' ? 'https' : 'http'}://${host}`;
-    if (q.method !== 'GET' && (q.method !== 'POST' || q.headers.origin?.toLowerCase() !== from)) return send(403, {});
-    if (path === '/' && (process.env.TRELLIS_NET || q.socket.remoteAddress !== w.address)) this.came('page');
-    if (q.method === 'GET' && !['/me', '/events'].includes(path)) return this.file(path, r);
-    if (path === '/join' && q.method === 'POST') {
+    const hosts = this.hosts(w).map((h) => native && w.how === 'tailscale' ? `${h}:80` : h);
+    if (!hosts.includes(host)) return send(421, {});
+    if (q.method !== 'GET' && q.method !== 'POST') return send(405, {});
+    if (native) {
+      // Native requests never carry ambient browser credentials, even on the private tunnel.
+      if (!('encrypted' in q.socket && q.socket.encrypted) || q.headers.origin !== undefined || q.headers.cookie !== undefined) return send(403, {});
+      if (path === '/v1/info' && q.method === 'GET') return send(200, { version });
+      if (q.method === 'POST' && !/^application\/json(?:;|$)/i.test(q.headers['content-type'] ?? '')) return send(415, {});
+    } else {
+      const from = `${w.how === 'network' ? 'https' : 'http'}://${host}`;
+      if (q.method === 'POST' && q.headers.origin?.toLowerCase() !== from) return send(403, {});
+      if (path === '/' && (process.env.TRELLIS_NET || q.socket.remoteAddress !== w.address)) this.came('page');
+      if (q.method === 'GET' && !['/me', '/events'].includes(path)) return this.file(path, r);
+    }
+    if (path === (native ? '/v1/pair' : '/join') && q.method === 'POST') {
       let x: { code?: unknown; name?: unknown; kind?: unknown } | null;
       try { x = JSON.parse(String(await body(q, 4096))); } catch { return send(400, {}); }
       const raw = typeof x?.code === 'string' ? x.code : '';
-      const said = raw.toUpperCase().replace(/[^A-Z0-9]/g, ''), link = this.link;
-      if (!link || link.until <= Date.now() || !timingSafeEqual(Buffer.from(hashOf(said)), Buffer.from(hashOf(link.code)))) {
-        if (link && ++link.wrong >= 10) this.stop();
+      const said = native ? raw : raw.toUpperCase().replace(/[^A-Z0-9]/g, ''), link = this.link;
+      if (!link || link.client !== client || link.until <= Date.now() || !timingSafeEqual(Buffer.from(hashOf(said)), Buffer.from(hashOf(link.code)))) {
+        if (link?.client === client && ++link.wrong >= 10) this.stop();
         return send(403, { error: 'This code does not work. It works once, for ten minutes. Make a new one on the computer where Trellis runs.' });
       }
       const id = randomUUID(), secret = randomBytes(32).toString('base64url'), now = new Date().toISOString();
-      const kind = x?.kind === 'tablet' ? 'tablet' : x?.kind === 'phone' ? 'phone' : 'computer';
+      const kind = x?.kind === 'tablet' ? 'tablet' : native || x?.kind === 'phone' ? 'phone' : 'computer';
       const name = deviceName(x?.name) || 'A device';
-      this.list.push({ id, name, kind, lastRoute: w.how, hash: hashOf(secret), added: now, seen: now });
+      this.list.push({ id, name, kind, client, lastRoute: w.how, hash: hashOf(secret), added: now, seen: now });
       this.save(); this.stop();
+      if (native) return send(201, { version, id, name, token: `${id}.${secret}`, routes: this.routes() });
       return send(201, {}, { 'set-cookie': `trellis=${id}.${secret}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${400 * 86_400}${w.how === 'network' ? '; Secure' : ''}` });
     }
-    const device = this.who(q);
+    const device = this.who(q, client);
     if (!device) return send(401, {});
     if (device.paused) return send(403, { error: 'paused' });
-    if (path === '/me') return send(200, { name: device.name });
+    if (q.method === 'GET' && path === (native ? '/v1/me' : '/me')) return send(200, native ? { version, id: device.id, name: device.name, routes: this.routes() } : { name: device.name });
     const at = String(q.headers['x-trellis-page'] ?? new URLSearchParams(q.url?.split('?')[1]).get('page') ?? '');
     if (!/^[\w-]{8,40}$/.test(at)) return send(400, {});
     const key = `${device.id} ${at}`, page = this.pages.get(key);
-    if (path === '/events' && q.method === 'GET') return this.events(w.how, r, device, key);
+    if (path === (native ? '/v1/events' : '/events') && q.method === 'GET') return this.events(w.how, r, device, key);
     if (q.method !== 'POST') return send(404, {});
     if (!page) return send(409, {});
     // A paused or forgotten device can lose its seat while a request is in flight.
@@ -229,10 +255,16 @@ export class Devices {
     let args: unknown; try { args = JSON.parse(String(await body(q, 5_000_000))); } catch (e) { if (e instanceof Plain) throw e; return send(400, {}); }
     if (!active()) return send(409, {});
     const browserMethod = /^\/api\/([a-zA-Z]+)$/.exec(path)?.[1];
-    if (!browserMethod) return send(404, {});
-    if (!Array.isArray(args)) return send(400, {});
-    const result = await page.client.call(browserMethod, args);
-    return active() ? send(200, result) : send(409, {});
+    if (!native && !browserMethod) return send(404, {});
+    const call = native ? command(path, args) : browserMethod && Array.isArray(args) && { method: browserMethod, args };
+    if (!call) return send(400, { error: 'Unknown command or invalid fields.' });
+    if ('project' in call && call.project !== page.client.project) return send(409, {});
+    const result = await page.client.call(call.method, call.args);
+    if (!active()) return send(409, {});
+    if (native && !result.error && (call.method === 'all' || call.method === 'openAt')) {
+      return send(200, { value: companionValue(call.method === 'all' ? 'all' : 'changed', result.value) });
+    }
+    return send(200, result);
   }
 
   /** What happens is told to the page as it happens. If the connection breaks, the page comes back to the same place. */
@@ -244,7 +276,11 @@ export class Devices {
       if (mine.length >= 12) this.drop(...(mine.find(([, p]) => !p.out) ?? mine[0]!));
       const made: Page = {
         route, device: device.id,
-        client: this.o.open((channel, value) => { made.out?.write(`event: ${channel}\ndata: ${pack(value)}\n\n`); }),
+        client: this.o.open((channel, value) => {
+          if (!made.out) return;
+          const payload = device.client === 'ios' ? companionValue(channel, value) : value;
+          if (payload !== undefined) made.out.write(`event: ${channel}\ndata: ${pack(payload)}\n\n`);
+        }),
       };
       page = made;
       this.pages.set(key, made);

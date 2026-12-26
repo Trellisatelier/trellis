@@ -152,7 +152,7 @@ export function answer(window: () => BrowserWindow | undefined) {
     async offered(p) { return services.offered(p); },
     async chooseModels(p, ids) { const failed = await services.choose(p, ids), agents = await everyone(); runner.resume(); return { agents, failed }; },
     async devices() { return devices.view(); },
-    async addDevice() { return devices.add(); },
+    async addDevice(client) { return devices.add(client); },
     async editDevice(id, change) { devices.edit(id, change); },
     async stopLink() { devices.stop(); },
     async removeDevice(id) { devices.remove(id); },
@@ -416,6 +416,7 @@ export function answer(window: () => BrowserWindow | undefined) {
     open: (say) => {
       const seat: Seat = { tell: say, away: true, allowed: new Set() }, api = serve(seat), sent = mkdtempSync(join(tmpdir(), 'trellis-sent-')); seats.add(seat);
       return {
+        get project() { return seat.store?.project.id; },
         call: (name, args) => request(seat, api, name, args),
         take(name, data) { const file = join(mkdtempSync(join(sent, 'f-')), basename(name).replace(/[\p{C}/\\:]/gu, ' ').trim().slice(-120) || 'File'); writeFileSync(file, data); provided(file); seat.allowed.add(file); return file; },
         again() { if (seat.store) say('changed', seat.store.view()); say('all', cards()); say('talk', overview.view()); },

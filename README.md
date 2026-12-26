@@ -68,7 +68,7 @@ A second agent can write its own program for the same analysis. Trellis runs bot
 - **Several projects at once**, and results from one project can be used in another.
 - **Writing and figure skills** come with the app, and you can add others from GitHub or a folder.
 - **Voice input** that is turned into text on your Mac.
-- **Your phone, tablet or another computer** can open Trellis in its browser. [Pair a device](docs/devices.md) and manage its access in Settings → Devices.
+- **Your phone, tablet or another computer** can open Trellis in its browser. [Pair a device](docs/devices.md) and manage its access in Settings → Devices. Trellis 0.2.4 also supports the separate [iPhone and iPad companion preview](docs/devices.md#pair-an-iphone-or-ipad-with-the-native-preview).
 - **13 languages**, several themes and a choice of fonts.
 
 ## Get started

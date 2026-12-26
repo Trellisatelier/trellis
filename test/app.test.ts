@@ -687,6 +687,9 @@ test('devices: a phone is added with a code, works in its own project, and loses
     await p.run('setTimeout(()=>location.reload(),100)'); await p.project();
     await w.until(`document.querySelector('.devs').innerText.includes('Connected now')`);
     await w.click('Remove Travel phone'); await w.click('Remove Travel phone'); await p.until(`document.querySelector('.cut:not([hidden])')||document.querySelector('.join')`, 15000); await pic(p, '150-phone-removed'); await w.until(`!document.querySelector('.devs')`);
+    await w.click('Add a device'); await w.until(`document.querySelector('.pair .code')`); await w.click('iOS app (preview)');
+    await w.until(`document.querySelector('.pair img') && document.querySelector('.pair').innerText.includes('test build')`);
+    await pic(w, '151-ios-preview'); await w.until(`document.querySelector('.pair-top button:enabled')`); await w.click('Cancel'); await w.until(`!document.querySelector('.pair')`);
     assert.deepEqual(w.problems, []); assert.deepEqual(p.problems.filter((x) => !/Failed to load resource|ERR_/.test(x)), []);
   } finally { await phone?.close(); await w.close(); }
 });

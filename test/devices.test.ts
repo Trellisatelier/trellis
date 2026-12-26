@@ -1,24 +1,44 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { X509Certificate } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { make as makeProject } from './make.ts';
 import { Devices, waysFrom } from '../src/main/devices.ts';
 import { Plain } from '../src/shared/types.ts';
 
 const PORT = 41000 + (process.pid % 9000), AT = `127.0.0.1:${PORT}`; process.env.TRELLIS_NET = AT;
 const dir = mkdtempSync(join(tmpdir(), 'trellis-devices-')), ui = join(dir, 'ui'); mkdirSync(join(ui, 'assets'), { recursive: true }); writeFileSync(join(ui, 'index.html'), '<p>page'); writeFileSync(join(dir, 'secret.txt'), 'secret');
 const calls: unknown[] = [], closed: string[] = []; let tells: ((c: string, v: unknown) => void)[] = [];
-const make = () => new Devices({ tailscale: join(import.meta.dirname, 'tailscale.cjs'), folder: join(dir, 'devices'), ui, changed: () => {}, open: (tell) => { tells.push(tell); return { call: async (name, args) => { calls.push([name, ...args]); return { value: new Uint8Array([1, 2]) }; }, take: (name) => { if (name.endsWith('.exe')) throw new Plain('Not this kind.'); return `/here/${name}`; }, again: () => tell('changed', 'again'), close: () => closed.push('x') }; } });
+const project = makeProject(join(dir, 'Example')).view();
+project.project.chat.push({ id: 'one', who: 'you', at: new Date().toISOString(), text: 'Selected project only' });
+const cards = [{ folder: project.folder, name: project.project.name, note: '', view: project }];
+const make = () => new Devices({
+  tailscale: join(import.meta.dirname, 'tailscale.cjs'), folder: join(dir, 'devices'), ui, changed() {},
+  open: (tell) => {
+    tells.push(tell);
+    return {
+      project: 'project-A',
+      async call(name, args) {
+        calls.push([name, ...args]);
+        return { value: name === 'all' ? cards : name === 'openAt' ? project : new Uint8Array([1, 2]) };
+      },
+      take(name) { if (name.endsWith('.exe')) throw new Plain('Not this kind.'); return '/here/' + name; },
+      again: () => tell('changed', project),
+      close: () => closed.push('x'),
+    };
+  },
+});
 let d = make(); after(() => d.close());
 
 type Answer = { status: number; text: string; cookie: string; headers: Record<string, unknown> };
-const ask = (path: string, o: { method?: string; body?: string; headers?: Record<string, string> } = {}) => new Promise<Answer>((ok, no) => { const q = https.request(`https://${AT}${path}`, { method: o.method ?? 'GET', rejectUnauthorized: false, agent: false, headers: { ...(o.method === 'POST' ? { origin: `https://${AT}` } : {}), ...o.headers } }, (r) => { let text = ''; r.on('data', (x) => { text += x; }); r.on('end', () => ok({ status: r.statusCode!, text, cookie: String(r.headers['set-cookie'] ?? ''), headers: r.headers })); }); q.on('error', no); q.end(o.body); });
+const ask = (path: string, o: { native?: boolean; method?: string; body?: string; headers?: Record<string, string> } = {}) => new Promise<Answer>((ok, no) => { const q = https.request(`https://${AT}${path}`, { method: o.method ?? 'GET', rejectUnauthorized: false, agent: false, headers: { ...(o.method === 'POST' && !o.native ? { origin: `https://${AT}` } : {}), ...o.headers } }, (r) => { let text = ''; r.on('data', (x) => { text += x; }); r.on('end', () => ok({ status: r.statusCode!, text, cookie: String(r.headers['set-cookie'] ?? ''), headers: r.headers })); }); q.on('error', no); q.end(o.body); });
 const join_ = (code: string, name = 'Phone') => ask('/join', { method: 'POST', body: JSON.stringify({ code, name }) }), cookieOf = (a: Answer) => a.cookie.split(';')[0]!;
 /** Listens as a page does. */
-const listen = (cookie: string, page: string) => new Promise<{ heard: string[]; over: Promise<void>; stop: () => void }>((ok, no) => { const heard: string[] = [], q = https.request(`https://${AT}/events?page=${page}`, { rejectUnauthorized: false, agent: false, headers: { cookie } }, (r) => { r.on('error', () => {}); r.on('data', (x) => heard.push(String(x))); ok({ heard, over: new Promise((done) => r.on('close', () => done())), stop: () => q.destroy() }); }); q.on('error', no); q.end(); });
+const listen = (cookie: string, page: string, native = false) => new Promise<{ heard: string[]; over: Promise<void>; stop: () => void }>((ok, no) => { const heard: string[] = [], q = https.request(`https://${AT}${native ? '/v1' : ''}/events?page=${page}`, { rejectUnauthorized: false, agent: false, headers: native ? { authorization: `Bearer ${cookie}` } : { cookie } }, (r) => { r.on('error', () => {}); r.on('data', (x) => heard.push(String(x))); ok({ heard, over: new Promise((done) => r.on('close', () => done())), stop: () => q.destroy() }); }); q.on('error', no); q.end(); });
 const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(f()); };
 
 test('only private addresses are used', () => {
@@ -47,7 +67,7 @@ test('a device is added once with a code, asks for things, and is cut off when r
   // other web pages cannot use the device's sign-in, and another name for this computer is refused
   assert.equal((await post('/api/look', 'page-one-1', '[]', { origin: 'https://evil.example' })).status, 403); assert.equal((await post('/api/look', 'page-one-1', '[]', { host: 'evil.example' })).status, 421); assert.equal((await ask('/api/look', { method: 'POST', body: '[]', headers: { cookie: `${cookie}x`, 'x-trellis-page': 'page-one-1' } })).status, 401);
   // a page that lost its connection comes back to the same place
-  one.stop(); await one.over; const back = await listen(cookie, 'page-one-1'); await until(() => back.heard.join('').includes('again')); assert.ok(back.heard.join('').includes('"fresh":false')); assert.equal(tells.length, 2);
+  one.stop(); await one.over; const back = await listen(cookie, 'page-one-1'); await until(() => back.heard.join('').includes('Selected project only')); assert.ok(back.heard.join('').includes('"fresh":false')); assert.equal(tells.length, 2);
   // after Trellis starts again the device is still known
   d.close(); await back.over; d = make(); await until(() => existsSync(join(dir, 'devices', 'list.json'))); for (let i = 0; i < 100; i++) { if (await ask('/me').then(() => true, () => false)) break; await new Promise((r) => setTimeout(r, 20)); }
   assert.equal((await ask('/me', { headers: { cookie } })).text, '{"name":"My phone"}');
@@ -69,6 +89,104 @@ test('over Tailscale a device reaches Trellis through its own Tailscale device, 
   d.tailscale.signOut(); await until(() => state().state === 'sign-in'); d.tailscale.turn(false); assert.equal(state().state, 'off'); d.close(); d = make(); assert.equal(state().state, 'off');
 });
 
+test('iOS has a separate one-use invitation, authenticated project commands, reconnect and immediate access controls', async () => {
+  const browser = (await d.add()).link!;
+  const link = (await d.add('ios')).link!, url = new URL(link.invitation!.url), fields = new URLSearchParams(url.hash.slice(1));
+  assert.equal(url.protocol, 'trellis:'); assert.equal(url.hostname, 'join');
+  assert.equal(fields.get('v'), '1'); assert.equal(fields.get('until'), String(link.until));
+  assert.deepEqual(fields.getAll('at'), [`https://${AT}`]);
+  assert.equal(fields.get('pin'), new X509Certificate(readFileSync(join(dir, 'devices', 'certificate.pem'))).fingerprint256.replaceAll(':', '').toLowerCase());
+  assert.equal(fields.get('code'), link.code); assert.equal(link.ways.length, 0);
+  assert.equal((await join_(browser.code)).status, 403);
+  assert.equal((await join_(link.code)).status, 403);
+  assert.equal((await ask('/v1/info')).text, '{"version":1}');
+  const post = (path: string, data: unknown, headers = {}) => ask('/v1/' + path, { native: true, method: 'POST', body: JSON.stringify(data), headers: { 'content-type': 'application/json', ...headers } });
+  const request = { name: 'Personal iPad', code: link.code, kind: 'tablet' };
+  assert.equal((await post('pair', request, { origin: `https://${AT}` })).status, 403);
+  assert.equal((await post('pair', request, { cookie: 'a=1' })).status, 403);
+  assert.equal((await post('pair', { code: browser.code })).status, 403);
+  const joined = await post('pair', request); assert.equal(joined.status, 201); assert.equal(joined.cookie, '');
+  const { id, token } = JSON.parse(joined.text); assert.ok(token.startsWith(id + '.'));
+  assert.equal((await post('pair', request)).status, 403);
+  assert.ok(!readFileSync(join(dir, 'devices', 'list.json'), 'utf8').includes(token.split('.')[1]));
+  const page = 'ios-page-1', headers = { authorization: `Bearer ${token}`, 'x-trellis-page': page };
+  const me = () => ask('/v1/me', { headers });
+  assert.equal((await ask('/me', { headers: { cookie: `trellis=${token}` } })).status, 401);
+  assert.equal((await ask('/v1/me', { headers: { authorization: headers.authorization + 'x' } })).status, 401);
+  assert.equal((await post('projects', {}, headers)).status, 409);
+  const session = await listen(token, page, true);
+  await until(() => session.heard.join('').includes('"fresh":true'));
+  const info = d.view().list.find((x) => x.id === id)!;
+  assert.equal(info.kind, 'tablet'); assert.equal(info.client, 'ios'); assert.deepEqual(info.activeRoutes, ['network']);
+  const count = calls.length;
+  for (const path of ['editDevice', 'devices', 'api/removeDevice', 'approve', 'run', 'stop', 'message']) assert.equal((await post(path, {}, headers)).status, 400);
+  assert.equal((await post('message', { text: 'Missing project' }, headers)).status, 400);
+  assert.equal((await post('stop', { project: 'project-B', id: null }, headers)).status, 409);
+  assert.equal((await post('text', { project: 'project-A', id: 'one', which: 'folder' }, headers)).status, 400);
+  assert.equal(calls.length, count);
+  for (const [path, data, expected] of [
+    ['text', { id: 'one', which: 'draft' }, ['read', 'one', 'draft']],
+    ['text', { id: 'one', which: '2' }, ['read', 'one', 2]],
+    ['projects', {}, ['all']], ['open', { folder: 'Example' }, ['openAt', 'Example']],
+    ['message', { text: 'Review' }, ['say', 'Review', null]], ['run', { ids: ['one'] }, ['go', ['one']]],
+    ['approve', { id: 'one', sha: 'draft', reason: '' }, ['approve', 'one', 'draft', '', null]],
+    ['stop', { id: null }, ['stop', null]],
+  ] as const) {
+    assert.equal((await post(path, { ...data, project: 'project-A' }, headers)).status, 200);
+    assert.deepEqual(calls.at(-1), expected);
+  }
+  const summary = JSON.parse((await post('projects', {}, headers)).text).value[0].view;
+  assert.deepEqual(summary.project.chat, []);
+  assert.deepEqual(summary.states, project.states);
+  assert.equal(summary.project.events, undefined);
+  const detail = JSON.parse((await post('open', { folder: 'Example' }, headers)).text).value;
+  assert.equal(detail.project.chat[0].text, 'Selected project only');
+  assert.equal(detail.project.coordinator, undefined);
+  const tell = tells.at(-1)!;
+  tell('talk', { text: 'Overview conversation' });
+  tell('all', cards);
+  tell('changed', project);
+  tell('changed', null);
+  await until(() => session.heard.join('').includes('event: changed\ndata: null'));
+  const stream = session.heard.join('');
+  assert.ok(!stream.includes('Overview conversation'));
+  assert.ok(stream.includes(JSON.stringify(summary)));
+  assert.ok(stream.includes(JSON.stringify(detail)));
+  session.stop(); await session.over;
+  const back = await listen(token, page, true);
+  await until(() => back.heard.join('').includes('"fresh":false'));
+  const keep = await d.add(); // leave a second listener user while testing paused responses
+  assert.equal((await post('pair', { code: keep.link!.code })).status, 403);
+  const web = await join_(keep.link!.code);
+  assert.equal(web.status, 201);
+  assert.equal((await ask('/v1/me', { headers: { authorization: 'Bearer ' + cookieOf(web).slice(8) } })).status, 401);
+  d.edit(id, { name: ' Travel\n tablet ' }); assert.equal(JSON.parse((await me()).text).name, 'Travel tablet');
+  assert.throws(() => d.edit(id, { name: ' ' }), Plain);
+  d.edit(id, { paused: true }); await back.over;
+  assert.ok(back.heard.join('').includes('paused')); assert.equal((await me()).status, 403);
+  d.close(); d = make(); await until(() => d.view().routes.some((r) => r.listening));
+  assert.equal((await me()).status, 403); d.edit(id, { paused: false });
+  assert.equal(JSON.parse((await me()).text).name, 'Travel tablet');
+  assert.equal((await post('projects', {}, headers)).status, 409);
+  d.remove(id); assert.equal((await me()).status, 401);
+  d.remove(d.view().list[0]!.id);
+});
+
+test('native routes react to Tailscale appearing and disappearing, and require TLS on the tunnel', async () => {
+  const at = join(dir, 'devices', 'tailscale', 'state');
+  d.tailscale.turn(true); await until(() => d.view().tailscale.state === 'sign-in');
+  await d.add('ios');
+  const routes = () => new URLSearchParams(new URL(d.view().link!.invitation!.url).hash.slice(1)).getAll('at');
+  writeFileSync(join(at, 'signed'), ''); await until(() => routes().length === 2);
+  assert.deepEqual(routes(), [`https://${AT}`, 'https://100.99.1.2:80']);
+  const info = (secure: boolean) => new Promise<number>((resolve, reject) => {
+    const options = { hostname: '127.0.0.1', port: Number(readFileSync(join(at, 'port'), 'utf8')), path: '/v1/info', headers: { host: '100.99.1.2:80' }, agent: false as const, rejectUnauthorized: false };
+    (secure ? https : http).get(options, (r) => { r.resume(); resolve(r.statusCode!); }).on('error', reject);
+  });
+  assert.equal(await info(false), 403); assert.equal(await info(true), 200);
+  d.tailscale.turn(false); await until(() => routes().length === 1); d.stop();
+});
+
 test('existing browser records without client metadata remain usable and can be paused', async () => {
   const web = await join_((await d.add()).link!.code, 'Old browser'), cookie = cookieOf(web);
   d.close();
@@ -78,7 +196,7 @@ test('existing browser records without client metadata remain usable and can be 
   d = make();
   await until(() => d.view().routes.some((r) => r.listening));
   assert.equal((await ask('/me', { headers: { cookie } })).status, 200);
-  assert.equal(d.view().list[0]!.paused, false);
+  assert.equal(d.view().list[0]!.client, 'browser');
   d.edit(id, { paused: true });
   await until(() => !d.view().routes.some((r) => r.listening));
   await assert.rejects(ask('/me', { headers: { cookie } }));

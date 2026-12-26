@@ -50,6 +50,7 @@
 .device-routes b { color: var(--ink); margin-inline-end: 5px; }
 .device-routes code + code { margin-inline-start: 8px; }
 .pair > .row.pair-top { justify-self: stretch; justify-content: space-between; }
+.pair > img.companion-qr { width: 260px; max-width: calc(100vw - 100px); padding: 16px; }
 .pair-top .seg { flex-wrap: wrap; }
 .pair-time { color: var(--mut); font-variant-numeric: tabular-nums; }
 .pair > .tailscale-sec, .pair > div:not([class]):nth-child(2) { grid-column: 1 / -1; }
