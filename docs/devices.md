@@ -5,7 +5,7 @@ Your Mac runs the project. A paired device lets you follow progress, send a mess
 | What you have | Where to start |
 | --- | --- |
 | A phone, tablet, or computer with a browser | [Connect in a browser](#connect-in-a-browser). Safari on iPhone and iPad works without the companion. |
-| The separate Trellis test app for iPhone or iPad | [Pair the native preview](#pair-an-iphone-or-ipad-with-the-native-preview) with Trellis for Mac 0.2.4 or later. |
+| Trellis Companion on iPhone or iPad | [Pair the native preview](#pair-an-iphone-or-ipad-with-the-native-preview) with Trellis for Mac 0.2.7 or later for the shared workspace. |
 
 The [website demo](https://trellisatelier.com/#workflows) uses sample responses. To reach your own projects, start in **Settings → Devices → Add a device** on your Mac.
 
@@ -21,15 +21,17 @@ The browser supports file uploads and draft review. Manage sign-ins, service key
 
 ## Pair an iPhone or iPad with the native preview
 
-The companion is a separate test build. If you don’t have it, use the browser steps above.
+Trellis Companion is available through internal TestFlight. If you don’t have it, use the browser steps above.
+
+**Trellis Companion 0.1.0 build 4** requires Trellis for Mac 0.2.7 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
 
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
-2. In the Trellis app on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
+2. In Trellis Companion on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
 3. Check the Mac address, choose a device name, and confirm pairing. Allow local network access when prompted. The companion verifies the Mac’s certificate and saves its pairing in Keychain.
-4. Open a project to view steps, review checks, or chat with the coordinator. The app can approve eligible drafts after verifying the displayed content.
-5. With Trellis 0.2.6 for Mac and the internal TestFlight preview 0.1.0 build 2, use **+** to create a project or the paperclip to add files. Review the proposed workflow in Steps or Chat. Open an individual step to supply an input, inspect evidence, request a revision or choose sources. Use the Mac for complex approvals or overriding checks.
+4. Choose **All projects** to open a project or **Trellis** to create one. Use the paperclip to add files and the microphone to dictate. On iPhone, tap the clock icon to view conversation history.
+5. Open a step to review a draft, check evidence, request changes or approve the result. Use the monitor icon to manage the connection.
 
-On a compatible Mac build, the project’s **Activity** tab shows its log and AI decisions. Use **Manage** to change who approves work. AI approval can start work immediately. Switching to manual leaves running steps and per-step auto-approval settings in place. Open a timed step to extend its current try by 30 minutes.
+The older TestFlight build 2 can still pair with this release. Its project and approval controls differ from the shared workspace.
 
 The preview remembers one Mac and reconnects when you return. To change Macs, choose **Forget this Mac** in the companion and remove the pairing from the previous Mac too.
 
@@ -72,7 +74,17 @@ trellis://join#v=1&pin=<sha256>&code=<one-use-code>&until=<unix-ms>&at=https%3A%
 - Send **one** `POST /v1/pair` with `{"code":"…","name":"My iPad","kind":"tablet"}`. Use `phone` for an iPhone. The 32-byte random code uses unpadded base64url, is case-sensitive, and has the same lifetime and attempt limit as a browser code. Switching between browser and app invitations invalidates the previous code. Changing networks refreshes the displayed routes.
 - HTTP 201 returns `{version,id,name,token,routes}`. Save the opaque token and pin in Keychain and keep the routes for reconnect. Only the hash of the secret is persisted by Trellis. If the response was lost, inspect Devices and remove the incomplete pairing before starting again.
 
-Use `Authorization: Bearer <token>` after pairing. Native calls never carry cookies or an Origin header. Use `Content-Type: application/json` for every POST except the binary upload described below. `GET /v1/me` returns the current `{version,id,name,routes}` for a paired client. Refresh cached routes on reconnect, retaining the verified pin.
+Use `Authorization: Bearer <token>` after pairing. Native calls never carry cookies or an Origin header. Use `Content-Type: application/json` for every POST except the binary upload described below. `GET /v1/me` returns the current `{version,features,id,name,routes}` for a paired client. Refresh cached routes on reconnect, retaining the verified pin.
+
+### Shared iOS workspace
+
+The bundled web UI requires `web-ui-v1` in the `features` array of `GET /v1/me`. Keep the pairing when this feature is missing and prompt for a Mac update. Use the same native authorization, TLS pin and `X-Trellis-Page` header for all three routes.
+
+- Open `GET /v1/web/events` and wait for `hello`. The stream sends the browser’s full `ready`, `changed`, `all` and `talk` events, plus `access` on revocation.
+- Send a JSON argument array to `POST /v1/web/api/<method>`. This uses the browser’s remote permissions and response format, including `$bytes` for binary values.
+- Send an attachment to `POST /v1/web/file` as `application/octet-stream` with the percent-encoded filename in `X-Name`. The Mac accepts up to 50 MB and returns a reference for the current page.
+
+The shared workspace and original companion have separate project sessions even if they supply the same page ID. The remaining endpoints describe the original companion.
 
 ### Open a session and use a project
 
@@ -94,7 +106,7 @@ HTTP 200 wraps results in `{"value":…}`. A successful operation with no result
 
 ### Optional workspace commands
 
-New hosts include `"features":["workspace"]` in `/v1/me`. If absent, use the base commands above. Each request needs the same bearer credential and page ID. Include the open project’s ID as `project` except for the upload and creation requests. Use the digest from the displayed proposal or document. After a 409, refresh and review the current content before deciding again.
+Check for `workspace` in the `features` array of `/v1/me`. If absent, use the base commands above. Each request needs the same bearer credential and page ID. Include the open project’s ID as `project` except for the upload and creation requests. Use the digest from the displayed proposal or document. After a 409, refresh and review the current content before deciding again.
 
 | POST path | Additional fields or body | Result |
 | --- | --- | --- |

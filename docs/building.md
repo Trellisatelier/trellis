@@ -7,12 +7,12 @@ To use the Mac app, [install the signed release or Homebrew cask](../README.md#g
 Use an Apple silicon Mac with macOS 14 or later, Git, [Node.js 24](https://nodejs.org/), and npm. For a reproducible build of the current release, use a clean checkout of its tag.
 
 ```sh
-git clone --branch v0.2.6 https://github.com/Trellisatelier/trellis.git
+git clone --branch v0.2.7 https://github.com/Trellisatelier/trellis.git
 cd trellis
 npm ci
 ```
 
-For ongoing development, clone the repository without `--branch v0.2.6` and work from `main`. Run `npm run dev` for live reloading. To create and open a local app, run the following commands.
+For ongoing development, clone the repository without `--branch v0.2.7` and work from `main`. Run `npm run dev` for live reloading. To create and open a local app, run the following commands.
 
 ```sh
 npm run app
@@ -58,7 +58,7 @@ Set `TRELLIS_APP` to the executable inside a packaged app to test that build, fo
 
 ### Refresh the product tour
 
-Capture each release in its own directory so GitHub readers get fresh images. For 0.2.6, run `node test/tour.ts docs/images/0.2.6` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
+Capture each release in its own directory so GitHub readers get fresh images. For 0.2.7, run `node test/tour.ts docs/images/0.2.7` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
 
 Review the captures for clipping and private information. Update the image paths in `README.md` to use the new directory. Copy the same files to `assets/` in [trellis-web](https://github.com/Trellisatelier/trellis-web) and update the version, image URLs, tour descriptions, and Research demo together. The device map is captured separately.
 

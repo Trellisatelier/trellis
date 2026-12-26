@@ -60,6 +60,29 @@ test('native companion pairs from Settings and approves only the open project’
     assert.match(String(hello), /event: hello/);
     stream.resume();
     await w.until("document.querySelector('.devs')?.innerText.includes('Review iPad')");
+
+    // A shared renderer and the original companion can use the same page ID independently.
+    await post('web/api/start', [], 409);
+    const shared = https.get('https://' + at + '/v1/web/events', { headers, ca, agent: false });
+    const [web] = await once(shared, 'response') as [IncomingMessage];
+    assert.equal(web.statusCode, 200);
+    let messages = '';
+    web.on('data', (chunk) => { messages += chunk; });
+    try {
+      const start = (await post('web/api/start', [])).value;
+      assert.equal(start.view.folder, grant.folder);
+      assert.ok(start.agents.length);
+      assert.equal((await post('web/api/all', [])).value.length, 2);
+      assert.equal((await post('web/api/openAt', [school.folder])).value.project.id, school.project.id);
+      assert.equal((await post('web/api/read', ['report', 'draft'])).value, text);
+      for (const method of ['devices', 'addDevice', 'pickFolder', 'connect', 'constructor']) {
+        assert.match((await post('web/api/' + method, [])).error, /only be done at the computer/);
+      }
+      await post('web/api/all', {}, 400);
+      await post('web/file', {}, 415);
+      assert.match(messages, /event: ready/);
+    } finally { web.destroy(); }
+
     assert.equal((await post('projects', {})).value.length, 2);
     const { value: view } = await post('open', { folder: school.folder });
     const step = { project: view.project.id, id: 'report' };

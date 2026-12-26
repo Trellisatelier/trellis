@@ -42,7 +42,7 @@ type Answer = { status: number; text: string; cookie: string; headers: Record<st
 const ask = (path: string, o: { native?: boolean; method?: string; body?: string; headers?: Record<string, string> } = {}) => new Promise<Answer>((ok, no) => { const q = https.request(`https://${AT}${path}`, { method: o.method ?? 'GET', rejectUnauthorized: false, agent: false, headers: { ...(o.method === 'POST' && !o.native ? { origin: `https://${AT}` } : {}), ...o.headers } }, (r) => { let text = ''; r.on('data', (x) => { text += x; }); r.on('end', () => ok({ status: r.statusCode!, text, cookie: String(r.headers['set-cookie'] ?? ''), headers: r.headers })); }); q.on('error', no); q.end(o.body); });
 const join_ = (code: string, name = 'Phone') => ask('/join', { method: 'POST', body: JSON.stringify({ code, name }) }), cookieOf = (a: Answer) => a.cookie.split(';')[0]!;
 /** Listens as a page does. */
-const listen = (cookie: string, page: string, native = false) => new Promise<{ heard: string[]; over: Promise<void>; stop: () => void }>((ok, no) => { const heard: string[] = [], q = https.request(`https://${AT}${native ? '/v1' : ''}/events?page=${page}`, { rejectUnauthorized: false, agent: false, headers: native ? { authorization: `Bearer ${cookie}` } : { cookie } }, (r) => { r.on('error', () => {}); r.on('data', (x) => heard.push(String(x))); ok({ heard, over: new Promise((done) => r.on('close', () => done())), stop: () => q.destroy() }); }); q.on('error', no); q.end(); });
+const listen = (cookie: string, page: string, native: boolean | 'shared' = false) => new Promise<{ heard: string[]; over: Promise<void>; stop: () => void }>((ok, no) => { const heard: string[] = [], q = https.request(`https://${AT}${native === 'shared' ? '/v1/web' : native ? '/v1' : ''}/events?page=${page}`, { rejectUnauthorized: false, agent: false, headers: native ? { authorization: `Bearer ${cookie}` } : { cookie } }, (r) => { r.on('error', () => {}); r.on('data', (x) => heard.push(String(x))); ok({ heard, over: new Promise((done) => r.on('close', () => done())), stop: () => q.destroy() }); }); q.on('error', no); q.end(); });
 const until = async (f: () => boolean) => { for (let i = 0; i < 200 && !f(); i++) await new Promise((r) => setTimeout(r, 10)); assert.ok(f()); };
 
 test('only private addresses are used', () => {
@@ -154,6 +154,11 @@ test('iOS has a separate one-use invitation, authenticated project commands, rec
   assert.equal(info.kind, 'tablet'); assert.equal(info.client, 'ios'); assert.deepEqual(info.activeRoutes, ['network']);
   const count = calls.length;
   assert.ok(JSON.parse((await me()).text).features.includes('workspace'));
+  assert.ok(JSON.parse((await me()).text).features.includes('web-ui-v1'));
+  assert.equal((await post('web/api/start', [], headers)).status, 409, 'the compact stream does not authorize a shared page');
+  assert.equal((await post('web/api/start', [], { ...headers, cookie: 'a=1' })).status, 403);
+  assert.equal((await post('web/api/start', [], { ...headers, origin: 'https://' + AT })).status, 403);
+  assert.equal((await ask('/v1/web/events', { headers: { 'x-trellis-page': page } })).status, 401);
   assert.equal((await post('file', {}, headers)).status, 415);
   const binary = { 'content-type': 'application/octet-stream', 'x-name': 'sample.txt' };
   assert.equal((await ask('/v1/file', { native: true, method: 'POST', headers: binary, body: 'x' })).status, 401);
@@ -212,13 +217,26 @@ test('iOS has a separate one-use invitation, authenticated project commands, rec
   assert.equal((await ask('/v1/me', { headers: { authorization: 'Bearer ' + cookieOf(web).slice(8) } })).status, 401);
   d.edit(id, { name: ' Travel\n tablet ' }); assert.equal(JSON.parse((await me()).text).name, 'Travel tablet');
   assert.throws(() => d.edit(id, { name: ' ' }), Plain);
-  d.edit(id, { paused: true }); await back.over;
+  const shared = await listen(token, page, 'shared');
+  await until(() => shared.heard.join('').includes('"fresh":true'));
+  tells.at(-1)!('talk', { text: 'Overview conversation' });
+  await until(() => shared.heard.join('').includes('Overview conversation'));
+  assert.equal((await ask('/v1/web/file', { native: true, method: 'POST', headers: { ...headers, ...binary }, body: 'x' })).status, 200);
+  d.edit(id, { paused: true }); await Promise.all([back.over, shared.over]);
+  assert.ok(shared.heard.join('').includes('paused'));
+  assert.equal((await post('web/api/start', [], headers)).status, 403);
   assert.ok(back.heard.join('').includes('paused')); assert.equal((await me()).status, 403);
   d.close(); d = make(); await until(() => d.view().routes.some((r) => r.listening));
   assert.equal((await me()).status, 403); d.edit(id, { paused: false });
   assert.equal(JSON.parse((await me()).text).name, 'Travel tablet');
   assert.equal((await post('projects', {}, headers)).status, 409);
-  d.remove(id); assert.equal((await me()).status, 401);
+  assert.equal((await post('web/api/start', [], headers)).status, 409);
+  const resumed = await listen(token, page, 'shared');
+  await until(() => resumed.heard.join('').includes('"fresh":true'));
+  d.remove(id); await resumed.over;
+  assert.ok(resumed.heard.join('').includes('removed'));
+  assert.equal((await post('web/api/start', [], headers)).status, 401);
+  assert.equal((await me()).status, 401);
   d.remove(d.view().list[0]!.id);
 });
 

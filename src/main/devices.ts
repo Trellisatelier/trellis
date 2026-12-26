@@ -232,6 +232,10 @@ export class Devices {
   private async handle(q: IncomingMessage, r: ServerResponse, w: Way) {
     const path = (q.url ?? '/').split('?')[0]!, host = (q.headers.host ?? '').toLowerCase();
     const native = path.startsWith('/v1/'), client = native ? 'ios' : 'browser';
+    // The bundled iOS renderer uses browser-shaped payloads over the pinned native connection.
+    // Keep its seats separate from the original companion, even with the same device and page ID.
+    const shared = path.startsWith('/v1/web/'), compact = native && !shared;
+    const upload = path === '/file' || path === '/v1/file' || path === '/v1/web/file';
     const send = (status: number, value: unknown, more = {}) => void r.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...more }).end(pack(value));
     r.setHeader('x-content-type-options', 'nosniff'); r.setHeader('referrer-policy', 'no-referrer'); r.setHeader('x-frame-options', 'DENY');
     const hosts = this.hosts(w).map((h) => native && w.how === 'tailscale' ? `${h}:80` : h);
@@ -241,7 +245,7 @@ export class Devices {
       // Native requests never carry ambient browser credentials, even on the private tunnel.
       if (!('encrypted' in q.socket && q.socket.encrypted) || q.headers.origin !== undefined || q.headers.cookie !== undefined) return send(403, {});
       if (path === '/v1/info' && q.method === 'GET') return send(200, { version });
-      if (path === '/v1/file') {
+      if (upload) {
         if (q.headers['content-type'] !== 'application/octet-stream') return send(415, {});
       } else if (q.method === 'POST' && !/^application\/json(?:;|$)/i.test(q.headers['content-type'] ?? '')) return send(415, {});
     } else {
@@ -279,16 +283,16 @@ export class Devices {
     const device = this.who(q, client);
     if (!device) return send(401, {});
     if (device.paused) return send(403, { error: 'paused' });
-    if (q.method === 'GET' && path === (native ? '/v1/me' : '/me')) return send(200, native ? { version, features: ['workspace'], id: device.id, name: device.name, routes: this.routes() } : { name: device.name });
+    if (q.method === 'GET' && path === (native ? '/v1/me' : '/me')) return send(200, native ? { version, features: ['workspace', 'web-ui-v1'], id: device.id, name: device.name, routes: this.routes() } : { name: device.name });
     const at = String(q.headers['x-trellis-page'] ?? new URLSearchParams(q.url?.split('?')[1]).get('page') ?? '');
     if (!/^[\w-]{8,40}$/.test(at)) return send(400, {});
-    const key = `${device.id} ${at}`, page = this.pages.get(key);
-    if (path === (native ? '/v1/events' : '/events') && q.method === 'GET') return this.events(w.how, r, device, key);
+    const key = `${device.id} ${shared ? 'web ' : ''}${at}`, page = this.pages.get(key);
+    if (path === (shared ? '/v1/web/events' : native ? '/v1/events' : '/events') && q.method === 'GET') return this.events(w.how, r, device, key, compact);
     if (q.method !== 'POST') return send(404, {});
     if (!page) return send(409, {});
     // A paused or forgotten device can lose its seat while a request is in flight.
     const active = () => this.pages.get(key) === page;
-    if (path === '/file' || path === '/v1/file') {
+    if (upload) {
       let name = ''; try { name = decodeURIComponent(String(q.headers['x-name'] ?? '')); } catch { return send(400, {}); }
       const data = await body(q, native ? 50_000_000 : 100_000_000);
       if (!active()) return send(409, {});
@@ -296,31 +300,31 @@ export class Devices {
     }
     let args: unknown; try { args = JSON.parse(String(await body(q, 5_000_000))); } catch (e) { if (e instanceof Plain) throw e; return send(400, {}); }
     if (!active()) return send(409, {});
-    const browserMethod = /^\/api\/([a-zA-Z]+)$/.exec(path)?.[1];
-    if (!native && !browserMethod) return send(404, {});
-    const call = native ? command(path, args) : browserMethod && Array.isArray(args) && { method: browserMethod, args };
+    const browserMethod = /^\/api\/([a-zA-Z]+)$/.exec(shared ? path.slice('/v1/web'.length) : path)?.[1];
+    if (!compact && !browserMethod) return send(404, {});
+    const call = compact ? command(path, args) : browserMethod && Array.isArray(args) && { method: browserMethod, args };
     if (!call) return send(400, { error: 'Unknown command or invalid fields.' });
     if ('project' in call && call.project !== page.client.project) return send(409, {});
     if ('matches' in call && call.matches && (!page.client.current || !call.matches(page.client.current))) return send(409, {});
-    if (native && call.method === 'history') {
+    if (compact && call.method === 'history') {
       const current = page.client.current;
       return current ? send(200, { value: companionHistory(current) }) : send(409, {});
     }
-    if (native && call.method === 'create') {
+    if (compact && call.method === 'create') {
       const coordinator = page.client.coordinator;
       if (!coordinator) return send(200, { error: 'Connect models from two companies in Settings on your Mac first.' });
       call.args[0] = { ...call.args[0] as object, coordinator };
     }
     const result = await page.client.call(call.method, call.args);
     if (!active()) return send(409, {});
-    if (native && !result.error && (call.method === 'all' || call.method === 'openAt' || call.method === 'create')) {
+    if (compact && !result.error && (call.method === 'all' || call.method === 'openAt' || call.method === 'create')) {
       return send(200, { value: companionValue(call.method === 'all' ? 'all' : 'changed', result.value) });
     }
     return send(200, result);
   }
 
   /** What happens is told to the page as it happens. If the connection breaks, the page comes back to the same place. */
-  private events(route: DeviceRoute, r: ServerResponse, device: Saved, key: string) {
+  private events(route: DeviceRoute, r: ServerResponse, device: Saved, key: string, compact: boolean) {
     let page = this.pages.get(key);
     const fresh = !page;
     if (!page) {
@@ -330,7 +334,7 @@ export class Devices {
         route, device: device.id,
         client: this.o.open((channel, value) => {
           if (!made.out) return;
-          const payload = device.client === 'ios' ? companionValue(channel, value) : value;
+          const payload = compact ? companionValue(channel, value) : value;
           if (payload !== undefined) made.out.write(`event: ${channel}\ndata: ${pack(payload)}\n\n`);
         }),
       };
