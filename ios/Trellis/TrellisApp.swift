@@ -25,6 +25,7 @@ extension Color {
                 }
                 switch session.phase {
                 case .unpaired, .pairing: PairView()
+                case .consent: DataSharingView()
                 case .online: EmptyView()
                 default: ConnectionView()
                 }
@@ -56,6 +57,27 @@ extension Color {
                 if phase == .active { session.foreground() }
                 if phase == .background { session.background() }
             }
+        }
+    }
+}
+
+private struct DataSharingView: View {
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Mark().frame(width: 42, height: 42)
+                Text("Allow AI processing?").font(.largeTitle.bold())
+                Text("Trellis Companion sends messages, dictated text you submit and files you choose to your paired Mac.")
+                Text("To answer questions and run project steps, your Mac can send this content and project inputs to the AI services you configure, such as OpenAI, Anthropic or Google. Their own data policies apply.")
+                Text("Review your providers on the Mac before continuing. Only share material you have permission to use. To stop future access from this device, choose Forget this Mac in Mac connection.")
+                    .foregroundStyle(.secondary)
+                Link("Privacy Policy", destination: CompanionUpdates.privacy)
+                Button("Allow and continue") { session.allowAIProcessing() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                ForgetButton()
+            }.frame(maxWidth: 480).padding(28).frame(maxWidth: .infinity)
         }
     }
 }

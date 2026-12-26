@@ -78,7 +78,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   entry('updates-app', 'updates', 'App updates', 'Check for newer stable Trellis releases and see how to update safely', kw`update|updates|version|upgrade|release|releases|homebrew|brew|dmg|latest|new version|check for updates`),
 ];
 
-const companionUpdates = entry('updates-app', 'updates', 'Trellis Companion updates', 'Check for updates in TestFlight and see installed versions', kw`iphone|ipad|ios|build|beta|automatic updates|upgrade|release|latest|mac`);
+const companionUpdates = entry('updates-app', 'updates', 'Trellis Companion updates', 'Check for updates in the App Store and see installed versions', kw`iphone|ipad|ios|build|appstore|app store|store|app|automatic updates|upgrade|release|latest|mac`);
 const QUICK_IDS = ['look-theme', 'look-size', 'look-motion', 'look-language', 'agents-defaults', 'folders-home'];
 
 export type SettingsSearchResult = {

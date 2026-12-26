@@ -1,9 +1,8 @@
 import SwiftUI
 
-// Apple decides which builds this tester can install. The same link opens Apple's
-// TestFlight instructions in Safari if the TestFlight app isn't installed.
 enum CompanionUpdates {
-    static let testFlight = URL(string: "https://testflight.apple.com/v1/app/6852337401")!
+    static let appStore = URL(string: "https://apps.apple.com/app/id6852337401")!
+    static let privacy = URL(string: "https://trellisatelier.com/companion-privacy.html")!
     static let installed: String = {
         let bundle = Bundle.main
         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -19,19 +18,19 @@ struct CompanionUpdateLink: View {
 
     var body: some View {
         Button {
-            openURL(CompanionUpdates.testFlight) { accepted in failed = !accepted }
+            openURL(CompanionUpdates.appStore) { accepted in failed = !accepted }
         } label: {
             VStack(spacing: 4) {
-                Label("Check in TestFlight", systemImage: "arrow.up.forward.app")
+                Label("View in App Store", systemImage: "arrow.up.forward.app")
                 Text("Trellis Companion \(CompanionUpdates.installed)")
                     .font(.footnote).foregroundStyle(Color.primary)
             }
             .frame(minHeight: 44)
         }
-        .alert("Couldn’t open TestFlight", isPresented: $failed) {
+        .alert("Couldn’t open the App Store", isPresented: $failed) {
             Button("OK") {}
         } message: {
-            Text("Open TestFlight and select Trellis Companion to check for updates.")
+            Text("Search the App Store for Trellis Companion to check for updates.")
         }
     }
 }

@@ -118,7 +118,9 @@ struct Transport: Sendable {
 
     func refresh(_ saved: Pairing) async throws -> (Pairing, Set<String>) {
         let record: Record = try await fetch("me")
-        return (try record.pairing(pin: saved.pin, previous: saved.token), Set(record.features ?? []))
+        var current = try record.pairing(pin: saved.pin, previous: saved.token)
+        current.allowsAIProcessing = saved.allowsAIProcessing
+        return (current, Set(record.features ?? []))
     }
 
     func upload(_ url: URL) async throws -> String {

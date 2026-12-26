@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 @MainActor @Observable final class Session {
-    enum Phase: Equatable { case unpaired, pairing, connecting, online, paused, offline, locked, update }
+    enum Phase: Equatable { case unpaired, pairing, consent, connecting, online, paused, offline, locked, update }
     private(set) var phase = Phase.unpaired
     // A resumed seat keeps the same web view, including unfinished edits and scroll position.
     private(set) var renderer: UUID?
@@ -28,7 +28,10 @@ import Observation
         active = true
         #if DEBUG && TRELLIS_TEST && targetEnvironment(simulator)
         if phase == .unpaired, let link = ProcessInfo.processInfo.environment["TRELLIS_TEST_INVITATION"] {
-            task = Task { await pair(link, name: "Simulator", tablet: false) }
+            task = Task {
+                await pair(link, name: "Simulator", tablet: false)
+                allowAIProcessing()
+            }
             return
         }
         #endif
@@ -95,6 +98,16 @@ import Observation
         reconnect()
     }
 
+    func allowAIProcessing() {
+        guard phase == .consent else { return }
+        do {
+            guard var saved = try store.read() else { phase = .unpaired; return }
+            saved.allowsAIProcessing = true
+            try store.save(saved)
+            reconnect()
+        } catch { phase = .locked }
+    }
+
     func reconnect() {
         guard phase != .pairing else { return }
         disconnect()
@@ -103,6 +116,11 @@ import Observation
             let identifier = String(saved.token.prefix(36))
             profile = identifier == "00000000-0000-0000-0000-000000000000" ? nil : UUID(uuidString: identifier)
             device = saved.name
+            guard saved.allowsAIProcessing == true else {
+                clearRenderer()
+                phase = .consent
+                return
+            }
             phase = .connecting
             let ticket = epoch
             task = Task { await maintain(saved, ticket: ticket) }

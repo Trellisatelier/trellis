@@ -20,7 +20,7 @@ export const ios = handler && {
   opened: () => handler.postMessage({ action: 'opened' }),
   connection: () => handler.postMessage({ action: 'connection' }),
   companionVersion: () => handler.postMessage({ action: 'companionVersion' }),
-  openTestFlight: () => handler.postMessage({ action: 'openTestFlight' }),
+  openAppStore: () => handler.postMessage({ action: 'openAppStore' }),
   visit: (url: string) => handler.postMessage({ action: 'visit', url }),
   share: (name: string, text: string) => handler.postMessage({ action: 'share', name, text }),
   async preview(file: Blob, picture: boolean) {

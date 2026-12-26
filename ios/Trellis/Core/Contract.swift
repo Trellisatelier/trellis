@@ -79,4 +79,6 @@ struct Pairing: Codable, Sendable {
     let pin: String
     let name: String
     let routes: [URL]
+    // Older pairings require the same disclosure as new ones.
+    var allowsAIProcessing: Bool?
 }

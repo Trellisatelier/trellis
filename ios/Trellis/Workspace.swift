@@ -50,6 +50,7 @@ struct Workspace: View {
                         LabeledContent("This device", value: session.device)
                         Button("Reconnect") { session.showConnection = false; session.reconnect() }
                         CompanionUpdateLink()
+                        Link("Privacy Policy", destination: CompanionUpdates.privacy)
                         ForgetButton()
                     }
                     .navigationTitle("Mac connection")
@@ -212,7 +213,7 @@ private struct Renderer: UIViewRepresentable {
                 case "opened": owner.tools.opened = true
                 case "connection": session.showConnection = true
                 case "companionVersion": return (CompanionUpdates.installed, nil)
-                case "openTestFlight": try await visit(CompanionUpdates.testFlight)
+                case "openAppStore": try await visit(CompanionUpdates.appStore)
                 case "visit":
                     guard let url = URL(string: body["url"] ?? "") else { throw CompanionError.invalidLink }
                     try await visit(url)

@@ -91,6 +91,7 @@ struct PairView: View {
                         Text("a pairing link").foregroundStyle(.secondary)
                     }.padding(.top, 18)
                     CompanionUpdateLink().padding(.top, 24)
+                    Link("Privacy Policy", destination: CompanionUpdates.privacy).frame(minHeight: 44)
                 }
             }
             .multilineTextAlignment(.center).frame(maxWidth: 410).padding(24)

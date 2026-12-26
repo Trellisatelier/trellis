@@ -33,7 +33,13 @@ private final class MemoryStore: PairingStore {
         let store = MemoryStore()
         let client = Session(store: store)
         client.foreground()
-        try await client.pair(raw, name: "Test iPhone", tablet: false)
+        await client.pair(raw, name: "Test iPhone", tablet: false)
+        guard client.phase == .consent, client.renderer == nil, store.record?.allowsAIProcessing != true else { throw Failure.badAction }
+        client.background()
+        client.foreground()
+        guard client.phase == .consent else { throw Failure.badAction }
+        client.allowAIProcessing()
+        guard store.record?.allowsAIProcessing == true else { throw Failure.badAction }
         try await wait { client.phase == .online }
         guard let id = client.renderer else { throw Failure.missingData }
         var events: [String] = []

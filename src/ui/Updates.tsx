@@ -1,4 +1,4 @@
-// TestFlight manages Companion builds. Only the desktop app can install a Mac release.
+// The App Store manages Companion releases. Only the desktop app can install a Mac release.
 import { useEffect, useState } from 'react';
 import { spoken } from '../shared/words.ts';
 import type { InstallMethod, UpdateCheckResult, UpdateInfo, UpdateInstallState } from '../shared/types.ts';
@@ -49,7 +49,7 @@ function CompanionUpdates({ highlightedId, device }: UpdatesProps & { device: No
   const check = async () => {
     setOpening(true);
     setFailed(false);
-    try { await device.openTestFlight(); }
+    try { await device.openAppStore(); }
     catch { setFailed(true); }
     finally { setOpening(false); }
   };
@@ -62,10 +62,10 @@ function CompanionUpdates({ highlightedId, device }: UpdatesProps & { device: No
           <h2>Trellis Companion</h2>
           <p className="g">{version === null ? 'Reading version information…' : version ? `Installed on this device · ${version}` : 'Version unavailable'}</p>
         </div>
-        <button type="button" className="b k" disabled={opening} onClick={check}>{opening ? 'Opening…' : 'Check in TestFlight'}</button>
+        <button type="button" className="b k" disabled={opening} onClick={check}>{opening ? 'Opening…' : 'View in App Store'}</button>
       </div>
-      {failed && <p className="err" role="alert">Couldn’t open TestFlight. Open it manually and select Trellis Companion.</p>}
-      <p>In TestFlight, tap Update if a new build is available. Turn on Automatic Updates there to install future builds automatically.</p>
+      {failed && <p className="err" role="alert">Couldn’t open the App Store. Search for Trellis Companion in the App Store.</p>}
+      <p>Tap Update on the App Store page if a newer version is available.</p>
     </section>
     <section className="set-card upd-state">
       <h2>{mac ? `Trellis for Mac ${mac}` : 'Trellis for Mac'}</h2>

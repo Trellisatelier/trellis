@@ -21,9 +21,9 @@ The browser supports file uploads and draft review. Manage sign-ins, service key
 
 ## Pair an iPhone or iPad with the native preview
 
-Trellis Companion is available through internal TestFlight. If you don’t have it, use the browser steps above.
+Look for [Trellis Companion on the App Store](https://apps.apple.com/app/id6852337401). If the app is unavailable, use the browser steps above.
 
-**Trellis Companion 0.1.0 build 5** requires Trellis for Mac 0.2.7 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
+**Trellis Companion 1.0** requires Trellis for Mac 0.2.7 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
 
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
 2. In Trellis Companion on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
@@ -31,9 +31,9 @@ Trellis Companion is available through internal TestFlight. If you don’t have 
 4. Choose **All projects** to open a project or **Trellis** to create one. Use the paperclip to add files and the microphone to dictate. On iPhone, tap the clock icon to view conversation history.
 5. Open a step to review a draft, check evidence, request changes or approve the result. Use the monitor icon to manage the connection.
 
-The older TestFlight build 2 can still pair with this release. Its project and approval controls differ from the shared workspace.
+Open **Settings → Updates → View in App Store** to check for newer versions. See the [Companion privacy policy](https://trellisatelier.com/companion-privacy.html) for details on data sharing.
 
-The preview remembers one Mac and reconnects when you return. To change Macs, choose **Forget this Mac** in the companion and remove the pairing from the previous Mac too.
+The app remembers one Mac and reconnects when you return. To change Macs, choose **Forget this Mac** in the companion and remove the pairing from the previous Mac too.
 
 ## Manage access
 
