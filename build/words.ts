@@ -85,7 +85,7 @@ const read = (f: string) => readFileSync(join(ROOT, 'src', f), 'utf8'), files = 
 /** Every text that can be translated. */
 export function texts(): string[] {
   const told = [...files('engine').filter((f) => !/template|skills\.ts|overview|coordinator/.test(f)), ...files('main').filter((f) => /api|devices|voice\.ts/.test(f)), 'agents/agent.ts', 'agents/claude.ts', 'agents/codex.ts', 'shared/plan.ts', 'shared/who.ts'];
-  return [...new Set([...files('ui').flatMap((f) => translate(read(f), f).keys), ...told.flatMap((f) => toldBy(read(f), f)), ...TEMPLATES.flatMap((x) => [x.name, x.says, x.lacks ?? '']), ...MORE])].filter((k) => k.trim() && k.length < 500);
+  return [...new Set([...files('ui').flatMap((f) => translate(read(f), f).keys), ...told.flatMap((f) => toldBy(read(f), f)), ...TEMPLATES.flatMap((x) => [x.name, x.prompt, x.says, x.lacks ?? '']), ...MORE])].filter((k) => k.trim() && k.length < 500);
 }
 export const gaps = (s: string) => [...s.matchAll(/\{\d+\}/g)].map((m) => m[0]).sort().join();
 export const wordsPlugin = () => ({ name: 'words', enforce: 'pre' as const, transform(code: string, id: string) { const f = id.split('?')[0]!; return /\/src\/ui\/[^/]+\.tsx?$/.test(f) ? { code: translate(code, f).code, map: null } : undefined; } });

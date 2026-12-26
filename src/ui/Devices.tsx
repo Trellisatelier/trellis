@@ -130,9 +130,9 @@ function Pair({ how, setHow, link, t, act, doing, highlighted }: { how: DeviceRo
       <h2>{way.qr ? 'Scan this with the camera of the other device' : 'Enter the code in your browser'}</h2>
       <p>{way.qr ? 'Or open this address there, and write the code' : 'Open this address and enter the code'} <b className="code">{link.code.slice(0, 4)} {link.code.slice(4)}</b></p>
       <p className="addr">{way.url.replace(/\/#.*/, '')}</p>
-      {way.plain !== way.url && <p className="g">Alternate address <span className="addr">{way.plain.replace(/\/#.*/, '')}</span></p>}
-      <p className={link.come === 'no' ? 'why' : 'why come'} role="status">{link.come === 'page' ? <><b>A device has opened the page.</b> Press Connect there.</> : link.come === 'reached' ? <><b>A device has reached this computer.</b> {how === 'network' && ' Its browser now warns about the certificate, because this computer made it itself. On an iPhone press Show Details, then visit this website. In Chrome press Advanced, then Proceed.'}</>
-        : <><b>Nothing has arrived from another device yet.</b> {how === 'network' ? <>Some networks keep devices apart. <button className="lk" onClick={() => choose('tailscale')}>Connect from anywhere instead</button></> : 'If the page does not open there, check that its Tailscale app is on and signed in to the same account.'}</>}</p>
+      {way.alternatives.map((address) => <p key={address} className="g">Alternate address <span className="addr">{address}</span></p>)}
+      <p className={way.opened ? 'why come' : 'why'} role="status">{way.opened ? <><b>A device has opened the page.</b> Press Connect there.</>
+        : <><b>Waiting for the pairing page to open on the other device.</b> {how === 'network' ? <>Some networks keep devices apart. <button className="lk" onClick={() => choose('tailscale')}>Connect from anywhere instead</button></> : 'If the page does not open there, check that its Tailscale app is on and signed in to the same account.'}</>}</p>
       <p className="g">{how === 'network' ? 'Both devices must be on the same network. Continue past a warning only if the address is exactly the one above.' : 'The other device needs the Tailscale app. Tailscale encrypts the connection, although the browser may say “not secure”.'}</p>
     </div>}
     {target && <p className="g">This private link works once. Anyone who uses it can read projects, start work and approve results.</p>}

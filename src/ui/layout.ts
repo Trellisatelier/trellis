@@ -7,6 +7,12 @@ export type Node = { id: string; left: number; top: number; stretch: number; del
 export type Weave = { width: number; height: number; /** Room for one column, in percent. */ gap: number; strands: Strand[]; nodes: Node[] };
 
 const WIDTH = 1400, ROW = 125, PORT = 17, BEND = 190;
+const columnWidth = (cols: number) => cols ? Math.min(1220 / cols, 560) : WIDTH;
+/** Leave room for a bend even when the workflow has many narrow columns. */
+function bend(a: number, b: number): [number, number] {
+  const inset = (b - a) * 0.3;
+  return [Math.max(a + Math.min(50, inset), b - 52 - BEND), b - Math.min(52, inset)];
+}
 
 /** Columns that several projects share, so that their items line up. */
 export type Grid = { col: (id: string) => number; cols: number };
@@ -34,9 +40,9 @@ export function both(before: Step[], after: Step[]): Step[] {
 
 /** Strands pass a step on the side where there is room: above it, or below it in the narrow band, where names stand above. */
 export function weave(steps: Step[], below = false, grid?: Grid): Weave {
-  const at = spots(steps, grid), all = Object.values(at), cols = grid?.cols ?? Math.max(...all.map((p) => p.col)), rows = Math.max(1, ...all.map((p) => p.lane));
-  const gapX = cols ? Math.min(1220 / cols, 560) : 0, X = (c: number) => WIDTH / 2 + (c - cols / 2) * gapX;
-  const gap = (c: number): [number, number] => [Math.max(X(c - 1) + 50, X(c) - 52 - BEND), X(c) - 52];
+  const at = spots(steps, grid), all = Object.values(at), cols = grid?.cols ?? Math.max(0, ...all.map((p) => p.col)), rows = Math.max(1, ...all.map((p) => p.lane));
+  const gapX = columnWidth(cols), X = (c: number) => WIDTH / 2 + (c - cols / 2) * gapX;
+  const gap = (c: number) => bend(X(c - 1), X(c));
   const strands: Strand[] = [], nodes: Node[] = [], passing: { col: number; lane: number; from: string }[] = [];
   /** A step that opens many files is taller, and its words stand further from its middle. */
   const tall = steps.map((s) => ({ ...at[s.id]!, half: (Math.max(0, s.needs.length - 1) * PORT) / ROW / 2 }));
@@ -70,7 +76,7 @@ export function weave(steps: Step[], below = false, grid?: Grid): Weave {
     });
     nodes.push({ id: s.id, left: (X(me.col) / WIDTH) * 100, top: (Y(me.lane) / height) * 100, stretch: (Math.max(0, ways.length - 1) * PORT / height) * 100, delay: me.col * 0.16 });
   }
-  return { width: WIDTH, height, gap: ((gapX || WIDTH) / WIDTH) * 100, strands, nodes };
+  return { width: WIDTH, height, gap: (gapX / WIDTH) * 100, strands, nodes };
 }
 
 /** The same picture with every step where the person put it. Strands leave to the right and arrive from the left, and go around the steps between. In the narrow band (below) the steps fill its height, and if they would cover each other there, Trellis places them. */
@@ -92,15 +98,18 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
   /** The nearest height at which a strand can run from a to b, clear of these steps and of strands from elsewhere. */
   const lane = (a: number, b: number, y: number, from: string, all: Dot[], room = 50) => {
     const ok = (l: number, far: number) => !all.some((p) => Math.abs(p.y - l) < far + p.half) && !passing.some((p) => p.from !== from && p.a < b && p.b > a && Math.abs(p.y - l) < 25);
-    const l = ok(y, room) ? y : Array.from({ length: 80 }, (_, i) => y + (Math.floor(i / 2) + 1) * 31.25 * ((i % 2 === 0) === below ? 1 : -1)).find((n) => n > -out && n < height + out && ok(n, room + 6)) ?? y;
+    const tries = ok(y, room) ? [] : Array.from({ length: 80 }, (_, i) => y + (Math.floor(i / 2) + 1) * 31.25 * ((i % 2 === 0) === below ? 1 : -1));
+    const l = tries.find((n) => n >= 0 && n <= height && ok(n, room + 6)) ?? tries.find((n) => n > -out && n < height + out && ok(n, room + 6)) ?? y;
     passing.push({ a, b, y: l, from }); return l;
   };
+  const gapX = columnWidth(Math.max(0, ...Object.values(spots(steps)).map((p) => p.col)));
+  const clearance = Math.min(50, gapX * 0.4);
   const routes = steps.map((s) => ({ s, me: at[s.id]!, ways: s.needs.map((from) => {
-    const a = at[from]!, me = at[s.id]!, bends: { after: number; x: number; y: number }[] = [], ahead = me.x - a.x > 60; let y = a.y, after = a.x;
+    const a = at[from]!, me = at[s.id]!, bends: { after: number; x: number; y: number }[] = [], ahead = me.x - a.x > Math.min(60, gapX * 0.8); let y = a.y, after = a.x;
     if (ahead) {
-      const groups: Dot[][] = []; for (const p of dots.filter((p) => p.x > a.x + 30 && p.x < me.x - 30).sort((m, n) => m.x - n.x)) { const last = groups.at(-1); if (last && p.x - last.at(-1)!.x < 70) last.push(p); else groups.push([p]); }
+      const groups: Dot[][] = []; for (const p of dots.filter((p) => p.x > a.x + Math.min(30, clearance) && p.x < me.x - Math.min(30, clearance)).sort((m, n) => m.x - n.x)) { const last = groups.at(-1); if (last && p.x - last.at(-1)!.x < Math.min(70, gapX * 0.9)) last.push(p); else groups.push([p]); }
       for (const g of groups) {
-        const x = g[0]!.x, end = g.at(-1)!.x, l = lane(x - 50, end + 50, y, from, g); if (l !== y) bends.push({ after, x, y: (y = l) }); after = end;
+        const x = g[0]!.x, end = g.at(-1)!.x, l = lane(x - clearance, end + clearance, y, from, g); if (l !== y) bends.push({ after, x, y: (y = l) }); after = end;
       }
     }
     return { from, a, y, after, bends, ahead, back: ahead ? 0 : lane(me.x - 60, a.x + 60, (a.y + me.y) / 2, from, dots.filter((p) => p.x > me.x - 60 && p.x < a.x + 60), 34) };
@@ -113,7 +122,7 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
         if (!w.ahead) { // it turns around, runs back between the steps, and turns again, with its threads side by side
           const r = w.a.x + 24, l = me.x - 24, m = w.back - t, e = to + t, p = turn(y + t, m), q = turn(m, e); return `${d}H${n(r)}C${n(r + p)} ${n(y + t)} ${n(r + p)} ${n(m)} ${n(r)} ${n(m)}H${n(l)}C${n(l - q)} ${n(m)} ${n(l - q)} ${n(e)} ${n(l)} ${n(e)}H${n(me.x)}`;
         }
-        for (const b of [...w.bends, { after: w.after, x: me.x, y: to }]) { const g = b.x - b.after, p = Math.max(b.after + Math.min(50, g * 0.3), b.x - 52 - BEND), q = b.x - Math.min(52, g * 0.3), m = (p + q) / 2, u = Math.abs(b.y - y) < 0.05 ? t : -t; d += `H${n(p)}C${n(m)} ${n(y + t)} ${n(m)} ${n(b.y + u)} ${n(q)} ${n(b.y + u)}`; y = b.y; t = u; }
+        for (const b of [...w.bends, { after: w.after, x: me.x, y: to }]) { const [p, q] = bend(b.after, b.x), m = (p + q) / 2, u = Math.abs(b.y - y) < 0.05 ? t : -t; d += `H${n(p)}C${n(m)} ${n(y + t)} ${n(m)} ${n(b.y + u)} ${n(q)} ${n(b.y + u)}`; y = b.y; t = u; }
         return `${d}H${n(me.x)}`;
       };
       strands.push({ from: w.from, to: s.id, threads: [-2, -1, 0, 1, 2].map((j) => thread(j * 3.1)), casing: thread(0), length: Math.round((Math.abs(me.x - w.a.x) + Math.abs(to - w.a.y) + 300 + (w.ahead ? 0 : 2 * Math.abs(w.back - w.a.y)) + w.bends.length * 2 * ROW) * 2.4) });
@@ -121,5 +130,5 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
     const left = (me.x / WIDTH) * 100, beside = dots.filter((p) => p !== me && Math.abs(p.y - me.y) < height * (below ? 0.25 : 0.09)).map((p) => (Math.abs(p.x - me.x) / WIDTH) * 100);
     nodes.push({ id: s.id, left, top: (me.y / height) * 100, stretch: ((2 * me.half) / height) * 100, delay: left / 60, room: Math.max(7, Math.min(40, 2 * Math.min(left, 100 - left) + 4, ...beside)) });
   }
-  return { width: WIDTH, height, gap: 40, strands, nodes };
+  return { width: WIDTH, height, gap: (gapX / WIDTH) * 100, strands, nodes };
 }

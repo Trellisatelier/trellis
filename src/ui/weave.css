@@ -57,20 +57,20 @@ path.fl { stroke: var(--spark); stroke-width: 2.6; stroke-linecap: round; stroke
 .many .nd.on small, .many .nd.off small { display: none; }
 .many .nd > b { font-size: 13px; bottom: calc(100% + 4px); }
 .many .nd > span { top: calc(100% + 3px); }
-/* a change that is not saved. New strands look as the person chose, in the color of whoever makes the result. The dashed step at their end says they are new, so they are dashed only between two steps that are there already. Dotted is cut */
-.base .new .th { stroke: var(--sp); stroke-width: 1.5; } .base .new.alone .th { stroke-dasharray: 9 6; }
+/* New steps carry their own badge. Only a new link between existing steps needs a dashed strand. */
+.base .new.alone .th { stroke: var(--sp); stroke-width: 1.5; stroke-dasharray: 9 6; }
 .base .cut .th { stroke: var(--mut); stroke-dasharray: 1.5 7; stroke-linecap: round; stroke-width: 1.8; }
 .nd.new > i { border: 2px dashed var(--c); } .nd.new > b { color: var(--ink); }
 .nd.cut > i { border: 2px dotted var(--mut); background: var(--bg); box-shadow: none; } .nd.cut > b { text-decoration: line-through; color: var(--mut); }
 /* how the person wants strands and steps to look */
 :root:is([data-strand=solid], [data-strand=fine]) .th path { opacity: 0; } :root:is([data-strand=solid], [data-strand=fine]) .th path:nth-child(3) { opacity: 1; }
-[data-strand=solid] .th path:nth-child(3) { stroke-width: 9; } [data-strand=solid] .base :where(:not(.new)) > .th path:nth-child(3) { stroke-width: 4; } [data-strand=solid] .band .th path:nth-child(3) { stroke-width: 3.6; } [data-strand=solid] path.fl { stroke-width: 3.2; }
+[data-strand=solid] .th path:nth-child(3) { stroke-width: 9; } [data-strand=solid] .base :where(:not(.new.alone)) > .th path:nth-child(3) { stroke-width: 4; } [data-strand=solid] .band .th path:nth-child(3) { stroke-width: 3.6; } [data-strand=solid] path.fl { stroke-width: 3.2; }
 [data-strand=fine] .th path:nth-child(3) { stroke-width: 2.6; } [data-strand=fine] .band .th path:nth-child(3) { stroke-width: 1.8; }
 [data-info=names] .nd small { display: none; }
 [data-motion=calm] .nd > i::after { animation-duration: 4.5s; } [data-motion=calm] :is(path.fl, .kl path) { animation-duration: 9s; } [data-motion=off] path.fl { display: none; }
 /* on a light stage a bead of the strand's own color moves along it */
-[data-tone=light] path.fl { stroke: var(--sp); stroke-width: 4.6; } [data-tone=light] .band path.fl { stroke-width: 3.4; } [data-tone=light] :is(.st, .new) .th { stroke-width: 1.7; }
-[data-tone=light]:not([data-strand=solid], [data-strand=fine]) :is(.st, .new) .th path:nth-child(even) { opacity: .78; }
+[data-tone=light] path.fl { stroke: var(--sp); stroke-width: 4.6; } [data-tone=light] .band path.fl { stroke-width: 3.4; } [data-tone=light] :is(.st, .new.alone) .th { stroke-width: 1.7; }
+[data-tone=light]:not([data-strand=solid], [data-strand=fine]) :is(.st, .new.alone) .th path:nth-child(even) { opacity: .78; }
 /* what a change would run along; and a finished project, which glows slowly */
 .map .st.spread { visibility: visible; } .st.spread .th { stroke: var(--ac); stroke-dasharray: 9 6; stroke-dashoffset: 0; stroke-width: 2; transition: none; } .st.spread .th path { opacity: 0; } .st.spread .th path:nth-child(3) { opacity: 1; }
 .whole .st .th { animation: glow 7s ease-in-out infinite; } @keyframes glow { 50% { opacity: .62; } } [data-motion=calm] .whole .st .th { animation-duration: 14s; } [data-motion=off] .whole .st .th { animation: none; }

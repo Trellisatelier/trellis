@@ -20,7 +20,6 @@ import { Sheet, type How, type Tab } from './Sheet.tsx';
 import { active, pastTense, status, teamBreakdown, type Status } from './status.ts';
 import { ActivityLog, Notices, type NoticeOpen } from './Tries.tsx';
 import { StepList, Weave, type Home } from './Weave.tsx';
-import './screens.css';
 import { hue, leads } from '../shared/who.ts';
 import { Pilot } from './Pilot.tsx';
 
@@ -183,12 +182,13 @@ export function App() {
     : { text: fresh ? last.who === 'app' ? said(last.text) : last.text : facts.text, actions: [...(plan ? [{ label: 'See the proposed plan', go: talk }] : []), ...(fresh && shown && !facts.actions.some((a) => a.is === 'read') ? [{ label: `Open ${shown.name}`, go: () => openStep(shown.id) }] : []), ...facts.actions] };
   const next = plan ? outcome(view!, plan.plan!.changes).steps : null, isNew = !!id && !!next?.some((s) => s.id === id) && !p!.steps.some((s) => s.id === id), proposed = !open || open.kind === 'talk' || isNew ? next : null,
     shape: ProjectView | null = view && next && proposed ? { ...view, project: { ...view.project, steps: next }, states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
+  const previewPlaces = proposed ? plan?.plan?.places : undefined;
   const adding: Entry[] = [{ label: 'Add a step', go: () => show({ kind: 'add' }) }, ...(all.length > 1 ? [{ label: 'Bring in a result', go: () => show({ kind: 'bring' }) }] : [])];
   const rest: Entry[] = [...(elsewhere ? adding : []), { label: 'Project folder', go: () => show({ kind: 'files' }) }, { label: 'Activity log', go: () => show({ kind: 'activity' }) }];
   const menu = (at: string | null, home?: Home): Entry[] => {
     const s = p?.steps.find((x) => x.id === at), busyStep = !!s && ['working', 'checking'].includes(view!.states[s.id]!), done = !!s && !!p!.versions[s.id]?.length;
-    const places: Entry[] = home ? [null, ...(s ? [{ label: 'Move to its default position', off: !home.one, go: () => home.one!() }] : []), { label: 'Move all to their default positions', off: !home.all, go: () => home.all!() }] : [];
-    if (!s) return [...adding, ...places];
+    const places: Entry[] = home ? [null, ...(at ? [{ label: 'Move to its default position', off: !home.one, go: () => home.one!() }] : []), { label: 'Move all to their default positions', off: !home.all, go: () => home.all!() }] : [];
+    if (drawn || !s) return [...adding, ...places];
     return [{ label: 'Open', go: () => openStep(s.id) }, { label: 'Rename', text: s.name, off: busyStep, go: (name) => act(() => app.change([{ do: 'change', id: s.id, set: { name } }])) }, ...(s.kind === 'agent' || (s.goal && !done) ? [{ label: 'Edit instructions', off: busyStep, go: () => show({ kind: 'edit', id: s.id }) }] : []), { label: 'Add a step that uses this', go: () => show({ kind: 'add', using: s.id }) }, ...(done && !elsewhere ? [{ label: 'Show in folder', go: () => act(() => app.show(s.id)) }] : []), ...places, null, { label: 'Remove step from plan…', off: busyStep, go: () => show({ kind: 'step', id: s.id, remove: true }) }];
   };
 
@@ -350,7 +350,7 @@ export function App() {
           </div>
         </div>}
         {listView ? !phone && listView
-          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave places={p.places} menu={preview ? undefined : drawn ? () => adding : menu} onMove={phone || sheet || drawn ? undefined : (x) => act(() => app.arrange(x))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
+          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave key={view.folder} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu} onMove={phone || sheet || preview ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
         {sheet}
         {phone && sheet && open?.kind !== 'talk' ? (error && <p className="err lost" role="alert">{error}</p>) :
         <footer className={sheet ? 'foot solo' : 'foot'}>

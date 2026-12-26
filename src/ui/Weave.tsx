@@ -86,7 +86,10 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   const put = (to: Places | null) => { setTrial(to); void onMove!(to).then(() => setTrial(null)); }, stop = () => { drag.current = null; setTrial(null); };
   /** Where everything stands in the window now, so that nothing else moves when the first step is moved. */
   const measure = (node: HTMLElement) => {
-    const wv = node.parentElement!, map = wv.parentElement!, css = getComputedStyle(map), box = map.getBoundingClientRect(), r = wv.getBoundingClientRect(), top = box.top + parseFloat(css.paddingTop), tall = box.bottom - parseFloat(css.paddingBottom) - top;
+    const wv = node.parentElement!, map = wv.parentElement!, css = getComputedStyle(map), box = map.getBoundingClientRect(), r = wv.getBoundingClientRect(), top = box.top + parseFloat(css.paddingTop);
+    if (kept) return { wide: r.width, tall: r.height, from: { ...kept, at: Object.fromEntries(w.nodes.map((n) => [n.id, spot(n.left / 100, n.top / 100)])) } };
+    // The legend and horizontal scrollbar take space outside the drawing area.
+    const tall = map.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom) - (wv.nextElementSibling?.getBoundingClientRect().height ?? 0);
     return { wide: r.width, tall, from: { h: Math.min(10_000, Math.max(50, (tall * w.height) / r.height)), ...(many ? { many: true as const } : {}), at: Object.fromEntries(w.nodes.map((n) => [n.id, spot(n.left / 100, (r.top + (n.top / 100) * r.height - top) / tall)])) } };
   };
   const shift = (from: Places, id: string, dx: number, dy: number): Places => { const p = from.at[id]!; return { ...from, at: { ...from.at, [id]: spot(p.x + dx, p.y + dy) } }; };

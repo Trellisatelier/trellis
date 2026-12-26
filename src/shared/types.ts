@@ -104,7 +104,7 @@ export type Message = {
   /** The exact model that answered. */
   model?: string;
   /** A proposal. It changes nothing until you approve it, and only one can be open. */
-  plan?: { changes: Change[]; state: 'open' | 'approved' | 'declined' | 'old'; /** The model that approved it in your place. */ by?: string };
+  plan?: { changes: Change[]; /** Preview layout. Omitted inherits the project, null restores automatic placement. */ places?: Places | null; state: 'open' | 'approved' | 'declined' | 'old'; /** The model that approved it in your place. */ by?: string };
   /** In the conversation about all projects: suggestions, and where to go. */
   shares?: Share[];
   there?: { folder: string; name: string; step?: string; item?: string };
@@ -337,8 +337,8 @@ export type DeviceInfo = {
   client: DeviceClient; kind: DeviceKind; lastRoute?: DeviceRoute; activeRoutes: DeviceRoute[];
 };
 export type DeviceLink = {
-  client: DeviceClient; code: string; until: number; come: 'no' | 'reached' | 'page';
-  ways: { how: DeviceRoute; url: string; plain: string; qr: string }[];
+  client: DeviceClient; code: string; until: number;
+  ways: { how: DeviceRoute; url: string; alternatives: string[]; qr: string; opened: boolean }[];
   invitation?: { url: string; qr: string };
 };
 export type DevicesView = {
@@ -457,7 +457,7 @@ export type Api = {
   /** Pulls or refreshes relevant details from website links already saved in a user-provided step card and saves a new version. */
   enhanceStep(id: string): Promise<{ count: number; warnings: string[] }>;
   /** Where the steps stand on the map. Null lets Trellis place them again. */
-  arrange(places: Places | null): Promise<void>;
+  arrange(places: Places | null, message?: string): Promise<void>;
   /** Does again everything that was made from an older version of this item. With words, the coordinator is first asked whether the plan still fits. */
   restart(id: string, words: string | null): Promise<void>;
   putBack(id: string): Promise<void>;

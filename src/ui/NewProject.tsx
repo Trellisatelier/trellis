@@ -29,7 +29,7 @@ export function NewProject({ agents, coordinator, asked, onMade, onOpen, onAgent
     <main className="page"><div className="cen start">
       <Knot /><h1>What do you want to find out or make?</h1>
       <div className="gb big">
-        <textarea id="question" aria-label="What you want to find out or make" rows={3} value={question} placeholder="Describe it in your own words" readOnly={making} onChange={(e) => setQuestion(e.target.value)} onKeyDown={onEnter(send)} />
+        <textarea id="question" aria-label="What you want to find out or make" rows={3} value={question} placeholder={plan ? said(plan.prompt) : 'Describe it in your own words'} readOnly={making} onChange={(e) => setQuestion(e.target.value)} onKeyDown={onEnter(send)} />
         {files.length > 0 && <div className="chips">{files.map((f) => <span key={f} className="chip">{name(f)}<button className="x" aria-label={`Remove ${name(f)}`} onClick={() => setFiles(files.filter((x) => x !== f))}>×</button></span>)}</div>}
         <div className="row">
           <button type="button" className="mic" aria-label="Attach files" title="Attach files: PDF, text, CSV, LaTeX or pictures" onClick={() => attempt(async () => { const f = await app.pickFiles(); setFiles((x) => [...new Set([...x, ...f])]); })}><Clip /></button><span className="sp" />
@@ -38,7 +38,7 @@ export function NewProject({ agents, coordinator, asked, onMade, onOpen, onAgent
       </div>
       {error && <p className="err" role="alert">{error}</p>}
       <div className="tpl" role="group" aria-label="How to plan it">{[{ id: '', name: 'Let the coordinator plan it' }, ...TEMPLATES].map((t) => <button key={t.id} className="tog" aria-pressed={ready === t.id} onClick={() => setReady(t.id)}>{said(t.name)}</button>)}</div>
-      <p className="g">{plan ? `${plan.says}.` : 'The coordinator reads what you wrote and proposes the steps.'} {alone ? 'An AI then approves the plan and makes every later decision in your place. It says why each time, and you can take over at any time.' : 'No work starts until you approve.'}</p>
+      <p className="g">{plan ? said(plan.says) : 'The coordinator reads what you wrote and proposes the steps.'} {alone ? 'An AI then approves the plan and makes every later decision in your place. It says why each time, and you can take over at any time.' : 'No work starts until you approve.'}</p>
       <label className="alone"><input type="checkbox" checked={alone} onChange={(e) => setAlone(e.target.checked)} />Let AI make every decision</label>
       <p className="g save"><span>{folder ? `Saved in ${place(folder)}` : home && `Saved in a new folder in ${place(home)}`}</span><button className="lk here" onClick={() => attempt(async () => { const f = await app.pickFolder(); if (f) setFolder(f); })}>Change</button></p>
     </div></main>

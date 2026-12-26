@@ -198,7 +198,7 @@ function checked(c: StepSettings): StepSettings {
 }
 
 /** The id each new step will have, by the id it has in the proposal. */
-function idsOf(steps: Step[], changes: Change[], used: string[] = []): Map<string, string> {
+export function idsOf(steps: Step[], changes: Change[], used: string[] = []): Map<string, string> {
   const ids = new Map<string, string>();
   for (const c of changes) if (c.do === 'add') {
     if (ids.has(c.id)) throw new Plain('Two new steps have the same id.');

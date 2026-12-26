@@ -236,3 +236,43 @@ test('whatever is on the map can get another name, and nothing has to be done ag
   const s = make(); s.approve('report', drafted(s, 'It rose.'), ''); s.change([{ do: 'change', id: 'question', set: { name: '  Our   question ' } }]);
   assert.deepEqual([s.step('question').name, s.step('question').file, s.state('report')], ['Our question', 'Question.md', 'accepted']); assert.throws(() => s.change([{ do: 'change', id: 'question', set: { name: ' ' } }]), /Give the step a name/); assert.throws(() => s.change([{ do: 'change', id: 'question', set: { name: 'report' } }]), /already an item called/);
 });
+
+test('preview positions belong to the open plan and follow a renamed step on approval', () => {
+  const s = make(), original = { h: 300, at: { question: { x: 0.2, y: 0.3 } } };
+  s.arrange(original);
+  const propose = () => s.tell({ who: 'coordinator', text: 'Add an outline', plan: { state: 'open', changes: [{ do: 'add', id: 'x', set: step({ name: 'Outline' }) }] } });
+  const first = propose(), point = { x: 0.7, y: 0.9 }, moved = { h: 400, at: { outline: point } };
+  s.arrange(moved, first.id);
+  assert.deepEqual(s.project.places, original);
+  assert.equal(s.project.steps.length, 2);
+  s.decide(first.id, false);
+  assert.deepEqual(s.project.places, original);
+  assert.equal(first.plan?.places, undefined);
+  const second = propose();
+  s.arrange(moved, second.id);
+  const third = propose();
+  assert.throws(() => s.arrange(moved, second.id), /changed/);
+  assert.equal(second.plan?.places, undefined);
+  s.arrange(moved, third.id);
+  s.amend(third.id, [{ do: 'change', id: 'outline', set: { name: 'Structure' } }]);
+  const reopened = Store.open(s.folder);
+  assert.deepEqual(reopened.project.chat.at(-1)?.plan?.places?.at.structure, point);
+  reopened.decide(third.id, true);
+  assert.deepEqual(Store.open(s.folder).project.places, { h: 400, at: { structure: point } });
+  const reset = reopened.tell({ who: 'coordinator', text: 'Rename', plan: { state: 'open', changes: [{ do: 'change', id: 'report', set: { name: 'Paper' } }] } });
+  reopened.arrange(null, reset.id);
+  assert.ok(reopened.project.places);
+  reopened.decide(reset.id, true);
+  assert.equal(reopened.project.places, undefined);
+});
+
+test('preview positions follow the final id when a removed step reserved the name', () => {
+  const s = make();
+  s.change([{ do: 'remove', id: 'report' }]);
+  const plan = s.tell({ who: 'coordinator', text: 'New report', plan: { state: 'open', changes: [{ do: 'add', id: 'a', set: step() }] } });
+  const point = { x: 0.35, y: 0.4 };
+  s.arrange({ h: 200, at: { report: point } }, plan.id);
+  s.decide(plan.id, true);
+  assert.equal(s.project.steps.at(-1)?.id, 'report-2');
+  assert.deepEqual(s.project.places?.at, { 'report-2': point });
+});

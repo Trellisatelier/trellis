@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
-import { amend, apply, coreText, limitOf, newId, open, rulesText, stale } from '../shared/plan.ts';
+import { amend, apply, coreText, idsOf, limitOf, newId, open, rulesText, stale } from '../shared/plan.ts';
 import { optionOf, readChoice, writeChoice } from '../shared/choice.ts';
 import { keepOnly, paperId, paperName, parse, type Found } from '../shared/sources.ts';
 import { library, parseSkill } from './skills.ts';
@@ -52,6 +52,16 @@ const safeLink = (l?: Link) => !l || (SAFE_ID.test(l.step) && /^[a-z0-9-]{1,40}$
 const safeSkill = (k?: SkillRef) => !k || (SAFE_ID.test(k.id) && typeof k.name === 'string' && /^[0-9a-f]{64}$/.test(k.sha));
 const safeFiles = (f: Record<string, string> = {}) => Object.entries(f).every(([name, x]) => SAFE_NAME.test(name.replace(/^figures\//, '')) && /^[0-9a-f]{64}$/.test(x));
 const safePlaces = (p: Places) => p?.h >= 50 && p.h <= 10_000 && !!p.at && typeof p.at === 'object' && Object.values(p.at).every((q) => [q?.x, q?.y].every((n) => typeof n === 'number' && n >= 0 && n <= 1));
+/** A proposed step keeps its position across renames and final id allocation. */
+function layoutFor(places: Places, steps: Step[], oldIds = new Map<string, string>(), newIds = new Map<string, string>()): Places {
+  const previous = new Map([...newIds].map(([key, id]) => [id, oldIds.get(key) ?? id]));
+  const at: Places['at'] = {};
+  for (const id of new Set([...steps.map((s) => s.id), ...newIds.values()])) {
+    const point = places.at[previous.get(id) ?? id];
+    if (point) at[id] = { x: point.x, y: point.y };
+  }
+  return { h: places.h, ...(places.many ? { many: true } : {}), at };
+}
 const safePage = (p?: Section[]) => !p || (Array.isArray(p) && p.every((x) => typeof x?.title === 'string' && typeof x.what === 'string' && ['text', 'list', 'table', 'cards', 'timeline'].includes(x.show)));
 function valid(p: Project): Project {
   const ids = new Set<string>(), files = new Set<string>();
@@ -66,6 +76,7 @@ function valid(p: Project): Project {
   if (p.places && !safePlaces(p.places)) delete p.places; // only the picture, so it never keeps a project from opening
   p.removed ??= []; p.chat ??= []; // projects made before these existed
   if (!Array.isArray(p.removed) || !Array.isArray(p.chat)) throw new Error('shape');
+  for (const m of p.chat) if (m?.plan?.places && !safePlaces(m.plan.places)) delete m.plan.places;
   for (const s of p.removed) { if (!SAFE_ID.test(s.id) || !SAFE_NAME.test(s.file) || ids.has(s.id) || files.has(s.file.toLowerCase()) || !safeSkill(s.skill) || !safeLink(s.link) || !safePage(s.page)) throw new Error('removed'); ids.add(s.id); files.add(s.file.toLowerCase()); }
   if (p.papers && !(Array.isArray(p.papers) && p.papers.every((x) => typeof x?.of === 'string' && SAFE_NAME.test(x.file)))) throw new Error('papers');
   for (const [id, j] of Object.entries(p.jobs ?? {})) if (!SAFE_ID.test(id) || !/^[\w-]{8,60}$/.test(j?.id) || !/^[A-Za-z0-9_][\w.-]*(@[A-Za-z0-9_][\w.-]*)?$/.test(j.host) || !/^(~\/)?[\w.\/-]+$/.test(j.folder) || ![j.options, j.setup, j.note, j.at, j.order].every((x) => typeof x === 'string') || (j.job !== undefined && !/^[\w.;-]{1,40}$/.test(j.job))) throw new Error('job');
@@ -430,8 +441,8 @@ export class Store {
   skill(sha: string): Skill { if (!/^[0-9a-f]{64}$/.test(sha) || !existsSync(this.skillPath(sha))) throw new Plain('The project has no copy of this skill. Choose the skill again.'); return parseSkill(readFileSync(this.skillPath(sha), 'utf8'), sha); }
 
   /** Changes the plan. Everything is checked first, and then it all happens at once. */
-  change(changes: Change[], by?: Decider) {
-    const p = this.project, before = p.steps, after = apply(before, changes, [...p.removed.map((s) => s.id), ...Object.keys(p.versions)]);
+  change(changes: Change[], by?: Decider, places?: Places | null) {
+    const p = this.project, before = p.steps, used = [...p.removed.map((s) => s.id), ...Object.keys(p.versions)], after = apply(before, changes, used);
     // what comes in from another project, or goes again, stands beside a proposed plan and does not end it
     const linked = (id: string) => !!before.find((s) => s.id === id)?.link, aside = changes.every((c) => (c.do === 'remove' ? linked(c.id) : c.do === 'change' && !!c.set.needs && Object.keys(c.set).length === 1 && c.set.needs.concat(before.find((s) => s.id === c.id)?.needs ?? []).every((n, _, all) => linked(n) || all.indexOf(n) !== all.lastIndexOf(n))));
     const running = (id: string) => ['working', 'checking'].includes(p.attempts[id]?.state ?? '');
@@ -451,7 +462,9 @@ export class Store {
       }
     }
     p.steps = after;
-    for (const m of p.chat) if (m.plan?.state === 'open' && !(aside && this.fits(m.plan.changes))) m.plan.state = 'old'; // it was made for the plan as it was
+    if (places) p.places = layoutFor(places, after, idsOf(before, changes), idsOf(before, changes, used));
+    else if (places === null) delete p.places;
+    for (const m of p.chat) if (m.plan?.state === 'open' && !(aside && this.fits(m.plan.changes))) { m.plan.state = 'old'; delete m.plan.places; } // it was made for the plan as it was
     this.save();
   }
 
@@ -470,7 +483,7 @@ export class Store {
   }
 
   tell(m: Omit<Message, 'id' | 'at'>): Message {
-    if (m.plan) for (const o of this.project.chat) if (o.plan?.state === 'open') o.plan.state = 'old';
+    if (m.plan) for (const o of this.project.chat) if (o.plan?.state === 'open') { o.plan.state = 'old'; delete o.plan.places; }
     const full = { id: randomUUID(), at: new Date().toISOString(), ...m };
     this.project.chat.push(full); this.save();
     return full;
@@ -480,7 +493,8 @@ export class Store {
   decide(message: string, yes: boolean, by?: Decider) {
     const plan = this.project.chat.find((m) => m.id === message)?.plan;
     if (plan?.state !== 'open') throw new Plain('The plan has changed since this was proposed. Ask the coordinator again.');
-    if (yes) this.change(plan.changes, by); // marks it as old if it succeeds, and changes nothing if it does not
+    if (yes) this.change(plan.changes, by, plan.places);
+    delete plan.places;
     plan.state = yes ? 'approved' : 'declined'; if (by) plan.by = by.name;
     if (!yes) this.log('you', 'You turned down the proposed plan');
     this.save();
@@ -491,15 +505,25 @@ export class Store {
     const plan = this.project.chat.find((m) => m.id === message)?.plan;
     if (plan?.state !== 'open') throw new Plain('The plan has changed since this was proposed. Ask the coordinator again.');
     const next = amend(this.project.steps, plan.changes, edits); apply(this.project.steps, next, [...this.project.removed.map((s) => s.id), ...Object.keys(this.project.versions)]);
+    if (plan.places) {
+      const steps = this.project.steps;
+      plan.places = layoutFor(plan.places, steps, idsOf(steps, plan.changes), idsOf(steps, next));
+    }
     plan.changes = next; this.save();
   }
 
   /** Lets these models decide, or takes the decisions back. What was decided stays. */
   setPilot(by: Choice[] | null) { if (by) this.project.pilot = { by, since: new Date().toISOString() }; else { delete this.project.pilot; this.flying = false; } this.log('you', by ? 'You let an AI make every decision' : 'You make the decisions again'); this.save(); }
   /** Only the picture changes: no step is out of date because of it. */
-  arrange(places: Places | null) {
+  arrange(places: Places | null, message?: string) {
     if (places && !safePlaces(places)) throw new Error('places');
-    if (places) this.project.places = { h: places.h, ...(places.many ? { many: true } : {}), at: Object.fromEntries(this.project.steps.flatMap(({ id }) => (places.at[id] ? [[id, { x: places.at[id].x, y: places.at[id].y }]] : []))) }; else delete this.project.places;
+    const { steps, chat } = this.project;
+    if (message !== undefined) {
+      const plan = chat.find((m) => m.id === message)?.plan;
+      if (plan?.state !== 'open') throw new Plain('The plan has changed since this was proposed. Ask the coordinator again.');
+      plan.places = places && layoutFor(places, steps, undefined, idsOf(steps, plan.changes));
+    } else if (places) this.project.places = layoutFor(places, steps);
+    else delete this.project.places;
     this.save();
   }
   setCoordinator(c: Choice) { this.project.coordinator = c; this.save(); }

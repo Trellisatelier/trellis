@@ -255,7 +255,7 @@ export function answer(window: () => BrowserWindow | undefined) {
       pilot.allow(s);
     },
     async useMine(id) { await runner.useMine(need(), id); },
-    async arrange(places) { need().arrange(places); },
+    async arrange(places, message) { need().arrange(places, message); },
     async rewrite(id, text) { const s = need(); const enriched = await enrichOnSave(s, id, text); s.rewrite(id, enriched); projects.settle(); },
     async fetchLinks(id, text) {
       const s = need(), step = s.step(id);

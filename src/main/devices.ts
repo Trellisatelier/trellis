@@ -12,6 +12,7 @@ import net from 'node:net';
 import { networkInterfaces, tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
+import { gzipSync } from 'node:zlib';
 import { Plain, type DeviceClient, type DeviceKind, type DeviceLink, type DeviceRoute, type DevicesView } from '../shared/types.ts';
 import { command, companionValue, invitation, version } from './companion.ts';
 import { Tailscale } from './tailscale.ts';
@@ -55,6 +56,7 @@ export class Devices {
   private closed = false;
   private identity?: { key: Buffer; cert: Buffer; pin: string };
   private problem = ''; private name = ''; private watch: NodeJS.Timeout | undefined; private files: Map<string, string> | undefined;
+  private readonly compressed = new Map<string, Buffer>();
   private busy: Promise<void> = Promise.resolve();
 
   constructor(o: Options) {
@@ -70,7 +72,7 @@ export class Devices {
     });
     const routes = this.ways().map((w) => ({ how: w.how, address: w.address, listening: this.open.has(idOf(w)) }));
     const l = this.link;
-    return { list, routes, link: l ? { client: l.client, code: l.code, until: l.until, come: l.come, ways: l.ways, invitation: l.invitation } : null, tailscale: this.tailscale.view(), problem: this.problem };
+    return { list, routes, link: l ? { client: l.client, code: l.code, until: l.until, ways: l.ways, invitation: l.invitation } : null, tailscale: this.tailscale.view(), problem: this.problem };
   }
 
   /** An invitation can be redeemed only by the selected client. Switching replaces it. */
@@ -78,7 +80,7 @@ export class Devices {
     if (this.link) clearTimeout(this.link.timer);
     const code = client === 'ios' ? randomBytes(32).toString('base64url') : Array.from({ length: 8 }, () => LETTERS[randomInt(LETTERS.length)]).join('');
     const ttl = MINUTES * 60_000;
-    this.link = { client, code, until: Date.now() + ttl, wrong: 0, come: 'no', ways: [], timer: setTimeout(() => this.stop(), ttl).unref() };
+    this.link = { client, code, until: Date.now() + ttl, wrong: 0, ways: [], timer: setTimeout(() => this.stop(), ttl).unref() };
     await this.settle();
     if (this.link?.code === code && !this.open.size) { const why = this.problem || 'This computer is not on a network now. Connect it to one and try again.'; this.stop(); throw new Plain(why); }
     return this.view();
@@ -93,15 +95,17 @@ export class Devices {
       if (url !== link.invitation?.url) link.invitation = url ? { url, qr: await qr(url) } : undefined;
       return;
     }
-    const seen = new Set<DeviceRoute>();
-    link.ways = await Promise.all(ways.filter((w) => !seen.has(w.how) && seen.add(w.how)).map(async (w) => {
-      const to = (host: string) => `${w.how === 'network' ? 'https' : 'http'}://${host}${w.port === 80 ? '' : `:${w.port}`}/#${link.code}`;
-      const url = to(w.how === 'network' ? this.name : w.address);
-      return { how: w.how, url, plain: to(w.address), qr: link.ways.find((old) => old.url === url)?.qr ?? await qr(url) };
+    // A .local name may resolve to IPv6 or require multicast DNS. Share the exact
+    // IPv4 listener in the QR and clipboard, keeping the name for returning browsers.
+    link.ways = await Promise.all([...Map.groupBy(ways, (w) => w.how)].map(async ([how, group]) => {
+      const origins = group.map((w) => how === 'network' ? `https://${w.address}:${w.port}` : `http://${w.address}`);
+      if (how === 'network' && this.name) origins.push(`https://${this.name}:${group[0]!.port}`);
+      const url = `${origins[0]}/#${link.code}`, old = link.ways.find((w) => w.url === url);
+      return { how, url, alternatives: [...new Set(origins)].slice(1), qr: old?.qr ?? await qr(url), opened: old?.opened ?? false };
     }));
   }
   private routes(ways = this.ways().filter((w) => this.open.has(idOf(w)))) {
-    return [...new Set(ways.flatMap((w) => (w.how === 'network' ? [this.name, w.address] : [w.address]).map((host) => `https://${host}:${w.port}`)))];
+    return [...new Set(ways.flatMap((w) => (w.how === 'network' && this.name ? [this.name, w.address] : [w.address]).map((host) => `https://${host}:${w.port}`)))];
   }
   stop() { if (!this.link) return; clearTimeout(this.link.timer); this.link = undefined; void this.settle(); this.o.changed(); }
 
@@ -143,14 +147,18 @@ export class Devices {
     const on = this.list.some((d) => !d.paused) || !!this.link, want = on ? this.ways() : [];
     if (on) this.watch ??= setInterval(() => { const now = this.ways().map(idOf); if (now.length !== this.open.size || now.some((a) => !this.open.has(a))) void this.settle(); }, 15_000).unref(); else { clearInterval(this.watch); this.watch = undefined; }
     for (const [a, shut] of this.open) if (!want.some((w) => idOf(w) === a)) { this.open.delete(a); shut(); }
-    if (want.length && !this.name) this.name = process.env.TRELLIS_NET ? process.env.TRELLIS_NET.split(':')[0]! : `${(await exec('/usr/sbin/scutil', ['--get', 'LocalHostName'])).stdout.trim().toLowerCase()}.local`;
+    if (want.length && !this.name) {
+      const local = process.env.TRELLIS_NET ? '' : await exec('/usr/sbin/scutil', ['--get', 'LocalHostName'], { timeout: 1500 })
+        .then(({ stdout }) => stdout.trim().toLowerCase(), () => '');
+      this.name = local ? `${local}.local` : '';
+    }
     this.problem = '';
     for (const w of want) if (!this.open.has(idOf(w))) {
       const hear = (q: IncomingMessage, r: ServerResponse) => void this.handle(q, r, w).catch((e) => { if (!(e instanceof Plain)) console.error(e); if (!r.headersSent) r.writeHead(e instanceof Plain ? 413 : 500).end(); });
 
       // The Tailscale helper forwards raw TCP. Native clients use pinned TLS there too,
       // while existing browsers keep using HTTP inside the private tunnel.
-      this.identity ??= await this.certificate();
+      this.identity ??= await this.certificate(want);
       if (this.closed) return;
       const { key, cert } = this.identity;
       const safe = https.createServer({ key, cert, minVersion: 'TLSv1.2' }, hear);
@@ -167,7 +175,6 @@ export class Devices {
           (first[0] === 22 ? safe : bare).emit('connection', c); process.nextTick(() => c.resume());
         });
       });
-      s.on('connection', (c) => { if (w.how === 'tailscale' || process.env.TRELLIS_NET || c.remoteAddress !== w.address) this.came('reached'); }); // not from this computer itself
       const shut = () => { s.close(); for (const c of pending) c.destroy(); };
       await new Promise<void>((ok) => { s.once('error', (e: NodeJS.ErrnoException) => { this.problem = e.code === 'EADDRINUSE' ? 'Another program, perhaps a second Trellis, uses the connection Trellis needs for devices.' : 'Trellis could not listen for other devices on this network.'; ok(); }); const heard = () => { if (this.closed) shut(); else this.open.set(idOf(w), shut); ok(); }; if (w.how === 'network') s.listen(w.port, w.address, heard); else { const path = join(this.room, 's'); rmSync(path, { force: true }); s.listen(path, heard); } });
     }
@@ -175,18 +182,42 @@ export class Devices {
     if (!this.closed) this.o.changed();
   }
   /** Made once on this computer. A browser warns about it the first time, because no company vouches for it. */
-  private async certificate() {
-    const key = join(this.o.folder, 'key.pem'), cert = join(this.o.folder, 'certificate.pem'), good = () => { try { return Date.parse(new X509Certificate(readFileSync(cert)).validTo) > Date.now() + 7 * 86_400_000 && existsSync(key); } catch { return false; } };
-    if (!good()) { this.folder(); const old = process.umask(0o077); try { await exec('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '800', '-subj', '/CN=Trellis', '-addext', `subjectAltName=${/^[\d.]+$/.test(this.name) ? 'IP' : 'DNS'}:${this.name}`, '-addext', 'extendedKeyUsage=serverAuth', '-keyout', key, '-out', cert]); } finally { process.umask(old); } }
+  private async certificate(ways: Way[]) {
+    const key = join(this.o.folder, 'key.pem'), cert = join(this.o.folder, 'certificate.pem');
+    const addresses = ways.filter((w) => w.how === 'network').map((w) => w.address);
+    const good = () => {
+      try {
+        const current = new X509Certificate(readFileSync(cert));
+        // Upgrade name-only certificates before first pairing. Never rotate a
+        // paired Mac's identity on an address change (the companion pins it).
+        return existsSync(key) && Date.parse(current.validTo) > Date.now() + 7 * 86_400_000 &&
+          (this.list.length > 0 || addresses.every((address) => current.checkIP(address)));
+      } catch { return false; }
+    };
+    if (!good()) {
+      const names = new Set(addresses.map((ip) => `IP:${ip}`));
+      if (this.name) names.add(`DNS:${this.name}`);
+      if (!names.size) names.add(`IP:${ways[0]!.address}`);
+      this.folder();
+      const old = process.umask(0o077);
+      try {
+        await exec('/usr/bin/openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-sha256', '-days', '800', '-subj', '/CN=Trellis',
+          '-addext', `subjectAltName=${[...names].join(',')}`, '-addext', 'extendedKeyUsage=serverAuth', '-keyout', key, '-out', cert]);
+      } finally { process.umask(old); }
+    }
     const pem = readFileSync(cert);
     return { key: readFileSync(key), cert: pem, pin: new X509Certificate(pem).fingerprint256.replaceAll(':', '').toLowerCase() };
   }
   private folder() { mkdirSync(this.o.folder, { recursive: true, mode: 0o700 }); }
   private save() { this.folder(); const f = join(this.o.folder, 'list.json'); writeFileSync(`${f}.new`, JSON.stringify(this.list), { mode: 0o600 }); renameSync(`${f}.new`, f); }
 
-  private hosts(w: Way) { return w.how === 'tailscale' ? this.tailscale.names : [`${this.name}:${w.port}`, `${w.address}:${w.port}`]; }
-  /** Shows the person how far the new device has come, so that a network that keeps devices apart is not a riddle. */
-  private came(how: 'reached' | 'page') { const l = this.link; if (!l || l.client === 'ios' || l.come === how || l.come === 'page') return; l.come = how; this.o.changed(); }
+  private hosts(w: Way) { return w.how === 'tailscale' ? this.tailscale.names : [this.name, w.address].filter(Boolean).map((host) => `${host}:${w.port}`); }
+  private fromAnotherDevice(w: Way, peer: string | undefined) {
+    if (w.how === 'tailscale') return true; // forwarded through the helper's private socket
+    if (!peer) return false;
+    if (process.env.TRELLIS_NET && peer === '127.0.0.1') return true; // simulated phone
+    return !Object.values(networkInterfaces()).some((list) => list?.some((a) => a.address === peer));
+  }
   /** The device this request proves to be. */
   private who(q: IncomingMessage, client: DeviceClient): Saved | undefined {
     const credentials = client === 'ios'
@@ -214,8 +245,17 @@ export class Devices {
     } else {
       const from = `${w.how === 'network' ? 'https' : 'http'}://${host}`;
       if (q.method === 'POST' && q.headers.origin?.toLowerCase() !== from) return send(403, {});
-      if (path === '/' && (process.env.TRELLIS_NET || q.socket.remoteAddress !== w.address)) this.came('page');
-      if (q.method === 'GET' && !['/me', '/events'].includes(path)) return this.file(path, r);
+      // Only the rendered pairing form reports this. TCP probes, link previews,
+      // certificate checks and returning signed-in browsers never reach this step.
+      if (path === '/joining' && q.method === 'POST') {
+        const way = this.link?.ways.find((x) => x.how === w.how);
+        if (way && !way.opened && this.fromAnotherDevice(w, q.socket.remoteAddress) && !this.who(q, 'browser')) {
+          way.opened = true;
+          this.o.changed();
+        }
+        return void r.writeHead(204).end();
+      }
+      if (q.method === 'GET' && !['/me', '/events'].includes(path)) return this.file(path, q, r);
     }
     if (path === (native ? '/v1/pair' : '/join') && q.method === 'POST') {
       let x: { code?: unknown; name?: unknown; kind?: unknown } | null;
@@ -310,10 +350,17 @@ export class Devices {
   }
 
   /** Only the files of the built window. They hold nothing about the person. */
-  private file(path: string, r: ServerResponse) {
+  private file(path: string, q: IncomingMessage, r: ServerResponse) {
     this.files ??= new Map(readdirSync(this.o.ui, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => { const full = join(f.parentPath, f.name); return [`/${relative(this.o.ui, full)}`, full]; }));
     const file = this.files.get(path === '/' ? '/index.html' : path); if (!file) return void r.writeHead(404).end();
-    r.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': path.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-cache' }).end(readFileSync(file));
+    // Only immutable public assets are compressed, never session responses.
+    let bytes: Buffer;
+    if (path.startsWith('/assets/') && /\.(js|css)$/.test(path) && q.headers['accept-encoding']?.split(',').some((value) => value.trim() === 'gzip')) {
+      bytes = this.compressed.get(file) ?? gzipSync(readFileSync(file), { level: 3 });
+      this.compressed.set(file, bytes);
+      r.setHeader('content-encoding', 'gzip');
+    } else bytes = readFileSync(file);
+    r.writeHead(200, { vary: 'Accept-Encoding', 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': path.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-cache' }).end(bytes);
   }
 }
 

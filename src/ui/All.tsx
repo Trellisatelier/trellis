@@ -18,20 +18,36 @@ export { filterProjectsByName, projectRowSummary, type RowSummary, type RowTarge
 type Act = (f: () => Promise<unknown>) => Promise<boolean>;
 const HIGH = 178, PAD = 34, WIDTH = 1400;
 
-/** A row leaves out what came from another project, because its strand comes straight from there. All rows share their columns, so work always goes to the right. */
+/** A row leaves out what came from another project, because its strand comes straight from there. Only linked rows share their columns, so unrelated projects keep their scale. */
 function rows(all: Card[]) {
   const key = (c: Card, id: string) => `${c.folder} ${id}`, start = (s: Step) => { const c = s.link && sourceOf(all, s); return c?.view!.project.steps.some((x) => x.id === s.link!.step) ? key(c, s.link!.step) : ''; };
   const passed = new Set(all.flatMap((c) => c.view?.project.steps.map(start) ?? [])), uses = new Map<string, string[]>(), cols = new Map<string, number>();
+  const neighbors = new Map(all.map((card) => [card, new Set<Card>()]));
   const plans = all.map((card, row) => {
     const every = card.view?.project.steps ?? [], hidden = every.filter((s) => start(s) && !passed.has(key(card, s.id)) && every.some((u) => u.needs.includes(s.id)));
     const steps = every.filter((s) => !hidden.includes(s)).map((s) => ({ ...s, needs: s.needs.filter((n) => !hidden.some((h) => h.id === n)) }));
     const links = every.filter(start).flatMap((s) => (hidden.includes(s) ? every.filter((u) => u.needs.includes(s.id)) : [s]).map((to) => ({ from: start(s), to: key(card, to.id), item: s })));
+    for (const { item } of links) {
+      const source = sourceOf(all, item)!;
+      neighbors.get(card)!.add(source);
+      neighbors.get(source)!.add(card);
+    }
     for (const s of steps) uses.set(key(card, s.id), [...s.needs.map((n) => key(card, n)), ...links.filter((l) => l.to === key(card, s.id)).map((l) => l.from)]);
     return { card, row, steps, links };
   });
   const col = (k: string): number => { if (!cols.has(k)) { cols.set(k, 0); cols.set(k, Math.max(-1, ...(uses.get(k) ?? []).map(col)) + 1); } return cols.get(k)!; };
-  const last = Math.max(1, ...[...uses.keys()].map(col));
-  return plans.map((p) => { const w = p.steps.length ? weave(p.steps, true, { col: (id) => col(key(p.card, id)), cols: last }) : null; return { ...p, w, nodes: (w?.nodes ?? []).map((n) => ({ ...n, key: key(p.card, n.id), y: p.row * HIGH + PAD + (n.top / 100) * (HIGH - 2 * PAD) })) }; });
+  const last = new Map<Card, number>();
+  for (const { card } of plans) {
+    if (last.has(card)) continue;
+    const group = new Set([card]);
+    let width = 1;
+    for (const member of group) {
+      for (const other of neighbors.get(member)!) group.add(other);
+      for (const s of member.view?.project.steps ?? []) width = Math.max(width, col(key(member, s.id)));
+    }
+    for (const member of group) last.set(member, width);
+  }
+  return plans.map((p) => { const w = p.steps.length ? weave(p.steps, true, { col: (id) => col(key(p.card, id)), cols: last.get(p.card)! }) : null; return { ...p, w, nodes: (w?.nodes ?? []).map((n) => ({ ...n, key: key(p.card, n.id), y: p.row * HIGH + PAD + (n.top / 100) * (HIGH - 2 * PAD) })) }; });
 }
 
 /** What is only suggested is dashed. Labels cross-project links and key milestones (UI-08). */

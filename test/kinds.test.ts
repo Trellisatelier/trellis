@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { Agents } from '../src/agents/agent.ts';
-import { checkLength, checkNumbers, checkPrivate, expand } from '../src/engine/checks.ts';
+import { checkLength, checkNumbers, checkParts, checkPrivate, expand } from '../src/engine/checks.ts';
 import { grouped } from '../src/engine/choices.ts';
 import { Plain, Store } from '../src/engine/project.ts';
 import { Runner } from '../src/engine/run.ts';
@@ -181,13 +181,46 @@ test('every ready-made plan works, with files and without', () => {
   }
 });
 
+test('workflow documents keep their inputs and required sections when an attachment shares a step name', () => {
+  const agents = [claude, codex].map((c) => ({ provider: c.provider, ok: true, note: '', models: [{ id: c.model, name: c.name, efforts: ['low'], effort: 'low' }] })) as unknown as AgentInfo[];
+  for (const [template, attachment, result] of [['paper', 'Results.csv', 'Results 2'], ['grant', 'Proposal.md', 'Proposal 2']] as const) {
+    const folder = fresh(), file = join(folder, '..', attachment);
+    writeFileSync(file, template === 'paper' ? 'attendance\n92\n' : 'Call for proposals');
+    const s = Store.create({ folder, name: 'Study', question: 'What changed?', files: [file], coordinator: claude });
+    propose(s, template, agents);
+    s.decide(s.project.chat[0]!.id, true);
+    const steps = Store.open(folder).project.steps;
+    const byName = (name: string) => steps.find((x) => x.name === name)!;
+    assert.equal(byName(result).kind, 'agent');
+    assert.ok(byName(template === 'paper' ? 'Code' : 'Requirements').needs.includes(steps[1]!.id));
+    for (const step of steps) if (step.page) {
+      const parts = step.page.map((p) => `## ${p.title}\nExample\n`);
+      assert.ok(checkParts(parts.join(''), step.page).pass);
+      assert.ok(!checkParts(parts.slice(1).join(''), step.page).pass);
+    }
+    if (template === 'paper') {
+      assert.ok(byName('Research plan').lock);
+      assert.ok(byName('Reproduction guide').needs.includes(byName(result).id));
+      assert.ok(byName('Reviewer response').needs.includes(byName('Final paper').id));
+    } else {
+      assert.ok(!steps.some((x) => x.name === 'Funding call'));
+      for (const name of ['Draft', 'Panel review', result, 'Submission checklist']) {
+        assert.ok(byName(name).needs.includes(byName('Budget justification').id), name);
+        assert.ok(byName(name).needs.includes(steps[1]!.id), name);
+      }
+      assert.deepEqual(byName('Summary').limit, { of: 'pages', most: 1 });
+      assert.ok(byName('Submission checklist').needs.includes(byName(result).id));
+    }
+  }
+});
+
 test('a proposed plan can be changed before it is approved, and the project stays as it is', () => {
   const agents = [claude, codex].map((c) => ({ provider: c.provider, ok: true, note: '', models: [{ id: c.model, name: c.name, efforts: ['low'], effort: 'low' }] })) as unknown as AgentInfo[];
   const s = Store.create({ folder: fresh(), name: 'Why', question: 'Why?', files: [], coordinator: claude }); propose(s, 'paper', agents); const m = s.project.chat[0]!, set = (id: string) => { const c = m.plan!.changes.find((x) => x.id === id); return c?.do === 'add' ? c.set : undefined; }; for (const c of m.plan!.changes) if (c.do === 'add' && ['code', 'md'].includes(c.set.format)) assert.equal(c.set.minutes, c.set.format === 'code' ? 60 : 30, c.set.name); assert.ok(m.plan!.changes.some((c) => c.do === 'add' && c.set.format === 'code'));
   s.amend(m.id, [{ do: 'change', id: 'code', set: { name: 'Simulation', goal: 'Simulate it.', needs: ['question', 'research-plan'] } }]); assert.deepEqual([set('new-code')!.name, set('new-code')!.needs], ['Simulation', ['question', 'new-plan']]);
   s.amend(m.id, [{ do: 'remove', id: 'simulation' }]); assert.equal(set('new-code'), undefined); assert.ok(set('new-results')!.needs.includes('new-plan') && !set('new-results')!.needs.includes('new-code')); // it opens what the removed step opened
   const before = JSON.stringify(m.plan); assert.throws(() => s.amend(m.id, [{ do: 'change', id: 'results', set: { needs: ['slides'] } }]), Plain); assert.throws(() => s.amend(m.id, [{ do: 'change', id: 'results', set: { name: 'Paper' } }]), Plain); assert.equal(JSON.stringify(m.plan), before);
-  assert.equal(s.project.steps.length, 1); s.decide(m.id, true); assert.equal(s.project.steps.length, 13); assert.ok(s.step('slides').slides); assert.throws(() => s.amend(m.id, []), Plain);
+  assert.equal(s.project.steps.length, 1); s.decide(m.id, true); assert.equal(s.project.steps.length, 15); assert.ok(s.step('slides').slides); assert.throws(() => s.amend(m.id, []), Plain);
 });
 
 test('several models review a document apart from each other, and one that fails costs nothing that the others gave', async () => {

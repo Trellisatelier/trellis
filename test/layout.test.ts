@@ -58,3 +58,17 @@ test('steps stand wherever the person puts them, also before what they use, and 
   const later = scatter([...steps, step('new', 'b'), step('next', 'new'), step('last', 'next')], { h: 400, at: half }); assert.ok(!/NaN|undefined/.test(JSON.stringify(later))); assert.ok(later.nodes.every((n) => n.left >= 0 && n.left <= 97.01 && n.top >= 0 && n.top <= 100)); const x = (id: string) => later.nodes.find((n) => n.id === id)!.left; assert.ok(x('b') < x('new') && x('new') < x('next') && x('next') < x('last'), 'steps that are added later find a place to the right');
   assert.deepEqual(scatter(steps, { h: 400, at: { ...half, a: { x: 0.11, y: 0.52 } } }, true), weave(steps, true), 'in the narrow band no step covers another');
 });
+
+test('deep workflows keep their column spacing and bend forward when moved', () => {
+  for (const length of [15, 25]) {
+    const steps = Array.from({ length }, (_, i) => i ? step(String(i), String(i - 1)) : step('0'));
+    const w = weave(steps), at = Object.fromEntries(w.nodes.map((n) => [n.id, { x: n.left / 100, y: n.top / 100 }]));
+    at['2']!.y = 0.8;
+    const moved = scatter(steps, { h: w.height, at });
+    assert.equal(moved.gap, w.gap);
+    for (const { casing } of [...w.strands, ...moved.strands]) {
+      const xs = level(casing).flatMap(([a, b]) => [a, b]);
+      assert.deepEqual(xs, xs.toSorted((a, b) => a - b), casing);
+    }
+  }
+});

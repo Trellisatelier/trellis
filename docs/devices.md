@@ -14,7 +14,7 @@ The [website demo](https://trellisatelier.com/#workflows) uses sample responses.
 ## Connect in a browser
 
 1. Choose **Same network** on a trusted local network. If the devices are apart or the network isolates them, choose **From anywhere** and connect both ends to the same Tailscale network. The published Mac build includes its own Tailscale helper.
-2. Scan the browser QR code with the other device’s camera. Alternatively, open the address shown on the Mac and enter its eight-character code. The local HTTPS certificate is self-signed. Check the address against the Mac before proceeding. The Tailscale browser route uses HTTP inside the private tunnel.
+2. Scan the browser QR code with the other device’s camera. Alternatively, open the address shown on the Mac and enter its eight-character code. The QR code and copied link use the Mac’s private IP address on the local network. The local HTTPS certificate is self-signed. Check the address against the Mac before proceeding. The Tailscale browser route uses HTTP inside the private tunnel.
 3. Name the device and press **Connect**. Check its name on the Mac. Return using the same browser and address. A different browser or address may require pairing again.
 
 The browser supports file uploads and draft review. Manage sign-ins, service keys, local folders, skills, and device access on the Mac.
@@ -44,7 +44,8 @@ Open **Settings → Devices** on the Mac. Switch between **Map** and **List** to
 
 | What happened | What to check |
 | --- | --- |
-| The Mac shows no connection attempt | Keep Trellis open, check both devices are on the same private network, or connect both to Tailscale. |
+| The Mac is waiting for the pairing page | Trellis waits for the browser to display the pairing form. A certificate warning on the phone can appear before this step. |
+| The page keeps loading | Check that both devices are on the same private network. Scan a fresh QR code or try an alternate address shown on the Mac. If the network isolates devices, use **From anywhere** with Tailscale. |
 | The code expired or the wrong app opened | Create a fresh invitation for the correct client. Scan native invitations from inside Trellis and browser invitations with the device camera. |
 | The companion cannot verify the Mac | Check the connection and the Mac’s device list. If the Mac’s certificate changed, forget the old pairing and pair again directly from the Mac. |
 | A command lost its connection | Reopen the project and check its state before repeating the command. |

@@ -25,8 +25,17 @@ export function propose(store: Store, id: string, agents: AgentInfo[], kept: Par
   const t = TEMPLATES.find((x) => x.id === id); if (!t) throw new Plain('There is no such plan.');
   const files = store.project.steps.filter((s) => s.id !== 'question').map((s) => s.id), steps = t.steps.filter((s) => !(s.unlessFiles && files.length)), there = new Set(['question', ...steps.map((s) => s.id)]);
   const worker = usual(agents, undefined, kept), checker = usual(agents, worker, kept), skills = library(), third = thirdOf(agents, worker, checker), mac = `${cpus()[0]?.model ?? 'this Mac'}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB of memory`, named = hardwareIn(store.read('question'));
-  const changes = steps.map(({ id, opens, unlessFiles: _, skill, checks = [], minutes, starts, ...s }): Change => { const k = skills.find((x) => x.id === skill); return { do: 'add', id: `new-${id}`, set: { ...s, checks, needs: opens.flatMap((o) => (o === 'files' ? files : there.has(o) ? [o === 'question' ? o : `new-${o}`] : [])), worker, checker: wantsChecker(s.format, opens.includes('code')) ? checker : null, ...(s.format === 'ideas' ? { third } : s.format === 'review' ? { reviewers: reviewersOf(agents, worker, checker) } : {}), ...(starts ? { starts: named && id === 'hardware' ? NAMED(named, mac) : starts.replace('{mac}', mac) } : {}), minutes: minutes ?? usualTime(s.format), tries: 2, auto: !!s.auto, ...(k ? { skill: { id: k.id, name: k.name, sha: k.sha } } : {}) } }; });
+  // An attachment such as Results.csv or Proposal.md already owns that name.
+  // Keep the input intact and distinguish the generated step in this project.
+  const taken = new Set(store.project.steps.map((s) => s.name.toLowerCase()));
+  const namedSteps = steps.map((step) => {
+    let name = step.name;
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${step.name} ${n}`;
+    taken.add(name.toLowerCase());
+    return { ...step, name };
+  });
+  const changes = namedSteps.map(({ id, opens, unlessFiles: _, skill, checks = [], minutes, starts, ...s }): Change => { const k = skills.find((x) => x.id === skill); return { do: 'add', id: `new-${id}`, set: { ...s, checks, needs: opens.flatMap((o) => (o === 'files' ? files : there.has(o) ? [o === 'question' ? o : `new-${o}`] : [])), worker, checker: wantsChecker(s.format, opens.includes('code')) ? checker : null, ...(s.format === 'ideas' ? { third } : s.format === 'review' ? { reviewers: reviewersOf(agents, worker, checker) } : {}), ...(starts ? { starts: named && id === 'hardware' ? NAMED(named, mac) : starts.replace('{mac}', mac) } : {}), minutes: minutes ?? usualTime(s.format), tries: 2, auto: !!s.auto, ...(k ? { skill: { id: k.id, name: k.name, sha: k.sha } } : {}) } }; });
   apply(store.project.steps, changes);
-  const asked = steps.filter((s) => s.format === 'you').map((s) => s.name);
+  const asked = namedSteps.filter((s) => s.format === 'you').map((s) => s.name);
   store.tell({ who: 'app', text: `This is the plan “${t.name}”. Open any step to see what it will do and what its page looks like, and change what you like. Nothing runs until you approve.${t.lacks && !files.length ? ` ${t.lacks}` : ''}${asked.length ? ` You will be asked for ${asked.join(' and ')}.` : ''}`, plan: { changes, state: 'open' } });
 }

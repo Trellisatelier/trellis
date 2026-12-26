@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
+import { once } from 'node:events';
 import http from 'node:http';
+import net from 'node:net';
+import { gunzipSync } from 'node:zlib';
 import https from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +15,7 @@ import { Plain } from '../src/shared/types.ts';
 
 const PORT = 41000 + (process.pid % 9000), AT = `127.0.0.1:${PORT}`; process.env.TRELLIS_NET = AT;
 const dir = mkdtempSync(join(tmpdir(), 'trellis-devices-')), ui = join(dir, 'ui'); mkdirSync(join(ui, 'assets'), { recursive: true }); writeFileSync(join(ui, 'index.html'), '<p>page'); writeFileSync(join(dir, 'secret.txt'), 'secret');
+writeFileSync(join(ui, 'assets', 'app.js'), 'app()');
 const calls: unknown[] = [], closed: string[] = []; let tells: ((c: string, v: unknown) => void)[] = [];
 const project = makeProject(join(dir, 'Example')).view();
 project.project.chat.push({ id: 'one', who: 'you', at: new Date().toISOString(), text: 'Selected project only' });
@@ -49,8 +53,19 @@ test('only private addresses are used', () => {
 test('a device is added once with a code, asks for things, and is cut off when removed', async () => {
   await assert.rejects(ask('/'), 'nothing listens before a device is added');
   let v = await d.add(); const code = v.link!.code; assert.match(code, /^[A-Z2-9]{8}$/); assert.equal(v.link!.ways[0]!.url, `https://${AT}/#${code}`); if (process.platform === 'darwin') assert.match(v.link!.ways[0]!.qr, /^data:image\/png;base64,.{100}/);
-  assert.equal(d.view().link!.come, 'no'); const bare = (host: string) => new Promise<string>((ok, no) => { http.get(`http://${AT}/x`, { agent: false, headers: { host } }, (r) => { r.resume(); ok(`${r.statusCode} ${r.headers.location ?? ''}`); }).on('error', no); }); assert.equal(await bare(AT), `307 https://${AT}/`); assert.equal(await bare('evil.example'), '421 '); assert.equal(d.view().link!.come, 'reached');
-  assert.equal((await ask('/')).text, '<p>page'); assert.equal(d.view().link!.come, 'page'); assert.equal((await ask('/')).headers['x-frame-options'], 'DENY');
+  const opened = () => d.view().link!.ways[0]!.opened;
+  assert.equal(opened(), false);
+  const socket = net.connect(PORT, '127.0.0.1');
+  socket.end(); await once(socket, 'close');
+  assert.equal(opened(), false, 'opening a socket without sending anything is not a device');
+  const bare = (host: string) => new Promise<string>((ok, no) => { http.get(`http://${AT}/x`, { agent: false, headers: { host } }, (r) => { r.resume(); ok(`${r.statusCode} ${r.headers.location ?? ''}`); }).on('error', no); });
+  assert.equal(await bare(AT), `307 https://${AT}/`); assert.equal(await bare('evil.example'), '421 ');
+  assert.equal((await ask('/')).text, '<p>page'); assert.equal((await ask('/')).headers['x-frame-options'], 'DENY');
+  assert.equal((await ask('/joining', { method: 'POST', headers: { origin: 'https://evil.example' } })).status, 403);
+  assert.equal(opened(), false, 'redirects, link previews and foreign origins do not count');
+  assert.equal((await ask('/joining', { method: 'POST' })).status, 204);
+  assert.equal(opened(), true);
+  assert.deepEqual(d.view().list, [], 'the page is open but no device has paired');
   for (const p of ['/../secret.txt', '/..%2fsecret.txt', '/devices/list.json']) assert.equal((await ask(p)).status, 404, p);
   assert.equal((await ask('/me')).status, 401); assert.equal((await ask('/api/look', { method: 'POST', body: '[]' })).status, 401); assert.equal((await ask('/join', { method: 'POST', body: 'x' })).status, 400);
   assert.equal((await join_('WRONGONE')).status, 403);
@@ -74,6 +89,22 @@ test('a device is added once with a code, asks for things, and is cut off when r
   const last = await listen(cookie, 'page-one-1'); d.remove(d.view().list[0]!.id); await last.over; assert.ok(closed.length >= 3); await until(() => d.view().list.length === 0); await new Promise((r) => setTimeout(r, 50)); await assert.rejects(ask('/me'), 'nothing listens any more');
 });
 
+test('a browser can download compressed assets or request the originals', async () => {
+  await d.add();
+  const path = '/assets/app.js';
+  const compressed = await new Promise<Buffer>((ok, no) => {
+    https.get(`https://${AT}${path}`, { rejectUnauthorized: false, agent: false, headers: { 'accept-encoding': 'br, gzip' } }, (r) => {
+      assert.equal(r.headers['content-encoding'], 'gzip');
+      assert.equal(r.headers.vary, 'Accept-Encoding');
+      const data: Buffer[] = [];
+      r.on('data', (chunk) => data.push(chunk)).on('end', () => ok(Buffer.concat(data)));
+    }).on('error', no);
+  });
+  assert.equal(gunzipSync(compressed).toString(), 'app()');
+  assert.equal((await ask(path, { headers: { 'accept-encoding': 'gzip;q=0' } })).text, 'app()');
+  d.stop();
+});
+
 test('ten wrong codes end the link', async () => {
   const { link } = await d.add(); for (let i = 0; i < 10; i++) assert.equal((await join_('AAAAAAAA').catch(() => ({ status: 403 }))).status, 403); assert.equal(d.view().link, null); await assert.rejects(join_(link!.code));
 });
@@ -83,7 +114,10 @@ test('over Tailscale a device reaches Trellis through its own Tailscale device, 
   assert.equal(state().state, 'off'); d.tailscale.turn(true); await until(() => state().state === 'sign-in'); assert.equal(state().page, true); assert.equal(d.tailscale.page, 'https://login.tailscale.com/a/stand-in');
   // a link that is open already gets the new way
   assert.deepEqual((await d.add()).link!.ways.map((w) => w.how), ['network']); writeFileSync(join(at, 'signed'), ''); await until(() => d.view().link!.ways.length === 2); const { code, ways } = d.view().link!; assert.equal(ways[1]!.url, `http://100.99.1.2/#${code}`); assert.equal(state().account, 'me@example.org');
-  assert.equal(await tail('100.99.1.2'), 200); assert.equal(await tail(state().name), 200); assert.equal(await tail('evil.example'), 421);
+  assert.equal((await ask('/joining', { method: 'POST' })).status, 204);
+  assert.equal(await tail('100.99.1.2'), 200);
+  assert.deepEqual(d.view().link!.ways.map((w) => w.opened), [true, false], 'each route has its own progress');
+  assert.equal(await tail(state().name), 200); assert.equal(await tail('evil.example'), 421);
   // without a device or a link nothing answers there either, and it comes back by itself after Trellis starts again
   d.stop(); await new Promise((r) => setTimeout(r, 50)); await assert.rejects(tail('100.99.1.2')); d.close(); d = make(); await until(() => state().state === 'on');
   d.tailscale.signOut(); await until(() => state().state === 'sign-in'); d.tailscale.turn(false); assert.equal(state().state, 'off'); d.close(); d = make(); assert.equal(state().state, 'off');
