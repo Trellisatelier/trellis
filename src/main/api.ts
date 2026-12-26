@@ -417,6 +417,8 @@ export function answer(window: () => BrowserWindow | undefined) {
       const seat: Seat = { tell: say, away: true, allowed: new Set() }, api = serve(seat), sent = mkdtempSync(join(tmpdir(), 'trellis-sent-')); seats.add(seat);
       return {
         get project() { return seat.store?.project.id; },
+        get current() { return seat.store?.project; },
+        get coordinator() { return usualOf(known, readSettings().usual ?? {})?.coordinator; },
         call: (name, args) => request(seat, api, name, args),
         take(name, data) { const file = join(mkdtempSync(join(sent, 'f-')), basename(name).replace(/[\p{C}/\\:]/gu, ' ').trim().slice(-120) || 'File'); writeFileSync(file, data); provided(file); seat.allowed.add(file); return file; },
         again() { if (seat.store) say('changed', seat.store.view()); say('all', cards()); say('talk', overview.view()); },

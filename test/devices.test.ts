@@ -153,6 +153,16 @@ test('iOS has a separate one-use invitation, authenticated project commands, rec
   const info = d.view().list.find((x) => x.id === id)!;
   assert.equal(info.kind, 'tablet'); assert.equal(info.client, 'ios'); assert.deepEqual(info.activeRoutes, ['network']);
   const count = calls.length;
+  assert.ok(JSON.parse((await me()).text).features.includes('workspace'));
+  assert.equal((await post('file', {}, headers)).status, 415);
+  const binary = { 'content-type': 'application/octet-stream', 'x-name': 'sample.txt' };
+  assert.equal((await ask('/v1/file', { native: true, method: 'POST', headers: binary, body: 'x' })).status, 401);
+  assert.equal((await ask('/v1/file', { native: true, method: 'POST', headers: { ...headers, ...binary }, body: 'x' })).status, 200);
+  assert.equal((await post('create', { text: 'Study', how: 'unknown', files: [] }, headers)).status, 400);
+  assert.equal((await post('give', { project: 'project-A', id: 'one', text: 'x', files: ['sample.txt'] }, headers)).status, 400);
+  for (const path of ['history', 'approval', 'extend', 'files', 'hush', 'give', 'decide', 'amend', 'retry', 'discard', 'revise', 'evidence', 'pages']) {
+    assert.equal((await post(path, { id: 'one', sha: 'abc', text: 'x', which: 'draft' }, headers)).status, 400);
+  }
   for (const path of ['editDevice', 'devices', 'api/removeDevice', 'approve', 'run', 'stop', 'message']) assert.equal((await post(path, {}, headers)).status, 400);
   assert.equal((await post('message', { text: 'Missing project' }, headers)).status, 400);
   assert.equal((await post('stop', { project: 'project-B', id: null }, headers)).status, 409);
@@ -173,9 +183,15 @@ test('iOS has a separate one-use invitation, authenticated project commands, rec
   assert.deepEqual(summary.project.chat, []);
   assert.deepEqual(summary.states, project.states);
   assert.equal(summary.project.events, undefined);
+  assert.equal(summary.approval, undefined);
+  assert.equal(summary.project.decisions, undefined);
+  assert.equal(summary.project.attempts.one, undefined);
   const detail = JSON.parse((await post('open', { folder: 'Example' }, headers)).text).value;
   assert.equal(detail.project.chat[0].text, 'Selected project only');
   assert.equal(detail.project.coordinator, undefined);
+  assert.equal(detail.project.events, undefined);
+  assert.equal(detail.project.decisions, undefined);
+  assert.equal(detail.approval.ai, false);
   const tell = tells.at(-1)!;
   tell('talk', { text: 'Overview conversation' });
   tell('all', cards);

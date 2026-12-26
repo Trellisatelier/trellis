@@ -13,8 +13,8 @@ import { networkInterfaces, tmpdir } from 'node:os';
 import { extname, join, relative } from 'node:path';
 import { promisify } from 'node:util';
 import { gzipSync } from 'node:zlib';
-import { Plain, type DeviceClient, type DeviceKind, type DeviceLink, type DeviceRoute, type DevicesView } from '../shared/types.ts';
-import { command, companionValue, invitation, version } from './companion.ts';
+import { Plain, type Choice, type Project, type DeviceClient, type DeviceKind, type DeviceLink, type DeviceRoute, type DevicesView } from '../shared/types.ts';
+import { command, companionHistory, companionValue, invitation, version } from './companion.ts';
 import { Tailscale } from './tailscale.ts';
 
 const exec = promisify(execFile), PORT = 47630, MINUTES = 10, LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -22,7 +22,7 @@ const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.j
 type Saved = { id: string; name: string; hash: string; added: string; seen: string; client?: DeviceClient; kind?: DeviceKind; paused?: boolean; lastRoute?: DeviceRoute };
 type Way = { how: DeviceRoute; address: string; port: number };
 /** One open page on another device. It has its own open project. */
-export type Client = { readonly project?: string; call(name: string, args: unknown[]): Promise<{ value?: unknown; error?: string }>; /** Takes a file from the device and returns where it is. */ take(name: string, data: Buffer): string; /** Tells the page everything as it is now. */ again(): void; close(): void };
+export type Client = { readonly project?: string; readonly current?: Project; readonly coordinator?: Choice; call(name: string, args: unknown[]): Promise<{ value?: unknown; error?: string }>; /** Takes a file from the device and returns where it is. */ take(name: string, data: Buffer): string; /** Tells the page everything as it is now. */ again(): void; close(): void };
 type Page = { client: Client; device: string; route: DeviceRoute; out?: ServerResponse | undefined; gone?: NodeJS.Timeout };
 type Options = { folder: string; /** Trellis's own Tailscale program. */ tailscale: string; /** The built window. */ ui: string; open: (tell: (channel: string, value: unknown) => void) => Client; changed: () => void };
 
@@ -241,7 +241,9 @@ export class Devices {
       // Native requests never carry ambient browser credentials, even on the private tunnel.
       if (!('encrypted' in q.socket && q.socket.encrypted) || q.headers.origin !== undefined || q.headers.cookie !== undefined) return send(403, {});
       if (path === '/v1/info' && q.method === 'GET') return send(200, { version });
-      if (q.method === 'POST' && !/^application\/json(?:;|$)/i.test(q.headers['content-type'] ?? '')) return send(415, {});
+      if (path === '/v1/file') {
+        if (q.headers['content-type'] !== 'application/octet-stream') return send(415, {});
+      } else if (q.method === 'POST' && !/^application\/json(?:;|$)/i.test(q.headers['content-type'] ?? '')) return send(415, {});
     } else {
       const from = `${w.how === 'network' ? 'https' : 'http'}://${host}`;
       if (q.method === 'POST' && q.headers.origin?.toLowerCase() !== from) return send(403, {});
@@ -277,7 +279,7 @@ export class Devices {
     const device = this.who(q, client);
     if (!device) return send(401, {});
     if (device.paused) return send(403, { error: 'paused' });
-    if (q.method === 'GET' && path === (native ? '/v1/me' : '/me')) return send(200, native ? { version, id: device.id, name: device.name, routes: this.routes() } : { name: device.name });
+    if (q.method === 'GET' && path === (native ? '/v1/me' : '/me')) return send(200, native ? { version, features: ['workspace'], id: device.id, name: device.name, routes: this.routes() } : { name: device.name });
     const at = String(q.headers['x-trellis-page'] ?? new URLSearchParams(q.url?.split('?')[1]).get('page') ?? '');
     if (!/^[\w-]{8,40}$/.test(at)) return send(400, {});
     const key = `${device.id} ${at}`, page = this.pages.get(key);
@@ -286,9 +288,9 @@ export class Devices {
     if (!page) return send(409, {});
     // A paused or forgotten device can lose its seat while a request is in flight.
     const active = () => this.pages.get(key) === page;
-    if (path === '/file') {
+    if (path === '/file' || path === '/v1/file') {
       let name = ''; try { name = decodeURIComponent(String(q.headers['x-name'] ?? '')); } catch { return send(400, {}); }
-      const data = await body(q, 100_000_000);
+      const data = await body(q, native ? 50_000_000 : 100_000_000);
       if (!active()) return send(409, {});
       try { return send(200, { value: page.client.take(name, data) }); } catch (e) { if (!(e instanceof Plain)) throw e; return send(200, { error: e.message }); }
     }
@@ -299,9 +301,19 @@ export class Devices {
     const call = native ? command(path, args) : browserMethod && Array.isArray(args) && { method: browserMethod, args };
     if (!call) return send(400, { error: 'Unknown command or invalid fields.' });
     if ('project' in call && call.project !== page.client.project) return send(409, {});
+    if ('matches' in call && call.matches && (!page.client.current || !call.matches(page.client.current))) return send(409, {});
+    if (native && call.method === 'history') {
+      const current = page.client.current;
+      return current ? send(200, { value: companionHistory(current) }) : send(409, {});
+    }
+    if (native && call.method === 'create') {
+      const coordinator = page.client.coordinator;
+      if (!coordinator) return send(200, { error: 'Connect models from two companies in Settings on your Mac first.' });
+      call.args[0] = { ...call.args[0] as object, coordinator };
+    }
     const result = await page.client.call(call.method, call.args);
     if (!active()) return send(409, {});
-    if (native && !result.error && (call.method === 'all' || call.method === 'openAt')) {
+    if (native && !result.error && (call.method === 'all' || call.method === 'openAt' || call.method === 'create')) {
       return send(200, { value: companionValue(call.method === 'all' ? 'all' : 'changed', result.value) });
     }
     return send(200, result);

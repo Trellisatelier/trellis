@@ -26,7 +26,10 @@ The companion is a separate test build. If you don’t have it, use the browser 
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
 2. In the Trellis app on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
 3. Check the Mac address, choose a device name, and confirm pairing. Allow local network access when prompted. The companion verifies the Mac’s certificate and saves its pairing in Keychain.
-4. Open a project to view steps, review checks, or chat with the coordinator. The app can approve simple text drafts after verifying the displayed content. Use the Mac for complex reviews, unresolved checks, plan changes, and file input.
+4. Open a project to view steps, review checks, or chat with the coordinator. The app can approve eligible drafts after verifying the displayed content.
+5. With Trellis 0.2.6 for Mac and the internal TestFlight preview 0.1.0 build 2, use **+** to create a project or the paperclip to add files. Review the proposed workflow in Steps or Chat. Open an individual step to supply an input, inspect evidence, request a revision or choose sources. Use the Mac for complex approvals or overriding checks.
+
+On a compatible Mac build, the project’s **Activity** tab shows its log and AI decisions. Use **Manage** to change who approves work. AI approval can start work immediately. Switching to manual leaves running steps and per-step auto-approval settings in place. Open a timed step to extend its current try by 30 minutes.
 
 The preview remembers one Mac and reconnects when you return. To change Macs, choose **Forget this Mac** in the companion and remove the pairing from the previous Mac too.
 
@@ -69,7 +72,7 @@ trellis://join#v=1&pin=<sha256>&code=<one-use-code>&until=<unix-ms>&at=https%3A%
 - Send **one** `POST /v1/pair` with `{"code":"…","name":"My iPad","kind":"tablet"}`. Use `phone` for an iPhone. The 32-byte random code uses unpadded base64url, is case-sensitive, and has the same lifetime and attempt limit as a browser code. Switching between browser and app invitations invalidates the previous code. Changing networks refreshes the displayed routes.
 - HTTP 201 returns `{version,id,name,token,routes}`. Save the opaque token and pin in Keychain and keep the routes for reconnect. Only the hash of the secret is persisted by Trellis. If the response was lost, inspect Devices and remove the incomplete pairing before starting again.
 
-Use `Authorization: Bearer <token>` after pairing. Native calls never carry cookies or an Origin header. Use `Content-Type: application/json` for every POST. `GET /v1/me` returns the current `{version,id,name,routes}` for a paired client. Refresh cached routes on reconnect, retaining the verified pin.
+Use `Authorization: Bearer <token>` after pairing. Native calls never carry cookies or an Origin header. Use `Content-Type: application/json` for every POST except the binary upload described below. `GET /v1/me` returns the current `{version,id,name,routes}` for a paired client. Refresh cached routes on reconnect, retaining the verified pin.
 
 ### Open a session and use a project
 
@@ -87,7 +90,36 @@ Generate a random page identifier per scene, such as a UUID. Supply it in `X-Tre
 
 After opening a project, include its `project.id` as the `project` field on every text request and command. The Mac rejects a command if the session now has another project open.
 
-HTTP 200 wraps results in `{"value":…}`. A successful operation with no result returns `{}`. Check for `{"error":"…"}` before treating the operation as successful. Use the exact digest of the draft shown to the user. The Mac checks it again. The native responses use a subset of Card and ProjectView from the [shared types](../src/shared/types.ts). Project lists include step summaries and state. Open the project to receive its conversation, checks and version digests. Ignore extra fields. The native dispatcher accepts only the operations above.
+HTTP 200 wraps results in `{"value":…}`. A successful operation with no result returns `{}`. Check for `{"error":"…"}` before treating the operation as successful. Use the exact digest of the draft shown to the user. The Mac checks it again. The native responses use a subset of Card and ProjectView from the [shared types](../src/shared/types.ts). Project lists include step summaries and state. Open the project to receive its conversation, checks and version digests. Ignore extra fields. The dispatcher accepts only explicitly supported operations.
+
+### Optional workspace commands
+
+New hosts include `"features":["workspace"]` in `/v1/me`. If absent, use the base commands above. Each request needs the same bearer credential and page ID. Include the open project’s ID as `project` except for the upload and creation requests. Use the digest from the displayed proposal or document. After a 409, refresh and review the current content before deciding again.
+
+| POST path | Additional fields or body | Result |
+| --- | --- | --- |
+| `/v1/file` | Raw bytes, `application/octet-stream`, percent-encoded filename in `X-Name`, up to 50 MB | Temporary file reference scoped to this page |
+| `/v1/create` | `text`, `how` (`plan`, `paper` or `grant`), `files` array of uploaded references | Opens the new project and returns its snapshot |
+| `/v1/files` | Nonempty `files` array | Adds uploaded inputs to the project |
+| `/v1/give` | Step `id` and either `text` or one reference in `files` | Supplies a requested input |
+| `/v1/hush` | No additional fields | Stops the coordinator’s answer |
+| `/v1/amend` | Message `id`, proposal `sha`, `step` ID and `text` | Updates a proposed step’s instructions |
+| `/v1/decide` | Message `id`, proposal `sha`, `answer` (`approve`, `start` or `no`) | Approves, approves and starts, or declines |
+| `/v1/revise` | Step `id`, `sha` and `text` | Requests a revision |
+| `/v1/retry`, `/v1/discard` | Step `id` and draft `sha` | Repeats review or sets the draft aside |
+| `/v1/evidence`, `/v1/pages` | Step `id`, `sha` and `which` as for text | Claim evidence or base64 file data in `$bytes`, when available |
+
+When an open snapshot includes `approval`, the following project-scoped commands are also available. `approval.ai` is the saved project setting. `flying` describes the current run. The project list includes `attention` step IDs and an `inProgress` flag. Log entries and AI reasons are fetched on demand.
+
+| POST path | Additional fields | Result |
+| --- | --- | --- |
+| `/v1/history` | None | Project events and AI decisions, oldest first |
+| `/v1/approval` | Boolean `ai` and the current `approval.sha` as `sha` | Switches approval mode after confirmation |
+| `/v1/extend` | Step `id`, attempt ID as `attempt` and current deadline `until` in Unix milliseconds | Adds 30 minutes to this try. Outdated or repeated requests return 409. |
+
+For a saved version with a separate `text` digest, use it to verify the extracted text. Verify a generated PDF against `pdf` and an original image or PDF against `sha`. The base approval command takes source keys or a single option letter in `keep`.
+
+### Live updates and errors
 
 - `all` replaces the project list and `changed` replaces the open project. A null project clears the selection. The native stream omits the overview conversation. The server sends a comment heartbeat every 20 seconds. On foreground or connection loss, reconnect with the same page ID. The Mac retains disconnected pages for ten minutes, with up to twelve pages per device. A resumed page receives `fresh:false` and current snapshots. A fresh page needs another project selection. After a lost response, refresh state before offering to retry a change.
 - `access` with reason `paused` or `removed` ends a session. Stop displaying project data. Keep credentials on pause, clear them on removal. If all devices are paused or removed and no link is open, the host stops listening. An unreachable host alone does not establish revocation.
@@ -95,4 +127,4 @@ HTTP 200 wraps results in `{"value":…}`. A successful operation with no result
 
 ### Verification
 
-Run `npm run build`, then `node --test test/devices.test.ts test/companion.test.ts` on macOS. These tests exercise the service and the Mac app with temporary projects and a loopback listener. Set `TRELLIS_APP` to the packaged Trellis executable to test that build. The separate `ios-development` branch includes the Swift client and its `npm run test:ios` interoperability test.
+Run `npm run build`, then `node --test test/devices.test.ts test/companion.test.ts` on macOS. These tests exercise the service and the Mac app with temporary projects and a loopback listener. Set `TRELLIS_APP` to the packaged Trellis executable to test that build. The separate iOS development checkout includes the Swift client and its `npm run test:ios` interoperability test.
