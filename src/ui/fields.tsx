@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import { byProgram, modelsOf, MOST_REVIEWERS, other, reviewersOf, sameModel, thirdOf, usualOf, wantsChecker } from '../shared/plan.ts';
 import type { AgentInfo, Choice, Provider, Step, StepSettings } from '../shared/types.ts';
+import { ios } from './ios.ts';
 import { list } from './bridge.ts';
 import { SkillIcon } from './Skills.tsx';
 import { Speak } from './Voice.tsx';
@@ -9,8 +10,8 @@ import { hue, leads, maker, nameOf, PROGRAMS, single } from '../shared/who.ts';
 
 export const Icon = ({ d }: { d: string }) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 export const Clip = () => <Icon d="M20.500 11.500l-8.600 8.600a5.500 5.500 0 0 1-7.800-7.800l8.900-8.900a3.700 3.700 0 0 1 5.200 5.200l-8.900 8.900a1.800 1.800 0 0 1-2.600-2.600l8.200-8.200" />;
-/** Enter sends and Shift+Enter starts a new line, also while letters are being put together in Chinese or Japanese. */
-export const onEnter = (send: () => void) => (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) send(); } };
+/** In the iOS app Return inserts a line break. Send with the button or Command-Return. */
+export const onEnter = (send: () => void) => (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && (!ios || e.metaKey) && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) send(); } };
 
 /** Every box for writing can also be spoken into. */
 export function TextBox({ id, label, value, onChange, placeholder, rows = 3 }: { id: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {

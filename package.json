@@ -17,6 +17,7 @@
     "types": "tsc --noEmit",
     "words": "node build/words.ts",
     "test": "node --test 'test/*.test.ts'",
+    "test:ios": "node --test test/ios/interop.ts",
     "test:live": "TRELLIS_LIVE=1 node --test 'test/live/*.test.ts'"
   },
   "devDependencies": {

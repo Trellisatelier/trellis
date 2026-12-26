@@ -13,7 +13,7 @@ import { hue } from '../shared/who.ts';
 type Act = (f: () => Promise<unknown>) => Promise<boolean>;
 type BoxProps = { /** Opens what was said so far, and closes it again. */ onTalk?: () => void; /** It is open. */ talking?: boolean; thinking: boolean; hint: string; draft: string; onDraft: (text: string) => void; act: Act; onSend: () => Promise<void>; onStop: () => Promise<void>; /** Adds files, where there is a project to add them to. */ onAdd?: () => Promise<void> };
 
-/** Enter sends and Shift+Enter starts a new line. The words stay in the box until they are safely in the project. */
+/** The words stay in the box until they are safely in the project. */
 const Past = () => <Icon d="M3 12a9 9 0 1 0 2.700-6.400L3 8M3 3v5h5M12 7.500V12l3.200 2" />;
 
 export function ChatBox({ thinking, hint, draft, onDraft, act, onSend, onStop, onAdd, onTalk, talking }: BoxProps) {

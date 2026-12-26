@@ -18,6 +18,7 @@ import { readChoice } from '../shared/choice.ts';
 import { Choice } from './Choice.tsx';
 import { Evidence, type MarkResult } from './Evidence.tsx';
 import { Menu, type Entry } from './Menu.tsx';
+import { ios } from './ios.ts';
 import { Replies, ReviewContext, Tries } from './Tries.tsx';
 import { Icon, TextBox, Workers } from './fields.tsx';
 import { active, KEPT, nowDoing, timeOf } from './status.ts';
@@ -39,10 +40,23 @@ function Table({ file, text }: { file: string; text: string }) {
 const Doc = ({ file, text }: { file: string; text: string }) => /\.(md|txt)$/i.test(file) ? <Words text={text} /> : /\.(csv|tsv)$/i.test(file) ? <Table file={file} text={text} /> : <pre>{text}</pre>;
 /** The pages themselves, in the viewer that is part of the app. Links in them lead nowhere. */
 function Pages({ id, which, sha, name, picture, page }: { id: string; which: number | 'draft'; sha: string; name: string; picture: boolean; /** Only this one, as large as it fits. */ page?: number }) {
-  const [url, setUrl] = useState('');
-  useEffect(() => { let made = '', live = true; setUrl(''); void app.pages(id, which).then((d) => { if (d && live) setUrl(made = URL.createObjectURL(new Blob([d as Uint8Array<ArrayBuffer>], picture ? {} : { type: 'application/pdf' }))); }, () => {}); return () => { live = false; if (made) URL.revokeObjectURL(made); }; }, [id, which, sha]);
-  if (picture) return url ? <div className="photo"><img src={url} alt={name} /></div> : null;
-  return url ? <>{device && <p className="why">If you see only the first page here, <a className="lk" href={url} target="_blank" rel="noopener">open the whole document</a>.</p>}<iframe key={page} className="pages" title={`Pages of ${name}`} src={`${url}#toolbar=0&navpanes=0&view=${page ? `Fit&page=${page}` : 'FitH'}`} /></> : null;
+  const [preview, setPreview] = useState<{ url: string; file: Blob }>();
+  useEffect(() => {
+    let made = '', live = true;
+    setPreview(undefined);
+    void app.pages(id, which).then((d) => {
+      if (!d || !live) return;
+      const file = new Blob([d as Uint8Array<ArrayBuffer>], picture ? {} : { type: 'application/pdf' });
+      made = URL.createObjectURL(file);
+      setPreview({ url: made, file });
+    }, () => {});
+    return () => { live = false; if (made) URL.revokeObjectURL(made); };
+  }, [id, which, sha, picture]);
+  if (!preview) return null;
+  const { url, file } = preview;
+  const open = ios && <button className="b sm" onClick={() => void ios?.preview(file, picture)}>{picture ? 'Open and share image' : 'Open and share PDF'}</button>;
+  if (picture) return <>{open}<div className="photo"><img src={url} alt={name} /></div></>;
+  return <>{open ?? (device && <p className="why">If you see only the first page here, <a className="lk" href={url} target="_blank" rel="noopener">open the whole document</a>.</p>)}<iframe key={page} className="pages" title={`Pages of ${name}`} src={`${url}#toolbar=0&navpanes=0&view=${page ? `Fit&page=${page}` : 'FitH'}`} /></>;
 }
 /** Three different things, never mixed: what a program compared, what a model judged, and what you decided. */
 const Checks = ({ results, steps, step, from, given, you, mine, decided, flags, onRetryReview, onFix, onShowEvidence }: { results: Result[]; steps: Step[]; step: Step; from?: Record<string, number> | undefined; decided?: Decider | undefined; given?: Given | undefined; flags?: FlagCounts | undefined; you: string; /** What no agent judged, so it is for you. */ mine: string[]; onRetryReview?: (() => void) | undefined; onFix?: ((r: Result) => void) | undefined; onShowEvidence?: (() => void) | undefined }) => {
@@ -227,6 +241,7 @@ export function Sheet({ phone, onTalk, at, initialHow, initialSlide, initialScro
   const canChangeModels = s.kind === 'agent' && !!(now || a || hist) && !(s.lock && now && !draft) && !proposed && !older && !away && !working && !queued && !choosing && !bringing;
   const overflowKinds = stepOverflowActions({ compact: phone || compact, canShow: canShowFolder, canEdit: canEditStep, canModels: canChangeModels });
   const stepMenuItems: Entry[] = [
+    ...(ios && text !== null && !isPdf(s.file) && !isPicture(s.file) ? [{ label: 'Share file…', go: () => ios?.share(s.file, text) }] : []),
     ...(phone && !proposed && !saying && !removing ? [{ label: 'Conversation', go: onTalk }] : []),
     ...(phone && draft && !saying && !removing && !proposed && !older && !away && !newer && !bringing && !working ? [
       { label: 'Set aside', go: () => setSaying('aside') },

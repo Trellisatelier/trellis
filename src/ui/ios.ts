@@ -1,0 +1,31 @@
+// The installed app bundles this same renderer. Native code owns its paired connection.
+type Handler = { postMessage(message: Record<string, string>): Promise<string> };
+type Host = Window & { webkit?: { messageHandlers?: { trellisIOS?: Handler } } };
+const handler = typeof window !== 'undefined' && window.location?.protocol === 'trellis-ui:'
+  ? (window as Host).webkit?.messageHandlers?.trellisIOS : undefined;
+
+export const ios = handler && {
+  call: (method: string, args: string) => handler.postMessage({ action: 'call', method, args }),
+  listen(receive: (channel: string, data: string) => void) {
+    window.addEventListener('trellis-event', (event) => {
+      const { channel, data } = (event as CustomEvent).detail;
+      receive(channel, data);
+    });
+  },
+  async pick(many: boolean): Promise<string[]> {
+    return JSON.parse(await handler.postMessage({ action: 'pick', many: String(many) }));
+  },
+  opened: () => handler.postMessage({ action: 'opened' }),
+  connection: () => handler.postMessage({ action: 'connection' }),
+  visit: (url: string) => handler.postMessage({ action: 'visit', url }),
+  share: (name: string, text: string) => handler.postMessage({ action: 'share', name, text }),
+  async preview(file: Blob, picture: boolean) {
+    const reader = new FileReader();
+    const data = await new Promise<string>((ok, fail) => {
+      reader.onload = () => ok(String(reader.result).split(',')[1]!);
+      reader.onerror = () => fail(reader.error);
+      reader.readAsDataURL(file);
+    });
+    await handler.postMessage({ action: 'preview', data, picture: String(picture) });
+  },
+};

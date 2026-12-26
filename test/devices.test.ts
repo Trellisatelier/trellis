@@ -154,6 +154,11 @@ test('iOS has a separate one-use invitation, authenticated project commands, rec
   assert.equal(info.kind, 'tablet'); assert.equal(info.client, 'ios'); assert.deepEqual(info.activeRoutes, ['network']);
   const count = calls.length;
   assert.ok(JSON.parse((await me()).text).features.includes('workspace'));
+  assert.ok(JSON.parse((await me()).text).features.includes('web-ui-v1'));
+  assert.equal((await post('web/api/start', [], headers)).status, 409, 'the compact stream does not authorize a shared page');
+  assert.equal((await post('web/api/start', [], { ...headers, cookie: 'a=1' })).status, 403);
+  assert.equal((await post('web/api/start', [], { ...headers, origin: 'https://' + AT })).status, 403);
+  assert.equal((await ask('/v1/web/events', { headers: { 'x-trellis-page': page } })).status, 401);
   assert.equal((await post('file', {}, headers)).status, 415);
   const binary = { 'content-type': 'application/octet-stream', 'x-name': 'sample.txt' };
   assert.equal((await ask('/v1/file', { native: true, method: 'POST', headers: binary, body: 'x' })).status, 401);

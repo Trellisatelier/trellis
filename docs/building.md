@@ -48,7 +48,7 @@ node --test test/devices.test.ts test/companion.test.ts test/updates.test.ts
 node --test --test-name-pattern='devices: a phone' test/app.test.ts
 ```
 
-Set `TRELLIS_APP` to the executable inside a packaged app to test that build, for example `$PWD/dist/mac-arm64/Trellis.app/Contents/MacOS/Trellis`. The native companion has a separate development branch. The Mac host and the browser client ship together.
+Set `TRELLIS_APP` to the executable inside a packaged app to test that build, for example `$PWD/dist/mac-arm64/Trellis.app/Contents/MacOS/Trellis`. This branch also includes [the iOS app and simulator test](../ios/README.md). Build the Mac host from the same checkout to enable the shared workspace.
 
 ## Maintain assets
 

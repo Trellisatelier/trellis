@@ -23,6 +23,8 @@ The browser supports file uploads and draft review. Manage sign-ins, service key
 
 The companion is a separate test build. If you don’t have it, use the browser steps above.
 
+**Shared workspace preview on this branch** requires the [matching Mac host](../ios/README.md). Follow steps 1–3 below. The workspace opens with the same project screens as the browser. Choose **All projects** to switch, **Trellis** to create a project, or the monitor button to manage your connection. The older TestFlight preview uses the controls in steps 4–5.
+
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
 2. In the Trellis app on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
 3. Check the Mac address, choose a device name, and confirm pairing. Allow local network access when prompted. The companion verifies the Mac’s certificate and saves its pairing in Keychain.
@@ -73,6 +75,16 @@ trellis://join#v=1&pin=<sha256>&code=<one-use-code>&until=<unix-ms>&at=https%3A%
 - HTTP 201 returns `{version,id,name,token,routes}`. Save the opaque token and pin in Keychain and keep the routes for reconnect. Only the hash of the secret is persisted by Trellis. If the response was lost, inspect Devices and remove the incomplete pairing before starting again.
 
 Use `Authorization: Bearer <token>` after pairing. Native calls never carry cookies or an Origin header. Use `Content-Type: application/json` for every POST except the binary upload described below. `GET /v1/me` returns the current `{version,id,name,routes}` for a paired client. Refresh cached routes on reconnect, retaining the verified pin.
+
+### Shared iOS workspace
+
+The bundled web UI requires `web-ui-v1` in the `features` array of `GET /v1/me`. Keep the pairing when this feature is missing and prompt for a Mac update. Use the same native authorization, TLS pin and `X-Trellis-Page` header for all three routes.
+
+- Open `GET /v1/web/events` and wait for `hello`. The stream sends the browser’s full `ready`, `changed`, `all` and `talk` events, plus `access` on revocation.
+- Send a JSON argument array to `POST /v1/web/api/<method>`. This uses the browser’s remote permissions and response format, including `$bytes` for binary values.
+- Send an attachment to `POST /v1/web/file` as `application/octet-stream` with the percent-encoded filename in `X-Name`. The Mac accepts up to 50 MB and returns a reference for the current page.
+
+The shared workspace and original companion have separate project sessions even if they supply the same page ID. The remaining endpoints describe the original companion.
 
 ### Open a session and use a project
 
@@ -127,4 +139,4 @@ For a saved version with a separate `text` digest, use it to verify the extracte
 
 ### Verification
 
-Run `npm run build`, then `node --test test/devices.test.ts test/companion.test.ts` on macOS. These tests exercise the service and the Mac app with temporary projects and a loopback listener. Set `TRELLIS_APP` to the packaged Trellis executable to test that build. The separate iOS development checkout includes the Swift client and its `npm run test:ios` interoperability test.
+Run `npm run build`, then `node --test test/devices.test.ts test/companion.test.ts` on macOS. These tests exercise the service and the Mac app with temporary projects and a loopback listener. Set `TRELLIS_APP` to the packaged Trellis executable to test that build. This branch includes the [Swift client](../ios/README.md) and its `npm run test:ios` interoperability test.

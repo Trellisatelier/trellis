@@ -4,6 +4,7 @@ import type { AgentInfo, Card, Change, Choice, FlagCounts, ProjectView, Provider
 import { AllProjects, Bring, projectRowSummary } from './All.tsx';
 import { app, away as elsewhere, place, plain } from './bridge.ts';
 import { ChatBox, Conversation, PlanCard, Say } from './Chat.tsx';
+import { ios } from './ios.ts';
 import { Editor, outcome } from './Editor.tsx';
 import { Files, Folder } from './Files.tsx';
 import { Knot, Logo } from './Logo.tsx';
@@ -80,8 +81,8 @@ export function App() {
   const [resumeTick, setResumeTick] = useState(0);
   const toggleMiniWeave = () => setMiniOpen((cur) => { const next = !cur; writeMiniWeavePref(next); return next; });
 
-  const begin = useCallback(() => { setStart(null); void app.start().then((s) => { setStart(s); setAgents(s.agents); setView(s.view); setPage(was ? 'settings' : 'new'); void app.all().then(setAll, () => {}); }); }, []);
-  const opened = useCallback(() => setOpening(false), []);
+  const begin = useCallback(() => { setStart(null); void app.start().then((s) => { setStart(s); setAgents(s.agents); setView(s.view); setPage(was ? 'settings' : ios && s.view ? 'project' : 'new'); void app.all().then(setAll, () => {}); }); }, []);
+  const opened = useCallback(() => { setOpening(false); void ios?.opened(); }, []);
   useEffect(() => { const off = app.onChange(setView), offAll = app.onAll(setAll), offTalk = app.onTalk(setTalks), offSign = app.onSigning(setSigning); void app.overall().then(setTalks); void app.usual().then(setKept); begin(); return () => { off(); offAll(); offTalk(); offSign(); }; }, [begin]);
   // files may have been changed in another program while the window was in the background
   useEffect(() => { const look = () => void app.look().then((v) => v && setView(v)).catch((e) => setError(plain(e))); window.addEventListener('focus', look); return () => window.removeEventListener('focus', look); }, []);
@@ -303,6 +304,9 @@ export function App() {
           {!open && canResume && <button className="nav sm-nav resume-btn" title={`Resume ${savedPlace!.label}`} onClick={() => { if (savedSheet) setOpen({ ...savedSheet }); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg><span>Resume: {savedPlace!.label}</span></button>}
         </span>}
         <span className="sp" /><button className="nav sm-nav here open-proj" aria-label="Open project from folder" title="Open another project folder" onClick={openProject}><Folder /><span>Open project</span></button>
+        {ios && <button className="gear connection" aria-label="Mac connection" title="Mac connection" onClick={() => void ios?.connection()}>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" /><path d="M12 18v3M8 21h8" /></svg>
+        </button>}
         <button className="gear" aria-label="Settings" title="Settings" aria-pressed={page === 'settings'} onClick={() => { setError(''); setPage(page === 'settings' ? view ? 'project' : 'new' : 'settings'); }}><Gear /></button></header>
       {switcher && <Menu {...switcher} name="Switch project" items={switcherItems} onClose={() => setSwitcher(null)} />}
 
