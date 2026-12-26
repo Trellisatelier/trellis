@@ -1,7 +1,7 @@
 {
   "name": "trellis2",
   "productName": "Trellis",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "license": "MIT",
   "description": "Work with several AI agents in one place, with you in control and every result checked.",
