@@ -5,6 +5,7 @@
 [data-ios] :is(input, textarea, select) { font-size: 16px !important; scroll-margin-block: 12px; }
 [data-ios] :is(.menu button, .b, .tabs button, .nav, .gear, .ib, .mic) { min-height: 44px; }
 [data-ios] :is(.gear, .ib, .mic) { min-width: 44px; }
+[data-ios] .proj-pick select { height: 44px; }
 [data-ios] .top .connection + .gear { margin-inline-start: 0; }
 [data-ios] .top .connection svg { display: block; margin: auto; }
 [data-ios] :is(.doc, .scr, .menu, .bd, .sheet, .page) { overscroll-behavior: contain; }
