@@ -116,7 +116,7 @@ describe('Upstream release filtering and install method detection', () => {
     assert.equal(likelyInfo.upgradeCommand, HOMEBREW_UPGRADE_CMD);
 
     const dmgInfo = buildUpdateInfo('0.2.0', 'dmg');
-    assert.equal(dmgInfo.autoInstallSupported, false);
+    assert.equal(dmgInfo.autoInstallSupported, true);
     assert.equal(dmgInfo.upgradeCommand, HOMEBREW_INSTALL_CMD);
   });
 
@@ -241,7 +241,7 @@ describe('Updates UI, Settings integration, accessibility, and safety guardrails
     assert.match(updatesSrc, /data-setting-id="updates-app"/);
 
     // Preload & main IPC validation
-    assert.match(preloadSrc, /'updateInfo', 'checkUpdates', 'openUpdatePage'/);
+    assert.match(preloadSrc, /'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage'/);
     assert.match(apiSrc, /if \(!isTrustedReleaseUrl\(url\)\) throw new Plain/);
 
     // UI states & accessibility
@@ -252,9 +252,9 @@ describe('Updates UI, Settings integration, accessibility, and safety guardrails
     assert.match(updatesSrc, /role="status" aria-live="polite"/);
     assert.match(updatesSrc, /role="alert"/);
 
-    // Honest manual-update & Gatekeeper notice, no Gatekeeper/quarantine bypasses, no blind git pull, Homebrew tap lag & heuristic ambiguity disclosed
-    assert.match(updatesSrc, /Manual update required \(no automatic installer\)/);
-    assert.match(updatesSrc, /Gatekeeper may block first launch/);
+    // One-click update & notarization notice, no Gatekeeper/quarantine bypasses, no blind git pull, Homebrew tap lag & heuristic ambiguity disclosed
+    assert.match(updatesSrc, /Update &amp; Restart/);
+    assert.match(updatesSrc, /signed and Apple-notarized/);
     assert.match(updatesSrc, /build from a clean checkout/);
     assert.match(updatesSrc, /Homebrew tap may lag behind GitHub Releases/);
     assert.match(updatesSrc, /Installed as a Mac app \(Homebrew Caskroom detected\)/);
@@ -262,7 +262,7 @@ describe('Updates UI, Settings integration, accessibility, and safety guardrails
     assert.match(updatesSrc, /If you installed or replaced Trellis manually/);
     assert.doesNotMatch(updatesSrc, /git pull/);
     assert.doesNotMatch(updatesSrc, /xattr|--no-quarantine|spctl --master-disable/i);
-    assert.doesNotMatch(apiSrc, /autoUpdater|xattr|--no-quarantine/i);
+    assert.doesNotMatch(apiSrc, /xattr|--no-quarantine/i);
 
     // Responsive styling present
     assert.match(cssSrc, /\.upd-cmd \{[^}]*flex-wrap: wrap;/);

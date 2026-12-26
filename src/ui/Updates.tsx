@@ -1,9 +1,8 @@
-// Settings, Updates: user-initiated check for newer stable Trellis releases from GitHub.
-// Never downloads or installs automatically, and never bypasses macOS Gatekeeper or quarantine.
+// Settings, Updates: user-initiated check and one-click update for newer stable Trellis releases from GitHub.
 import { useEffect, useState } from 'react';
 import { spoken } from '../shared/words.ts';
-import type { InstallMethod, UpdateCheckResult, UpdateInfo } from '../shared/types.ts';
-import { HOMEBREW_INSTALL_CMD, HOMEBREW_UPGRADE_CMD, UPSTREAM_RELEASES_URL } from '../shared/updates.ts';
+import type { InstallMethod, UpdateCheckResult, UpdateInfo, UpdateInstallState } from '../shared/types.ts';
+import { HOMEBREW_UPGRADE_CMD, UPSTREAM_RELEASES_URL } from '../shared/updates.ts';
 import { app, away, plain } from './bridge.ts';
 
 const L = (s: TemplateStringsArray) => s[0]!;
@@ -33,12 +32,32 @@ export function UpdatesPanel({ highlightedId }: { highlightedId?: string | null 
   const [result, setResult] = useState<UpdateCheckResult | null>(null);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState('');
+  const [installState, setInstallState] = useState<UpdateInstallState>({ state: 'idle', percent: 0, message: '' });
 
   useEffect(() => {
     let live = true;
     void app.updateInfo().then((x) => { if (live) setInfo(x); }, (e) => { if (live) setErr(plain(e)); });
     return () => { live = false; };
   }, []);
+
+  useEffect(() => {
+    if (installState.state !== 'downloading' && installState.state !== 'installing') return;
+    let live = true;
+    const timer = setInterval(() => {
+      void app.updateProgress().then((s) => { if (live) setInstallState(s); }).catch(() => {});
+    }, 400);
+    return () => { live = false; clearInterval(timer); };
+  }, [installState.state]);
+
+  const startInstall = async () => {
+    setErr('');
+    try {
+      const s = await app.installUpdate();
+      setInstallState(s);
+    } catch (e) {
+      setErr(plain(e));
+    }
+  };
 
   const check = async () => {
     setChecking(true);
@@ -70,14 +89,13 @@ export function UpdatesPanel({ highlightedId }: { highlightedId?: string | null 
   const method = result?.installMethod ?? info?.installMethod ?? 'dmg';
   const currentVersion = result?.currentVersion ?? info?.currentVersion ?? '';
   const releasesUrl = result?.releasesUrl ?? info?.releasesUrl ?? UPSTREAM_RELEASES_URL;
-  const homebrewCmd = method === 'homebrew' || method === 'homebrew-likely' ? HOMEBREW_UPGRADE_CMD : HOMEBREW_INSTALL_CMD;
 
   return (
     <>
       <div className="sh skills-sh">
         <div>
           <h1>Updates</h1>
-          <p className="g">Check for newer stable releases of Trellis on {L`github.com/Trellisatelier/trellis`}. Nothing is downloaded or installed automatically.</p>
+          <p className="g">Check for newer stable releases of Trellis on {L`github.com/Trellisatelier/trellis`}.</p>
         </div>
         {!away && (
           <div className="row">
@@ -186,28 +204,28 @@ export function UpdatesPanel({ highlightedId }: { highlightedId?: string | null 
             ) : (
               <>
                 <p className="g">
-                  Open the release page on GitHub to review and download {result.latest.dmgAsset ? `${result.latest.dmgAsset.name} (${formatSize(result.latest.dmgAsset.size)})` : 'the macOS installer'}, or install via Homebrew once the tap has been updated:
+                  Click Update &amp; Restart to download the signed and Apple-notarized release and relaunch Trellis automatically.
                 </p>
-                <div className="upd-cmd">
-                  <code>{homebrewCmd}</code>
-                  <button type="button" className="b sm" onClick={() => copyCmd(homebrewCmd)}>
-                    {copied === homebrewCmd ? 'Copied' : 'Copy command'}
-                  </button>
-                </div>
-                <p className="g">The Homebrew tap may lag behind GitHub Releases; check the tap or release page if {result.latest.version} is not listed there yet.</p>
+                {installState.state === 'error' && (
+                  <p className="err" role="alert">{installState.message}</p>
+                )}
                 <div className="row">
-                  <button type="button" className="b k sm" onClick={() => openPage(result.latest!.url)}>Open release page</button>
-                  <button type="button" className="b sm" onClick={() => openPage(result.homebrewTapUrl)}>Open Homebrew tap</button>
+                  <button
+                    type="button"
+                    className="b k sm"
+                    disabled={installState.state === 'downloading' || installState.state === 'installing'}
+                    onClick={() => void startInstall()}
+                  >
+                    {installState.state === 'downloading'
+                      ? (installState.message || `Downloading update… ${installState.percent}%`)
+                      : installState.state === 'installing'
+                        ? 'Installing update and restarting…'
+                        : 'Update & Restart'}
+                  </button>
+                  <button type="button" className="b sm" onClick={() => openPage(result.latest!.url)}>Open release page</button>
                 </div>
               </>
             )}
-          </div>
-
-          <div className="why upd-caveat">
-            <p><b>Manual update required (no automatic installer)</b></p>
-            <p className="g">
-              Trellis does not install updates in place because current macOS DMG releases are ad-hoc signed and not notarized by Apple. macOS Gatekeeper may block first launch of a downloaded DMG, and manual approval in System Settings may not be offered on every macOS version (some versions may report it as damaged). Building from source remains an alternative.
-            </p>
           </div>
         </section>
       )}

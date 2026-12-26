@@ -21,6 +21,11 @@ extraResources:
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
   # the speech library needs macOS 14
   minimumSystemVersion: "14.0"
   hardenedRuntime: true
@@ -28,6 +33,10 @@ mac:
   entitlementsInherit: build/entitlements.plist
   extendInfo:
     NSMicrophoneUsageDescription: Trellis writes down what you say when you press the microphone. This happens on your Mac, and the sound is not saved.
+publish:
+  provider: github
+  owner: Trellisatelier
+  repo: trellis
 # the app cannot be turned into a plain Node, and it loads only its own sealed code
 electronFuses:
   runAsNode: false

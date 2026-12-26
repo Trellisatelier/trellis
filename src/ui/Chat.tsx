@@ -19,7 +19,7 @@ const Past = () => <Icon d="M3 12a9 9 0 1 0 2.700-6.400L3 8M3 3v5h5M12 7.500V12l
 export function ChatBox({ thinking, hint, draft, onDraft, act, onSend, onStop, onAdd, onTalk, talking }: BoxProps) {
   const send = () => { if (draft.trim() && !thinking) void act(onSend).then((ok) => ok && onDraft('')); };
   return (
-    <div className="gb ask">
+    <div className="gb ask" data-talking={talking}>
       {onAdd && <button type="button" className="mic" aria-label="Add files to the project" title="Add files to the project" onClick={() => void act(onAdd)}><Clip /></button>}
       {onTalk && <button type="button" className="mic labeled" aria-label="Conversation" title="Open conversation" aria-pressed={!!talking} onClick={onTalk}><Past /><span>Conversation</span></button>}
       <textarea id="chat" aria-label="Message to the coordinator" rows={1} value={draft} placeholder={hint} onChange={(e) => onDraft(e.target.value)}

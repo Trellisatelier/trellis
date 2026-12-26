@@ -328,7 +328,7 @@ textarea::placeholder, input::placeholder { color: var(--mut); opacity: 1; }
 .upd-cmd code { font-size: 13px; overflow-wrap: anywhere; user-select: all; }
 .upd-caveat { margin: 2px 0 0; width: 100%; display: grid; gap: 4px; font-size: 13px; }
 p.cut { position: fixed; z-index: 20; inset: auto 12px calc(12px + env(safe-area-inset-bottom)); margin: 0 auto; max-width: 560px; padding: 11px 16px; border-radius: 10px; background: #f1c251; color: #211a40; font: 600 14px/1.45 var(--ui); text-align: center; } p.cut[hidden] { display: none; }
-[data-away] :is(.here, .mic[aria-label^=Speak]) { display: none; } [data-away] .top { padding-inline-start: 18px; } /* only at the computer where Trellis runs; a phone has a microphone on its keyboard */
+[data-away] .here { display: none; } [data-away] .top { padding-inline-start: 18px; } /* only at the computer where Trellis runs; a phone has a microphone on its keyboard */
 .bin { position: absolute; inset-inline-end: 8px; display: grid; place-items: center; }
 .leave { margin: auto; width: min(560px, calc(100vw - 32px)); border: 0; border-radius: 14px; padding: 24px 26px; box-shadow: 0 24px 70px -20px var(--shade); } .leave[open] { display: grid; gap: 14px; } .leave::backdrop { background: rgb(0 0 0 / .45); } .leave h1 { font-size: 21px; overflow-wrap: anywhere; } .leave .why { margin: 0; } .leave > .row { justify-content: flex-end; }
 .keepit { display: grid; gap: 8px; } .keepit label { display: flex; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; } .keepit label:has(:checked) { border-color: var(--ac); background: var(--tint); } .keepit small { display: block; color: var(--mut); font-size: 13px; overflow-wrap: anywhere; } .keepit input { flex: none; width: 16px; height: 16px; min-height: 0; margin: 3px 0 0; accent-color: var(--ac); }
@@ -429,3 +429,101 @@ label.alone { display: inline-flex; align-items: center; gap: 8px; cursor: point
 .conflict-banner { border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 9%, var(--card)); }
 .conflict-banner ul { margin: 6px 0 0; padding-left: 18px; }
 .conflict-banner li { margin: 3px 0; font-size: 13px; }
+
+/* Remote phone layout. The desktop workspace keeps its existing flex items. */
+.workspace { display: contents; }
+[data-phone] {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  & .top { flex: none; flex-wrap: nowrap; min-height: 54px; gap: 5px; padding: 5px 10px; border-bottom: 1px solid var(--line); }
+  & .top .logo { flex: none; }
+  & .top .sp, & .top:has(.switcher) .logo span { display: none; }
+  & .top .nav { order: 0; max-width: none; padding-inline: 8px; }
+  & .top .every { flex: 0 1 auto; white-space: normal; }
+  & .top .gear { flex: none; }
+  & .top:not(:has(.switcher)) .every { margin-inline-start: auto; }
+  & .top .switcher { flex: 1; justify-content: space-between; }
+  & .top .switcher span { overflow: hidden; text-overflow: ellipsis; }
+  & .top .gear { margin-inline-start: auto; }
+  & :is(.b, .nav, .gear, .ib, .mic, .foot-trig, .view-toggle button) { min-height: 42px; }
+  & :is(.gear, .ib, .mic) { min-width: 42px; }
+  & .b { white-space: normal; max-width: 100%; overflow-wrap: anywhere; text-align: center; }
+  & textarea, & input.inp, & select.inp { font-size: 16px !important; }
+}
+body:has([data-phone]) .menu { max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow-y: auto; overflow-wrap: anywhere; }
+body:has([data-phone]) .menu button { min-height: 42px; }
+
+/* One scrolling overview. The pending action stays ahead of the list. */
+.phone-overview {
+  display: flex; flex-direction: column; min-height: 0; overflow: auto;
+  & > * { flex: none; }
+  & .goalrow { padding: 10px 14px 12px; }
+  & .ttl-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+  & .ttl { flex: 1 0 min(100%, 220px); justify-content: space-between; }
+  & .ttl h1 { text-align: start; font-size: 20px; overflow-wrap: anywhere; }
+  & .ttl .switcher { background: transparent; border: 0; font: inherit; padding: 0; max-width: 100%; white-space: normal; }
+  & .ttl .ib { margin: 0; }
+  & .view-toggle { margin-inline: auto; }
+  & .meta-bar { margin-top: 10px; }
+  & .meta-approval { flex-wrap: wrap; justify-content: center; }
+  & .foot { padding: 12px 14px; }
+  & .mid { grid-template-columns: minmax(0, 1.14fr) minmax(0, 2fr); gap: 10px 6px; }
+  & .msg, & .msg.below { grid-column: 1 / -1; grid-template-columns: 1fr; gap: 10px; align-items: start; }
+  & .msg > .knot, & .foot-trig > .g, & .foot-trig .dot, & .foot-cnt { display: none; }
+  & .msg > [role=status], & .msg .row { grid-column: 1; max-width: none; justify-content: flex-start; }
+  & .msg .b.k:only-child { width: 100%; }
+  & .foot-sec { display: contents; }
+  & .gb .mic.labeled { width: 100%; justify-content: center; padding-inline: 6px; height: auto; overflow-wrap: anywhere; }
+  & .gb .mic.labeled svg { display: none; }
+  & .foot-bar { gap: 6px; }
+  & .foot-trig { flex: 1; justify-content: center; padding-inline: 4px; gap: 0; overflow-wrap: anywhere; }
+  & .foot-trig[aria-expanded=true] { border-color: var(--ac); color: var(--ac); }
+  & .foot-panel { grid-column: 1 / -1; }
+  & .step-list-wrap { overflow: visible; width: auto; margin: 0; padding: 0 14px 24px; }
+  & .step-list, & .step-list tbody { display: block; }
+  & .step-list thead { display: none; }
+  & .step-list tr { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 10px; align-items: center; border-top: 1px solid var(--line); border-bottom: none; padding: 12px 0; }
+  & .step-list td { display: block; border: 0; padding: 0; overflow-wrap: anywhere; }
+  & .step-list td:last-child { grid-area: 1 / 2 / 3 / 3; }
+  & .step-list td:nth-child(2) { padding-inline-start: 13px; }
+  & .map-host { display: block; overflow: hidden; }
+  & .map { padding: 76px 40px 12px; min-height: 0; }
+  & .wv { flex: none; height: calc(164px * var(--lanes)); min-width: calc(14800px / var(--g)); margin-bottom: 80px; }
+  & .nd > b { overflow-wrap: anywhere; }
+  & .weave-legend { padding-top: 0; }
+}
+
+/* A sheet owns the phone screen. Keep the body scrollable even with a long warning. */
+[data-phone]:has(main.sheet) .top { display: none; }
+[data-phone] main.sheet {
+  flex: 1 1 0; width: 100%; margin: 0; border-radius: 0; overflow-y: auto;
+  & .dh { padding: 8px 14px 0; }
+  & .dh.plain { padding-bottom: 8px; }
+  & .dh h1 { font-size: 20px; }
+  & .dh .r { gap: 4px; }
+  & .dh .r > h1 { flex-basis: 145px; }
+  & .tabs { width: 100%; flex-wrap: wrap; gap: 0 clamp(8px, 2.4vw, 18px); }
+  & .tabs button { min-height: 42px; padding-block: 6px; font-size: 12.5px; }
+  & .scr { min-height: min(32dvh, 185px); }
+  & .bd:not(.full) { padding: 14px 14px 24px; }
+  & .ft { gap: 8px; padding: 10px 14px; background: var(--bg); }
+  & .ft p { font-size: 14px; }
+  & .ft.say-it .gb { flex: 1 0 100%; padding: 6px 10px; }
+  & .ft.say-it textarea { max-height: 18dvh; }
+}
+[data-phone] .lost { max-height: 25dvh; overflow-y: auto; }
+[data-phone] .gb[data-talking=false] {
+  padding: 0; border: 0; background: none; justify-content: center;
+  & > textarea, & > .k { display: none; }
+  & .mic.labeled { margin: 0; background: var(--card); }
+}
+[data-phone] .gb[data-talking=true] {
+  & .mic.labeled { display: none; }
+  & textarea { flex: 1 0 100%; order: -1; padding: 4px 6px; max-height: 22dvh; }
+  & .b { margin-inline-start: auto; }
+}
+[data-phone] .foot.solo { padding: 8px 12px 12px; }
+[data-phone] .foot.solo .msg:not(:has(.err)) { display: none; }
+
+@media (max-width: 350px) {
+  .phone-overview .mid { grid-template-columns: minmax(0,1fr); }
+}

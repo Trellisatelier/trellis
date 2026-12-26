@@ -508,20 +508,29 @@ export type Api = {
   hear(sound: Float32Array): Promise<string>;
   /** Current Trellis app version and installation method (no network request). */
   updateInfo(): Promise<UpdateInfo>;
-  /** User-initiated check against Trellisatelier/trellis GitHub Releases (never downloads or installs). */
+  /** User-initiated check against Trellisatelier/trellis GitHub Releases. */
   checkUpdates(): Promise<UpdateCheckResult>;
+  /** Downloads the latest signed & notarized update and automatically installs and restarts Trellis. */
+  installUpdate(): Promise<UpdateInstallState>;
+  /** Current download/install progress for an in-progress automatic update. */
+  updateProgress(): Promise<UpdateInstallState>;
   /** Opens a strictly validated Trellisatelier release or Homebrew tap page in the user's browser. */
   openUpdatePage(url: string): Promise<void>;
 };
 
 export type InstallMethod = 'homebrew' | 'homebrew-likely' | 'dmg' | 'source';
+export type UpdateInstallState = {
+  state: 'idle' | 'downloading' | 'installing' | 'error';
+  percent: number;
+  message: string;
+};
 export type UpdateInfo = {
   currentVersion: string;
   installMethod: InstallMethod;
   releasesUrl: string;
   homebrewTapUrl: string;
   upgradeCommand: string;
-  autoInstallSupported: false;
+  autoInstallSupported: boolean;
 };
 export type ReleaseSummary = {
   version: string;

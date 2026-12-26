@@ -3,7 +3,7 @@ import { Menu, type Entry } from './Menu.tsx';
 import { origin, type Places, type Project, type ProjectView, type Step, type StepState } from '../shared/types.ts';
 import { draftHistory, modelsOf, notices } from '../shared/plan.ts';
 import { both, scatter, weave } from './layout.ts';
-import { connectedSteps, LOOK, nodeBadge, WORDS } from './review.ts';
+import { connectedSteps, LOOK, nodeBadge, phoneSteps, WORDS } from './review.ts';
 import './weave.css';
 import { hue, nameOf } from '../shared/who.ts';
 
@@ -124,7 +124,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   return (
     <div className={`map${trial ? ' moving' : ''}${band ? ' band' : ''}${many ? ' many' : ''}${whole ? ' whole' : ''}`} role="region" aria-label="Project pipeline graph" onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, null))}>
       {asked && <Menu x={asked.x} y={asked.y} name={asked.id ? step(asked.id).name : 'Steps'} items={asked.items} onClose={shut} />}
-      <div ref={wvRef} className="wv" style={{ '--g': w.gap, ...(band || kept ? {} : { maxHeight: (w.height / 125) * 280 }) } as React.CSSProperties}>
+      <div ref={wvRef} className="wv" style={{ '--g': w.gap, '--lanes': w.height / 125, ...(band || kept ? {} : { maxHeight: (w.height / 125) * 280 }) } as React.CSSProperties}>
         <svg viewBox={`0 0 ${w.width} ${w.height}`} preserveAspectRatio="none" fill="none" aria-hidden="true">
           {bySource.map(([fromId, group]) => (
             <g key={fromId} className="src-grp">
@@ -169,15 +169,16 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
 }
 
 /** Compact scannable list view of all steps in a project (UI-08). */
-export function StepList({ view, onOpen }: { view: ProjectView; onOpen: (id: string) => void }) {
+export function StepList({ phone, view, onOpen }: { phone?: boolean; view: ProjectView; onOpen: (id: string) => void }) {
   const p = view.project, openWarnings = notices(p, view.flags).filter((n) => n.kind === 'warning');
+  const steps = phone ? phoneSteps(view) : p.steps;
   const stepName = (id: string) => p.steps.find((x) => x.id === id)?.name ?? id;
   return (
     <div className="step-list-wrap">
       <table className="step-list">
-        <thead><tr><th>Step</th><th>Status</th><th>Inputs</th><th>Models</th><th /></tr></thead>
+        <thead><tr><th>Step</th><th>Status</th>{!phone && <><th>Inputs</th><th>Models</th></>}<th /></tr></thead>
         <tbody>
-          {p.steps.map((s) => {
+          {steps.map((s) => {
             const st = view.states[s.id]!, hist = draftHistory(p, s.id);
             const { label, look } = nodeBadge(s, st, { outside: view.outside, queued: view.queued, offers: view.offers, histLabel: hist?.label });
             const badgeKind = s.kind === 'you' && st === 'accepted' && !view.outside[s.id] && !view.offers[s.id] ? 'in' : look;
@@ -187,9 +188,9 @@ export function StepList({ view, onOpen }: { view: ProjectView; onOpen: (id: str
               <tr key={s.id}>
                 <td><i className="dot" style={{ background: colorOf(s) }} /> <b>{s.name}</b>{ver && <small className="g"> v{ver.n}</small>}</td>
                 <td><span className={`st-badge ${badgeKind}`}>{hist ? hist.summary : label}</span>{warn && <small className="warn"> · {warn.says}</small>}</td>
-                <td className="g">{s.needs.length ? s.needs.map(stepName).join(', ') : s.kind === 'you' ? 'Provided input' : 'None'}</td>
-                <td className="g">{s.kind === 'you' ? 'You' : modelsOf(s).map((m) => m.name).join(' / ')}</td>
-                <td><button className="b sm" onClick={() => onOpen(s.id)}>Open</button></td>
+                {!phone && <><td className="g">{s.needs.length ? s.needs.map(stepName).join(', ') : s.kind === 'you' ? 'Provided input' : 'None'}</td>
+                <td className="g">{s.kind === 'you' ? 'You' : modelsOf(s).map((m) => m.name).join(' / ')}</td></>}
+                <td><button className="b sm" aria-label={`Open ${s.name}`} onClick={() => onOpen(s.id)}>Open</button></td>
               </tr>
             );
           })}

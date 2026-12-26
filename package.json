@@ -1,7 +1,7 @@
 {
   "name": "trellis2",
   "productName": "Trellis",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "license": "MIT",
   "description": "Work with several AI agents in one place, with you in control and every result checked.",
@@ -12,7 +12,7 @@
     "build": "electron-vite build",
     "start": "electron-vite preview",
     "app": "electron-vite build && electron-builder --mac dir --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false",
-    "release": "electron-vite build && APPLE_KEYCHAIN_PROFILE=trellis electron-builder --mac dmg --arm64 --publish never -c.forceCodeSigning=true",
+    "release": "electron-vite build && APPLE_KEYCHAIN_PROFILE=trellis electron-builder --mac dmg zip --arm64 --publish never -c.forceCodeSigning=true",
     "tailscale": "build/tailscale.sh",
     "types": "tsc --noEmit",
     "words": "node build/words.ts",
@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.1",
+    "electron-updater": "^6.8.11",
     "onnxruntime-common": "1.24.3",
     "onnxruntime-node": "1.24.3"
   }

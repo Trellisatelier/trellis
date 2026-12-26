@@ -190,6 +190,13 @@ export function coordinatorNoticeScope(opts: {
   return { scope: 'project', badge: 'Project status', jumpStepId: null, jumpLabel: null };
 }
 
+// A phone puts personal decisions first without changing the order of the plan itself.
+export function phoneSteps(view: ProjectView): Step[] {
+  const waiting: Step[] = [], rest: Step[] = [];
+  for (const step of view.project.steps) (forYou(view, step.id) ? waiting : rest).push(step);
+  return [...waiting, ...rest];
+}
+
 /** Returns the set of step IDs directly connected to `id` (itself, its direct inputs, and steps that directly use it) for Weave path highlighting. */
 export function connectedSteps(steps: readonly Step[], id: string | null | undefined): Set<string> {
   const related = new Set<string>();

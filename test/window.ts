@@ -34,7 +34,8 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
   const send = (method: string, params = {}) => new Promise<any>((r) => { waiting.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })); });
   await send('Runtime.enable'); await send('Log.enable');
   await send('Emulation.setFocusEmulationEnabled', { enabled: true }); // macOS stops drawing a window that others cover, and then a test would wait forever
-  await send('Emulation.setDeviceMetricsOverride', { width: size[0], height: size[1], deviceScaleFactor: 1, mobile: false });
+  const resize = (width: number, height: number) => send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: browser });
+  await resize(size[0]!, size[1]!);
   const run = async (js: string) => {
     const { result, error } = await send('Runtime.evaluate', { expression: `(async()=>{${js}})()`, awaitPromise: true, returnByValue: true, userGesture: true });
     if (error) throw new Error(`The page was left: ${error.message}`);
@@ -42,7 +43,7 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
     return result.result.value;
   };
   return {
-    problems, run, wait,
+    problems, run, wait, resize,
     text: () => run('return document.body.innerText') as Promise<string>,
     async until(js: string, ms = 10000) {
       for (const end = Date.now() + ms; Date.now() < end; await wait(60)) if (await run(`return !!(${js})`).catch((e) => { if (!/page was left/.test(e.message)) throw e; })) return;

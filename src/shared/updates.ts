@@ -71,7 +71,7 @@ export function buildUpdateInfo(currentVersion: string, installMethod: InstallMe
     releasesUrl: UPSTREAM_RELEASES_URL,
     homebrewTapUrl: HOMEBREW_TAP_URL,
     upgradeCommand: installMethod === 'homebrew' || installMethod === 'homebrew-likely' ? HOMEBREW_UPGRADE_CMD : HOMEBREW_INSTALL_CMD,
-    autoInstallSupported: false,
+    autoInstallSupported: installMethod === 'dmg',
   };
 }
 

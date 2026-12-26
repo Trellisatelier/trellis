@@ -88,7 +88,7 @@ export function Speak({ id, value, onChange, onHeard }: { /** The box the words 
         <span className="lvl" aria-hidden="true">{BARS.map((b, i) => <i key={i} style={{ transform: `scaleY(${0.16 + 0.84 * level * b})` }} />)}</span><time>{Math.floor(since / 60)}:{String(since % 60).padStart(2, '0')}</time>
         <button type="button" className="b sm" onClick={() => mine.current?.finish()}>Done speaking</button></span>
       : state === 'reading' ? <span className="rec g" role="status">Writing it down…</span>
-      : <button type="button" className="mic" aria-label="Speak instead of typing" title="Speak instead of typing (hold the right ⌥ key, or tap it)" disabled={state === 'asking'} onClick={() => void start()}><Mic /></button>}
+      : <button type="button" className="mic here" aria-label="Speak instead of typing" title="Speak instead of typing (hold the right ⌥ key, or tap it)" disabled={state === 'asking'} onClick={() => void start()}><Mic /></button>}
     {note && <p className="heard" role="status">{note.text} {note.settings && <button type="button" className="lk" onClick={() => void app.microphoneSettings()}>Open System Settings</button>}{note.get && <button type="button" className="lk" onClick={() => void app.voice(true).then(model)}>{note.get}</button>}</p>}
   </>;
 }

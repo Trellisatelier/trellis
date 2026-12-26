@@ -30,20 +30,22 @@ import { kit, Runner } from '../engine/run.ts';
 import { Pilot } from '../engine/pilot.ts';
 import { propose } from '../engine/template.ts';
 import { usualOf } from '../shared/plan.ts';
+import electronUpdater from 'electron-updater';
 import { buildUpdateInfo, checkForUpdates, detectInstallMethod, isTrustedReleaseUrl } from '../shared/updates.ts';
 import { leads, maker, PROGRAMS, SERVICES } from '../shared/who.ts';
-import type { AgentInfo, Api, Card, Choice, Part, ProjectView, Program, Provider, Ready, Signing, Skill, Usual } from '../shared/types.ts';
+import type { AgentInfo, Api, Card, Choice, Part, ProjectView, Program, Provider, Ready, Signing, Skill, UpdateInstallState, Usual } from '../shared/types.ts';
 import { dash } from '../shared/types.ts';
 
 const agents: Agents = { claude, codex, gemini }, runner = new Runner(agents), coordinator = new Coordinator(agents, runner, () => readSettings().usual ?? {}), projects = new Projects();
 let known: AgentInfo[] = [];
+let updateState: UpdateInstallState = { state: 'idle', percent: 0, message: '' };
 const pilot = new Pilot(agents, runner, (s, words, by) => coordinator.talk(s, words, null, known, by), (s, id) => void keepCopies(s, id).catch((e) => console.error(e)));
 /** The models that may decide in the person's place: the coordinator first, and one of another company for what its own company wrote. */
 const deciders = (s: Store): Choice[] => { const u = usualOf(known, readSettings().usual ?? {}), all = [s.project.coordinator, u?.coordinator, u?.worker, u?.checker].filter((c): c is Choice => !!c && leads(c.provider)), out = all.filter((c, i) => all.findIndex((x) => x.provider === c.provider && x.model === c.model) === i); if (!out.length) throw new Plain('No agent that can decide is connected. Connect one in Settings.'); return out; };
 /** One open window: the one on this computer, or a page on another device. Each has its own open project. */
 type Seat = { tell: (channel: string, value: unknown) => void; away: boolean; store?: Store | undefined; /** Folders and files the person picked, or the app suggested. */ allowed: Set<string> };
 /** What only the person at this computer can do: its windows, its sign-ins and its devices. */
-const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'openUpdatePage']);
+const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 type Kept = { /** Runs on other computers that were started here. */ jobs?: string[]; last?: string; home?: string; /** What the person reads. */ language?: string; usual?: Usual; accounts?: Signs; /** Projects opened on this computer, the latest first. */ recent?: { id: string; folder: string; name: string }[] };
@@ -51,7 +53,7 @@ const readSettings = (): Kept => { try { return JSON.parse(readFileSync(settings
 const keep = (x: Kept) => { const all = { ...readSettings(), ...x }; mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(settingsFile(), JSON.stringify(all)); };
 const remember = ({ folder, project: { id, name } }: Store, away: boolean) => keep({ ...(away ? {} : { last: folder }), recent: [{ id, folder, name }, ...(readSettings().recent ?? []).filter((r) => r.folder !== folder && (r.id !== id || existsSync(r.folder)))] }); // a project that moved is listed once, a copy twice
 const homeFolder = () => readSettings().home ?? process.env.TRELLIS_HOME ?? join(homedir(), 'Documents', 'Trellis');
-const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'openUpdatePage']);
+const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 const installMethodOf = () => {
   let resolved = process.execPath;
   try { resolved = realpathSync(process.execPath); } catch { /* ignore */ }
@@ -353,6 +355,35 @@ export function answer(window: () => BrowserWindow | undefined) {
     async hear(sound) { return voice.hear(sound); },
     async updateInfo() { return buildUpdateInfo(app.getVersion(), installMethodOf()); },
     async checkUpdates() { return checkForUpdates({ currentVersion: app.getVersion(), installMethod: installMethodOf() }); },
+    async updateProgress() { return { ...updateState }; },
+    async installUpdate() {
+      if (installMethodOf() !== 'dmg') throw new Plain('Automatic updates are only available for the installed Mac app.');
+      if (updateState.state === 'downloading' || updateState.state === 'installing') return { ...updateState };
+      const { autoUpdater } = electronUpdater;
+      autoUpdater.autoDownload = false;
+      autoUpdater.autoInstallOnAppQuit = false;
+      updateState = { state: 'downloading', percent: 0, message: 'Downloading update…' };
+      const onProgress = (p: { percent?: number }) => {
+        const pct = Math.max(0, Math.min(100, Math.round(p.percent ?? 0)));
+        updateState = { state: 'downloading', percent: pct, message: `Downloading update… ${pct}%` };
+      };
+      autoUpdater.on('download-progress', onProgress);
+      void (async () => {
+        try {
+          const checked = await autoUpdater.checkForUpdates();
+          if (!checked?.updateInfo) throw new Error('No update package was found on GitHub Releases.');
+          await autoUpdater.downloadUpdate();
+          updateState = { state: 'installing', percent: 100, message: 'Installing update and restarting…' };
+          autoUpdater.quitAndInstall(true, true);
+        } catch (err) {
+          console.error('Auto-update failed:', err);
+          updateState = { state: 'error', percent: 0, message: err instanceof Error ? err.message : 'Could not download or install the update.' };
+        } finally {
+          autoUpdater.removeListener('download-progress', onProgress);
+        }
+      })();
+      return { ...updateState };
+    },
     async openUpdatePage(url) {
       if (!isTrustedReleaseUrl(url)) throw new Plain('That link is not a trusted Trellis release page.');
       await shell.openExternal(url);

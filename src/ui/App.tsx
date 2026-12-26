@@ -31,7 +31,7 @@ type Open =
   | { kind: 'notices' }
   | { kind: 'activity' }
   | { kind: 'add'; using?: string; preset?: StepSettings }
-  | { kind: 'talk' }
+  | { kind: 'talk'; step?: string }
   | { kind: 'bring' }
   | { kind: 'files' }
   | { kind: 'pilot' }
@@ -54,10 +54,27 @@ function toSaved(open: Open): SavedSheet | null {
   return null;
 }
 
+// A phone stays in the same layout when rotated or when its keyboard opens.
+const phoneQuery = '(max-width: 700px), (max-width: 1000px) and (max-height: 540px)';
+function usePhone() {
+  const [phone, setPhone] = useState(() => elsewhere && matchMedia(phoneQuery).matches);
+  useEffect(() => {
+    if (!elsewhere) return;
+    const query = matchMedia(phoneQuery);
+    const sync = () => setPhone(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
+  return phone;
+}
+
 export function App() {
+  const phone = usePhone();
   const [was] = useState(back); // the page started again in another language
   const [start, setStart] = useState<Start | null>(null), [agents, setAgents] = useState<AgentInfo[]>([]), [view, setView] = useState<ProjectView | null>(null), [page, setPage] = useState<'project' | 'new' | 'settings' | 'all'>('new'), [all, setAll] = useState<Card[]>([]), [talks, setTalks] = useState<Talk>({ chat: [], thinking: null }), [question, setQuestion] = useState(was?.question ?? ''), [kept, setKept] = useState<Partial<Usual>>({}), [fresh0, setFresh0] = useState(0), [open, setOpen] = useState<Open>(null), [preview, setPreview] = useState<Step[] | null>(null), [ripple, setRipple] = useState<string | null>(null), [error, setError] = useState(''), [draft, setDraft] = useState(was?.draft ?? ''), [opening, setOpening] = useState(!was), [signing, setSigning] = useState<Signing | null>(null);
-  const [viewMode, setViewMode] = useState<'weave' | 'list'>('weave');
+  const [chosenView, setViewMode] = useState<'weave' | 'list'>();
+  const viewMode = chosenView ?? (phone ? 'list' : 'weave');
   const [miniOpen, setMiniOpen] = useState<boolean>(() => readMiniWeavePref());
   const [switcher, setSwitcher] = useState<{ x: number; y: number } | null>(null);
   const [drawer, setDrawer] = useState<'latest' | 'team' | null>(null);
@@ -198,6 +215,8 @@ export function App() {
   const savedPlace = view ? loadPlace(view.folder) : null;
   const savedSheet = savedPlace?.open && savedPlace.open.kind !== 'talk' ? savedPlace.open : null;
   const canResume = !!savedSheet && (savedSheet.kind !== 'step' || !!p?.steps.some((s) => s.id === savedSheet.id));
+  if (phone) rest.push({ label: 'Add files to the project', go: () => act(() => app.addFiles()) });
+  if (phone && canResume && savedSheet) rest.unshift({ label: `Resume: ${savedPlace!.label}`, go: () => setOpen(savedSheet) });
   const switcherItems: Entry[] = [
     ...all.map((c) => {
       const sum = projectRowSummary(c);
@@ -250,28 +269,36 @@ export function App() {
     });
   };
 
+  const chatStep = open?.kind === 'step' ? open.id : open?.kind === 'talk' ? open.step : undefined;
+  const closeTalk = () => {
+    if (open?.kind === 'talk' && open.step && view) show(restoreFor(view));
+    else close();
+  };
   const sheet = view && open && (id && !shape!.project.steps.some((s) => s.id === id) ? null
-    : open.kind === 'step' ? <Sheet key={id} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
+    : open.kind === 'step' ? <Sheet key={id} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
     : open.kind === 'notices' ? <Notices view={view} onOpen={openFromNotices} onClose={close} />
     : open.kind === 'activity' ? <ActivityLog view={view} onClose={close} />
     : open.kind === 'pilot' ? <Pilot view={view} by={agreed} act={act} onOpen={openStep} onClose={close} />
     : open.kind === 'files' ? <Files onLeave={() => setLeaving({ folder: view.folder, name: p!.name })} view={view} act={act} onOpen={openStep} onClose={close} />
     : open.kind === 'bring' ? <Bring all={all} view={view} act={act} onClose={close} />
-    : open.kind === 'talk' ? <Conversation chat={p!.chat} thinking={view.thinking} empty="Nothing has been said yet. The coordinator can plan the work, explain results, and start or stop steps. Only you can approve, or the AI you let decide." onClose={close}>
+    : open.kind === 'talk' ? <Conversation chat={p!.chat} thinking={view.thinking} empty="Nothing has been said yet. The coordinator can plan the work, explain results, and start or stop steps. Only you can approve, or the AI you let decide." onClose={closeTalk}>
       {(m) => <>{m.plan && <PlanCard view={view} message={m} act={act} onDone={close} onOpen={openStep} />}{m.show && p!.steps.some((s) => s.id === m.show) && <button className="b sm" onClick={() => openStep(m.show!)}>Open {p!.steps.find((s) => s.id === m.show)!.name}</button>}</>}</Conversation>
     : <Editor key={id ?? ('preset' in open && open.preset ? `add-${open.preset.format}-${open.preset.name}` : 'add')} change={change} view={shape!} agents={agents} usual={usual} id={id ?? null} using={'using' in open ? open.using : undefined} preset={'preset' in open ? open.preset : undefined} proposed={isNew} onCreateOtherSlideFormat={usual ? (src) => openSlideAlternative(src, /\.slides\.json$/i.test(src.file) ? 'deck' : 'slides') : undefined} act={act} onPreview={setPreview} onClose={() => show(id ? { kind: 'step', id } : null)} />);
   const noticeScope = say ? coordinatorNoticeScope({ hasSheet: !!sheet, openStepId: open?.kind === 'step' ? open.id : null, statusStepId: say.stepId, statusStepName: say.stepName }) : null;
 
+  const listView = !sheet && viewMode === 'list' && shape && <StepList phone={phone} view={shape} onOpen={openStep} />;
+  const switchButton = p && <button className="nav switcher" aria-pressed={page === 'project'} aria-haspopup="menu" aria-expanded={!!switcher} title="Switch project" onClick={(e) => {
+      if (page !== 'project') { setPage('project'); return; }
+      const r = e.currentTarget.getBoundingClientRect();
+      setSwitcher(switcher ? null : { x: r.left, y: r.bottom + 4 });
+    }}><span>{p.name}</span><svg className="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>;
+
   return (
-    <div className="app">{curtain}{leaving && <Leave {...leaving} onClose={() => setLeaving(null)} onGone={gone} />}
-      <header className="top"><button className="logo" title="New project" aria-pressed={page === 'new'} onClick={begins}><Logo />Trellis</button>
+    <div className="app" data-phone={phone || undefined}>{curtain}{leaving && <Leave {...leaving} onClose={() => setLeaving(null)} onGone={gone} />}
+      <header className="top"><button className="logo" title="New project" aria-pressed={page === 'new'} onClick={begins}><Logo /><span>Trellis</span></button>
         {all.length > 0 && <button className="nav every" aria-pressed={page === 'all'} onClick={() => { if (view && open) persistCurrent(open); setError(''); setPage('all'); }}>All projects{asking > 0 && <span className="cnt" title={`${asking} pending approval`}>{asking}</span>}</button>}
-        {p && <button className="nav switcher" aria-pressed={page === 'project'} aria-haspopup="menu" aria-expanded={!!switcher} title="Switch project" onClick={(e) => {
-          if (page !== 'project') { setPage('project'); return; }
-          const r = e.currentTarget.getBoundingClientRect();
-          setSwitcher(switcher ? null : { x: r.left, y: r.bottom + 4 });
-        }}><span>{p.name}</span><svg className="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>}
-        {p && page === 'project' && (open || canResume) && <span className="place-nav" role="group" aria-label="Project navigation">
+        {(!phone || page !== 'project') && switchButton}
+        {!phone && p && page === 'project' && (open || canResume) && <span className="place-nav" role="group" aria-label="Project navigation">
           {open && <button className="nav sm-nav" onClick={close}>Overview</button>}
           {!open && canResume && <button className="nav sm-nav resume-btn" title={`Resume ${savedPlace!.label}`} onClick={() => { if (savedSheet) setOpen({ ...savedSheet }); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg><span>Resume: {savedPlace!.label}</span></button>}
         </span>}
@@ -285,12 +312,12 @@ export function App() {
         {start.lost && !view && <p className="lost" role="alert">Your last project was in {place(start.lost)}, but that folder is not there now. If you moved it, press the folder at the top and choose its new place.</p>}
         {error && <p className="err lost" role="alert">{error}</p>}
         <NewProject agents={agents} coordinator={usual?.coordinator} asked={fresh0} onMade={(v) => go(v, false)} onOpen={openProject} onAgents={refresh} onSettings={settings} />
-      </> : <>
+      </> : <div className={phone && !sheet ? 'phone-overview' : 'workspace'} key={view.folder}>
         {!sheet && <div className="goalrow">
           <div className="ttl-row">
             <span aria-hidden="true" />
             <div className="ttl">
-              <h1>{p.name}</h1>
+              <h1>{phone ? switchButton : p.name}</h1>
               <button className="ib" aria-label="More for this project" title="More for this project" aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 4 }); }}>⋯</button>
             </div>
             <div className="seg view-toggle" role="group" aria-label="Graph or list view">
@@ -306,7 +333,7 @@ export function App() {
           </div>
         </div>}
         {more && <Menu {...more} name={p.name} items={rest} onClose={shut} />}
-        {sheet && <div className="band-bar" role="region" aria-label="Pipeline navigation">
+        {!phone && sheet && <div className="band-bar" role="region" aria-label="Pipeline navigation">
           <div className="band-left">
             <button type="button" className="band-toggle" aria-expanded={showMiniWeave} aria-controls="mini-weave-panel" onClick={toggleMiniWeave}>
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={showMiniWeave ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} /></svg>
@@ -322,13 +349,14 @@ export function App() {
             </span>}
           </div>
         </div>}
-        {viewMode === 'list' && !sheet ? <StepList view={shape!} onOpen={openStep} />
-          : (!sheet || showMiniWeave) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave places={p.places} menu={preview ? undefined : drawn ? () => adding : menu} onMove={sheet || drawn ? undefined : (x) => act(() => app.arrange(x))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
+        {listView ? !phone && listView
+          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave places={p.places} menu={preview ? undefined : drawn ? () => adding : menu} onMove={phone || sheet || drawn ? undefined : (x) => act(() => app.arrange(x))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
         {sheet}
+        {phone && sheet && open?.kind !== 'talk' ? (error && <p className="err lost" role="alert">{error}</p>) :
         <footer className={sheet ? 'foot solo' : 'foot'}>
           <div className="mid">
             {(open?.kind !== 'talk' || error) && <div className={`msg${!sheet && say.actions.length > 2 ? ' below' : ''}${sheet && !fresh && !view.thinking && !error && noticeScope?.scope !== 'other-step' ? ' quiet' : ''}`}><Knot busy={busy || !!view.thinking} /><div role="status">{sheet && noticeScope?.badge && <span className={`coord-scope scope-${noticeScope.scope}`}>{noticeScope.badge}</span>}{(fresh || view.thinking) && !sheet && asked && <p className="g one">You: {asked.text}</p>}{open?.kind !== 'talk' && <Say text={say.text} short={!!sheet} onMore={talk} />}{error && !say.text.includes(error) && <p className="err" role="alert">{error}</p>}</div>{!sheet ? <div className="row">{say.actions.map((a) => <button key={a.label} className={a.main ? 'b k' : 'b'} onClick={a.go}>{a.label}</button>)}</div> : noticeScope?.jumpStepId && noticeScope.jumpLabel ? <div className="row coord-jump"><button type="button" className="b sm" onClick={() => openStep(noticeScope.jumpStepId!)}>{noticeScope.jumpLabel}</button></div> : null}</div>}
-            <ChatBox thinking={!!view.thinking} hint={open?.kind === 'step' ? `Ask about ${shape!.project.steps.find((s) => s.id === id)?.name ?? 'this'}, or say what to change` : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'} draft={draft} onDraft={setDraft} act={act} onSend={() => app.say(draft, open?.kind === 'step' ? open.id : null)} onStop={() => app.hush()} onAdd={() => app.addFiles()} onTalk={open?.kind === 'talk' ? close : talk} talking={open?.kind === 'talk'} />
+            <ChatBox thinking={!!view.thinking} hint={chatStep ? `Ask about ${shape!.project.steps.find((s) => s.id === chatStep)?.name ?? 'this'}, or say what to change` : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'} draft={draft} onDraft={setDraft} act={act} onSend={() => app.say(draft, chatStep ?? null)} onStop={() => app.hush()} onAdd={!phone || open?.kind === 'talk' ? () => app.addFiles() : undefined} onTalk={open?.kind === 'talk' ? closeTalk : talk} talking={open?.kind === 'talk'} />
             {!sheet && <div className="foot-sec">
               <div className="foot-bar" role="group" aria-label="Project details">
                 <button type="button" className="foot-trig" aria-expanded={drawer === 'latest'} aria-controls="panel-latest" onClick={() => setDrawer((d) => (d === 'latest' ? null : 'latest'))}>
@@ -355,8 +383,9 @@ export function App() {
               </section>}
             </div>}
           </div>
-        </footer>
-      </>}
+        </footer>}
+        {phone && listView}
+      </div>}
     </div>
   );
 }
