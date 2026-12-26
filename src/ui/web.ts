@@ -7,7 +7,7 @@ const unpack = (text: string) => JSON.parse(text, (_k, v) => (typeof v?.$bytes =
 
 async function ask(path: string, body: BodyInit, more: Record<string, string> = {}): Promise<any> {
   const r = await fetch(path, { method: 'POST', body, headers: { 'x-trellis-page': page, ...more } }).catch(() => { throw new Error(LOST); });
-  if (r.status === 401 || r.status === 409) { location.reload(); return new Promise(() => {}); } // it was removed, or Trellis was started again
+  if (r.status === 401 || r.status === 403 || r.status === 409) { location.reload(); return new Promise(() => {}); } // it was removed, or Trellis was started again
   if (!r.ok) throw new Error(r.status === 413 ? 'This file is too large.' : 'Something unexpected went wrong. Try again.');
   const x = unpack(await r.text()); if (x.error) throw new Error(x.error); return x.value;
 }
@@ -26,9 +26,17 @@ export function web(): Bridge {
   const note = Object.assign(document.createElement('p'), { className: 'cut', textContent: `${LOST} If this device was removed there, add it again. Trying again…`, hidden: true }); note.setAttribute('role', 'status'); let slow: number | undefined;
   const connect = () => {
     const es = new EventSource(`/events?page=${page}`);
+    es.addEventListener('access', (e) => {
+      es.close(); clearTimeout(slow);
+      note.textContent = JSON.parse(e.data).reason === 'paused'
+        ? 'Access paused. Resume access in Devices on the Mac, then reload this page.'
+        : 'This device was removed. Add it again on the Mac to reconnect.';
+      note.hidden = false;
+      document.body.replaceChildren(note);
+    });
     es.addEventListener('hello', (e) => { clearTimeout(slow); slow = undefined; note.hidden = true; if (!first && JSON.parse(e.data).fresh) location.reload(); first = false; open(); });
     for (const c of ['ready', 'changed', 'all', 'talk']) es.addEventListener(c, (e) => heard.get(c)?.forEach((fn) => fn(unpack(e.data))));
-    es.onerror = () => { document.body.append(note); slow ??= window.setTimeout(() => { note.hidden = false; }, 2500); if (es.readyState === EventSource.CLOSED) setTimeout(() => void fetch('/me').then((r) => (r.status === 401 ? location.reload() : connect()), connect), 2000); };
+    es.onerror = () => { document.body.append(note); slow ??= window.setTimeout(() => { note.hidden = false; }, 2500); if (es.readyState === EventSource.CLOSED) setTimeout(() => void fetch('/me').then((r) => (r.status === 401 || r.status === 403 ? location.reload() : connect()), connect), 2000); };
   };
   const own: Partial<Bridge> = {
     onReady: hear('ready'), onChange: hear('changed'), onAll: hear('all'), onTalk: hear('talk'), onSigning: hear('signing'), onDevices: hear('devices'),

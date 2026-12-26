@@ -68,3 +68,22 @@ test('over Tailscale a device reaches Trellis through its own Tailscale device, 
   d.stop(); await new Promise((r) => setTimeout(r, 50)); await assert.rejects(tail('100.99.1.2')); d.close(); d = make(); await until(() => state().state === 'on');
   d.tailscale.signOut(); await until(() => state().state === 'sign-in'); d.tailscale.turn(false); assert.equal(state().state, 'off'); d.close(); d = make(); assert.equal(state().state, 'off');
 });
+
+test('existing browser records without client metadata remain usable and can be paused', async () => {
+  const web = await join_((await d.add()).link!.code, 'Old browser'), cookie = cookieOf(web);
+  d.close();
+  const file = join(dir, 'devices', 'list.json');
+  const [{ id, name, hash, added, seen }] = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify([{ id, name, hash, added, seen }]));
+  d = make();
+  await until(() => d.view().routes.some((r) => r.listening));
+  assert.equal((await ask('/me', { headers: { cookie } })).status, 200);
+  assert.equal(d.view().list[0]!.paused, false);
+  d.edit(id, { paused: true });
+  await until(() => !d.view().routes.some((r) => r.listening));
+  await assert.rejects(ask('/me', { headers: { cookie } }));
+  d.edit(id, { paused: false });
+  await until(() => d.view().routes.some((r) => r.listening));
+  assert.equal((await ask('/me', { headers: { cookie } })).status, 200);
+  d.remove(id);
+});

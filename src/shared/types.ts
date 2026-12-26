@@ -329,8 +329,20 @@ export type Ready = { part: Part; ok: boolean; note: string; /** You chose this,
 
 export type Start = { view: ProjectView | null; agents: AgentInfo[]; /** The last project's folder, if it is no longer there. */ lost: string | null };
 
-/** The other devices that can use this Trellis, and the open link for adding one. plain is the link without the computer's name. */
-export type DevicesView = { list: { id: string; name: string; added: string; seen: string; online: boolean }[]; link: { code: string; until: number; /** How far a device has come: nothing arrived, it reached this computer, it has the page. */ come: 'no' | 'reached' | 'page'; ways: { how: 'network' | 'tailscale'; url: string; plain: string; qr: string }[] } | null; tailscale: { state: 'missing' | 'off' | 'starting' | 'sign-in' | 'approval' | 'on' | 'problem'; /** Its sign-in page can be opened. */ page: boolean; name: string; address: string; account: string; note: string }; problem: string };
+export type DeviceRoute = 'network' | 'tailscale';
+export type DeviceKind = 'phone' | 'tablet' | 'computer';
+export type DeviceInfo = {
+  id: string; name: string; added: string; seen: string; online: boolean; paused: boolean;
+  kind: DeviceKind; lastRoute?: DeviceRoute; activeRoutes: DeviceRoute[];
+};
+export type DeviceLink = {
+  code: string; until: number; come: 'no' | 'reached' | 'page';
+  ways: { how: DeviceRoute; url: string; plain: string; qr: string }[];
+};
+export type DevicesView = {
+  list: DeviceInfo[]; link: DeviceLink | null;
+  routes: { how: DeviceRoute; address: string; listening: boolean }[];
+  tailscale: { state: 'missing' | 'off' | 'starting' | 'sign-in' | 'approval' | 'on' | 'problem'; /** Its sign-in page can be opened. */ page: boolean; name: string; address: string; account: string; note: string }; problem: string };
 
 /** Everything the window can ask the app to do. */
 export type Api = {
@@ -350,6 +362,7 @@ export type Api = {
   devices(): Promise<DevicesView>;
   /** Makes a link and a code that add one device. */
   addDevice(): Promise<DevicesView>;
+  editDevice(id: string, change: { name: string } | { paused: boolean }): Promise<void>;
   stopLink(): Promise<void>;
   removeDevice(id: string): Promise<void>;
   /** Trellis's own device in the person's Tailscale network. */

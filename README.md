@@ -68,7 +68,7 @@ A second agent can write its own program for the same analysis. Trellis runs bot
 - **Several projects at once**, and results from one project can be used in another.
 - **Writing and figure skills** come with the app, and you can add others from GitHub or a folder.
 - **Voice input** that is turned into text on your Mac.
-- **Your phone, tablet or another computer** can open Trellis in its browser.
+- **Your phone, tablet or another computer** can open Trellis in its browser. [Pair a device](docs/devices.md) and manage its access in Settings → Devices.
 - **13 languages**, several themes and a choice of fonts.
 
 ## Get started
@@ -116,7 +116,7 @@ You choose the model for each step. Signing out in Trellis never signs you out i
 - **Programs that analyze your data** run on your Mac, without internet, unless you choose to run them on other hardware.
 - **Scans and speech** are read on your Mac. Agents get only the words, and the sound is not saved. For speech, Trellis first asks to download a model from Hugging Face (1.6 GB).
 - **Keys** are kept in a file that only your user account can read.
-- **Other devices** connect over your own network or through the built-in [Tailscale](https://tailscale.com). Nothing listens on the network until you add a device. Your Mac has to be awake with Trellis open.
+- **Other devices** connect over your own network or through the built-in [Tailscale](https://tailscale.com). Trellis listens while a pairing link is open or a device has access. Your Mac has to be awake with Trellis open.
 
 ## Development
 

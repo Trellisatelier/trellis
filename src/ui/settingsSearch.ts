@@ -71,7 +71,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   entry('folders-how', 'folders', 'How Trellis uses a folder', 'How edits, copies, linked results, and moved project folders behave', kw`how trellis uses|folder rules|backup|moved folder|outside edits`),
 
   // Devices (only on the host computer)
-  entry('devices-add', 'devices', 'Add a device', 'Connect a phone, tablet, or other computer to use this Trellis', kw`device|phone|tablet|remote|qr|network|mobile|pair|connect`, true),
+  entry('devices-add', 'devices', 'Add a device', 'Connect a phone, tablet, or other computer to use this Trellis', kw`device|phone|tablet|remote|qr|network|mobile|pair|connect|pause access|rename device`, true),
   entry('devices-tailscale', 'devices', 'Tailscale', 'Reach Trellis from anywhere over your private Tailscale network', kw`tailscale|vpn|anywhere|remote|private network`, true),
 
   // Updates

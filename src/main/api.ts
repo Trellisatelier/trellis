@@ -45,7 +45,7 @@ const deciders = (s: Store): Choice[] => { const u = usualOf(known, readSettings
 /** One open window: the one on this computer, or a page on another device. Each has its own open project. */
 type Seat = { tell: (channel: string, value: unknown) => void; away: boolean; store?: Store | undefined; /** Folders and files the person picked, or the app suggested. */ allowed: Set<string> };
 /** What only the person at this computer can do: its windows, its sign-ins and its devices. */
-const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
+const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 type Kept = { /** Runs on other computers that were started here. */ jobs?: string[]; last?: string; home?: string; /** What the person reads. */ language?: string; usual?: Usual; accounts?: Signs; /** Projects opened on this computer, the latest first. */ recent?: { id: string; folder: string; name: string }[] };
@@ -53,7 +53,7 @@ const readSettings = (): Kept => { try { return JSON.parse(readFileSync(settings
 const keep = (x: Kept) => { const all = { ...readSettings(), ...x }; mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(settingsFile(), JSON.stringify(all)); };
 const remember = ({ folder, project: { id, name } }: Store, away: boolean) => keep({ ...(away ? {} : { last: folder }), recent: [{ id, folder, name }, ...(readSettings().recent ?? []).filter((r) => r.folder !== folder && (r.id !== id || existsSync(r.folder)))] }); // a project that moved is listed once, a copy twice
 const homeFolder = () => readSettings().home ?? process.env.TRELLIS_HOME ?? join(homedir(), 'Documents', 'Trellis');
-const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
+const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 const installMethodOf = () => {
   let resolved = process.execPath;
   try { resolved = realpathSync(process.execPath); } catch { /* ignore */ }
@@ -153,6 +153,7 @@ export function answer(window: () => BrowserWindow | undefined) {
     async chooseModels(p, ids) { const failed = await services.choose(p, ids), agents = await everyone(); runner.resume(); return { agents, failed }; },
     async devices() { return devices.view(); },
     async addDevice() { return devices.add(); },
+    async editDevice(id, change) { devices.edit(id, change); },
     async stopLink() { devices.stop(); },
     async removeDevice(id) { devices.remove(id); },
     async tailscale(what) { const t = devices.tailscale; if (what === 'sign-in') { if (t.page) browser(t.page); } else if (what === 'sign-out') t.signOut(); else t.turn(what === 'on'); },
