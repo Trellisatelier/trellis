@@ -17,7 +17,7 @@ Plan a project, assign work to different models, and decide which results need y
 
 [Get started](#get-started) · [Features](#features) · [Devices](#devices) · [Agents](#agents-and-services) · [Privacy](#privacy) · [Development](#development)
 
-<img src="docs/images/project.png" alt="School start times and attendance in Weave view. Three steps are approved and Next step needs approval." width="900">
+<img src="docs/images/0.2.4/project.png" alt="School start times and attendance in Weave view. Three steps are approved and Next step needs approval." width="900">
 
 </div>
 
@@ -62,7 +62,7 @@ Switch between **Weave** and **List**. Each thread in the Weave shows which resu
 <details>
 <summary>See the same project in List view</summary>
 
-<img src="docs/images/list.png" alt="List view shows the status, inputs, and models for each step of the attendance study." width="900">
+<img src="docs/images/0.2.4/list.png" alt="List view shows the status, inputs, and models for each step of the attendance study." width="900">
 
 </details>
 
@@ -70,20 +70,20 @@ Switch between **Weave** and **List**. Each thread in the Weave shows which resu
 
 Open **Checks** to see how the draft met its requirements. **Evidence** lets you trace a statement to a source, calculation, or model review and find claims that still need verification. When a reviewer lacks necessary context, **Retry review** can check the existing draft again. Two models can miss the same mistake, so verify important claims against the original material.
 
-<img src="docs/images/results.png" alt="Findings links the 1.6 percentage-point gap to two calculations, with a chart comparing attendance gains." width="900">
+<img src="docs/images/0.2.4/results.png" alt="Findings links the 1.6 percentage-point gap to two calculations, with a chart comparing attendance gains." width="900">
 
 ### Compare independent calculations
 
 Two agents can write separate programs for the same analysis. Trellis runs them and compares their numbers side by side. Keep the code, data, figures, and report together. For work that needs other hardware, send an approved program to your own computer over SSH, with optional Slurm scheduling.
 
-<img src="docs/images/experiment.png" alt="Analysis shows the Python code and matching results from both programs, a gain of 2 points and a gap of 1.6 points." width="900">
+<img src="docs/images/0.2.4/experiment.png" alt="Analysis shows the Python code and matching results from both programs, a gain of 2 points and a gap of 1.6 points." width="900">
 
 ### Make decisions or delegate them
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/choice.png" alt="Choose whether to share a brief, add schools, or track other changes."></td>
-<td width="50%"><img src="docs/images/decisions.png" alt="Approval mode shows earlier AI decisions and their stated reasons after switching back to manual approval."></td>
+<td width="50%"><img src="docs/images/0.2.4/choice.png" alt="Choose whether to share a brief, add schools, or track other changes."></td>
+<td width="50%"><img src="docs/images/0.2.4/decisions.png" alt="Approval mode shows earlier AI decisions and their stated reasons after switching back to manual approval."></td>
 </tr>
 <tr>
 <td valign="top"><b>You decide.</b> Compare the options and their trade-offs. Choose one or request changes.</td>
@@ -110,7 +110,7 @@ Open **Settings → Devices → Add a device** on the Mac. Keep Trellis open and
 
 Follow live progress, message the coordinator, start or stop steps, and review results. The native preview can approve eligible text drafts. Use the Mac for complex reviews, account settings, and device management.
 
-<img src="docs/images/devices.png" alt="The device map shows a connected iPad and a paused phone, with controls to pause, rename, or remove the selected device." width="820">
+<img src="docs/images/0.2.4/devices.png" alt="The device map shows a connected iPad and a paused phone, with controls to pause, rename, or remove the selected device." width="820">
 
 Use **Map** or **List** to see which devices are connected. Pause access temporarily or remove a device to require a new pairing. Running work continues on the Mac. See the [pairing and troubleshooting guide](docs/devices.md).
 

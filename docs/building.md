@@ -58,9 +58,9 @@ Set `TRELLIS_APP` to the executable inside a packaged app to test that build, fo
 
 ### Refresh the product tour
 
-Run `node test/tour.ts docs/images` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
+Capture each release in its own directory so GitHub readers get fresh images. For 0.2.4, run `node test/tour.ts docs/images/0.2.4` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
 
-Review the captures for clipping and private information. Copy the same files to `assets/` in [trellis-web](https://github.com/Trellisatelier/trellis-web) and update the version, image URLs, tour descriptions, and Research demo together. The device map is captured separately.
+Review the captures for clipping and private information. Update the image paths in `README.md` to use the new directory. Copy the same files to `assets/` in [trellis-web](https://github.com/Trellisatelier/trellis-web) and update the version, image URLs, tour descriptions, and Research demo together. The device map is captured separately.
 
 ## Package a public release
 
