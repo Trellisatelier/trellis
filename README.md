@@ -13,11 +13,11 @@ Plan a project, assign work to different models, and decide which results need y
 ![macOS 14 or newer on Apple silicon](https://img.shields.io/badge/macOS-14%2B%20%7C%20Apple%20silicon-1f1b33?logo=apple)
 ![13 languages](https://img.shields.io/badge/languages-13-b8893b)
 
-**[Download Trellis 0.2.4 for Mac](https://github.com/Trellisatelier/trellis/releases/download/v0.2.4/Trellis-0.2.4-arm64.dmg)** · [Release notes](docs/releases/v0.2.4.md) · [Website](https://trellisatelier.com/) · [Interactive demo](https://trellisatelier.com/#workflows) · [Product tour](https://trellisatelier.com/#tour)
+**[Download Trellis 0.2.5 for Mac](https://github.com/Trellisatelier/trellis/releases/download/v0.2.5/Trellis-0.2.5-arm64.dmg)** · [Release notes](docs/releases/v0.2.5.md) · [Website](https://trellisatelier.com/) · [Interactive demo](https://trellisatelier.com/#workflows) · [Product tour](https://trellisatelier.com/#tour)
 
 [Get started](#get-started) · [Features](#features) · [Devices](#devices) · [Agents](#agents-and-services) · [Privacy](#privacy) · [Development](#development)
 
-<img src="docs/images/0.2.4/project.png" alt="School start times and attendance in Weave view. Three steps are approved and Next step needs approval." width="900">
+<img src="docs/images/0.2.5/project.png" alt="School start times and attendance in Weave view. Three steps are approved and Next step needs approval." width="900">
 
 </div>
 
@@ -25,13 +25,13 @@ Trellis runs on your Mac. Describe a goal, add your files, and edit the plan the
 
 For example, ask one model to draft a launch email from a brief and another to flag unsupported promises. If the draft says a shared folder includes future uploads, you can check the brief, request a change, and approve the revised copy before the next step uses it.
 
-**New in 0.2.4** — The Mac app can pair with the separate iPhone and iPad companion preview. You can also [connect through a browser](docs/devices.md) today. Existing browser pairings carry over.
+**New in 0.2.5** — Start from the expanded [Research Paper and Grant Proposal workflows](docs/workflows.md), drag steps before approval, and keep unrelated project maps in place. [Browser pairing](docs/devices.md) now uses the Mac’s local network address directly.
 
 ## Get started
 
 You need an **Apple silicon Mac with macOS 14 Sonoma or later**. Choose one installation method.
 
-- **Disk image.** [Download the signed, Apple-notarized Mac app](https://github.com/Trellisatelier/trellis/releases/download/v0.2.4/Trellis-0.2.4-arm64.dmg), open the disk image, and drag Trellis into Applications. Open it from there.
+- **Disk image.** [Download the signed, Apple-notarized Mac app](https://github.com/Trellisatelier/trellis/releases/download/v0.2.5/Trellis-0.2.5-arm64.dmg), open the disk image, and drag Trellis into Applications. Open it from there.
 - **Homebrew.** Install from the [Trellis tap](https://github.com/Trellisatelier/homebrew-trellis) with this command.
 
 ```sh
@@ -44,6 +44,8 @@ brew install --cask trellisatelier/trellis/trellis
 2. Describe what you want to make and attach any relevant files. Ask the coordinator to plan it, or choose **Research Paper** or **Grant Proposal**.
 3. Review the proposed steps. Check which files each step can read, choose the worker and optional checker, and approve the plan. By default, Trellis waits for you. **Let AI make every decision** delegates plan approval and later decisions.
 4. Open a draft to read its checks and evidence. Approve it, ask for a change, or stop work. Other steps can use an approved result.
+
+See the [workflow guide](docs/workflows.md) for sample starting prompts, suggested attachments and review points for both templates.
 
 To try the workflow first, [open the browser demo](https://trellisatelier.com/#workflows). It uses sample responses and needs no account or installation.
 
@@ -62,7 +64,7 @@ Switch between **Weave** and **List**. Each thread in the Weave shows which resu
 <details>
 <summary>See the same project in List view</summary>
 
-<img src="docs/images/0.2.4/list.png" alt="List view shows the status, inputs, and models for each step of the attendance study." width="900">
+<img src="docs/images/0.2.5/list.png" alt="List view shows the status, inputs, and models for each step of the attendance study." width="900">
 
 </details>
 
@@ -70,20 +72,20 @@ Switch between **Weave** and **List**. Each thread in the Weave shows which resu
 
 Open **Checks** to see how the draft met its requirements. **Evidence** lets you trace a statement to a source, calculation, or model review and find claims that still need verification. When a reviewer lacks necessary context, **Retry review** can check the existing draft again. Two models can miss the same mistake, so verify important claims against the original material.
 
-<img src="docs/images/0.2.4/results.png" alt="Findings links the 1.6 percentage-point gap to two calculations, with a chart comparing attendance gains." width="900">
+<img src="docs/images/0.2.5/results.png" alt="Findings links the 1.6 percentage-point gap to two calculations, with a chart comparing attendance gains." width="900">
 
 ### Compare independent calculations
 
 Two agents can write separate programs for the same analysis. Trellis runs them and compares their numbers side by side. Keep the code, data, figures, and report together. For work that needs other hardware, send an approved program to your own computer over SSH, with optional Slurm scheduling.
 
-<img src="docs/images/0.2.4/experiment.png" alt="Analysis shows the Python code and matching results from both programs, a gain of 2 points and a gap of 1.6 points." width="900">
+<img src="docs/images/0.2.5/experiment.png" alt="Analysis shows the Python code and matching results from both programs, a gain of 2 points and a gap of 1.6 points." width="900">
 
 ### Make decisions or delegate them
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/0.2.4/choice.png" alt="Choose whether to share a brief, add schools, or track other changes."></td>
-<td width="50%"><img src="docs/images/0.2.4/decisions.png" alt="Approval mode shows earlier AI decisions and their stated reasons after switching back to manual approval."></td>
+<td width="50%"><img src="docs/images/0.2.5/choice.png" alt="Choose whether to share a brief, add schools, or track other changes."></td>
+<td width="50%"><img src="docs/images/0.2.5/decisions.png" alt="Approval mode shows earlier AI decisions and their stated reasons after switching back to manual approval."></td>
 </tr>
 <tr>
 <td valign="top"><b>You decide.</b> Compare the options and their trade-offs. Choose one or request changes.</td>
@@ -149,4 +151,4 @@ Trellis is available under the [MIT License](LICENSE).
 
 The four bundled skills retain [their own licenses](skills/licenses). They are [Human writing](https://github.com/Artlands/human-writing), [Anti-defensive writing](https://github.com/Adkid-Zephyr/anti-defensive-writing-Skill), [Best-paper writing](https://github.com/gulucaptain/Best-Paper-Writing-Skill), and [Scientific figure making](https://github.com/ChenLiu-1996/figures4papers). The scientific figure skill may not be used commercially.
 
-<sub>Captured in Trellis for Mac 0.2.4 with sample data, simulated agents, and example devices.</sub>
+<sub>The project tour uses Trellis for Mac 0.2.5 with sample data and simulated agents. The device map shows example connections in 0.2.4.</sub>
