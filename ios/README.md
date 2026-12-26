@@ -1,6 +1,6 @@
 # Trellis Companion for iPhone and iPad
 
-Trellis Companion 0.1.0 build 4 pairs a native iOS shell with the same React workspace as the browser. It requires **[Trellis for Mac 0.2.7](https://github.com/Trellisatelier/trellis/releases/tag/v0.2.7) or later**. Open the updated Mac app and tap **Try again** on your paired device.
+Trellis Companion 0.1.0 build 5 pairs a native iOS shell with the same React workspace as the browser. It requires **[Trellis for Mac 0.2.7](https://github.com/Trellisatelier/trellis/releases/tag/v0.2.7) or later**. Open the updated Mac app and tap **Try again** on your paired device.
 
 ## Build and pair
 

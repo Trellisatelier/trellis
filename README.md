@@ -108,7 +108,7 @@ Open **Settings → Devices → Add a device** on the Mac. Keep Trellis open and
 | Where you want to work | What to choose |
 | --- | --- |
 | A browser on your phone, tablet, or another computer | Choose **Same network** on a trusted local network or **From anywhere** with Tailscale on both ends. Scan the QR code or enter the displayed address and code. |
-| Trellis Companion on iPhone or iPad | Choose **iOS app (preview)**. In Trellis Companion, scan the QR code or paste the private link. Use TestFlight 0.1.0 build 4 for the shared workspace. |
+| Trellis Companion on iPhone or iPad | Choose **iOS app (preview)**. In Trellis Companion, scan the QR code or paste the private link. Use TestFlight 0.1.0 build 5 for the shared workspace. |
 
 Follow live progress, message the coordinator, create projects, attach files and review drafts. On iPhone the chat box stays visible as you scroll. Tap the clock icon for conversation history or the microphone to dictate. Use the Mac to sign in, manage devices and choose local folders.
 
