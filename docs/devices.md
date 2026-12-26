@@ -1,24 +1,54 @@
 # Connecting to Trellis
 
-Trellis on the Mac owns the projects, runs agents, and checks approvals. Settings → Devices shows which devices have an open event stream, which route they used, and when they were last seen. Select a device in Map or List to rename it, pause access, resume it, or remove it. Pausing closes its sessions and keeps its credential. Removal deletes the credential. Neither action cancels work already started on the Mac.
+Your Mac runs the project. A paired device lets you follow progress, send a message to the coordinator, start or stop steps, and review work. Keep Trellis open and the Mac awake.
+
+| What you have | Where to start |
+| --- | --- |
+| A phone, tablet, or computer with a browser | [Connect in a browser](#connect-in-a-browser). Safari on iPhone and iPad works without the companion. |
+| The separate Trellis test app for iPhone or iPad | [Pair the native preview](#pair-an-iphone-or-ipad-with-the-native-preview) with Trellis for Mac 0.2.4 or later. |
+
+The [website demo](https://trellisatelier.com/#workflows) uses sample responses. To reach your own projects, start in **Settings → Devices → Add a device** on your Mac.
+
+**Keep the invitation private.** Anyone who redeems it can read projects and take actions. It works once, expires in ten minutes, and stops working after ten incorrect attempts. Cancel it on the Mac if you shared it accidentally. Switching between browser and native app invitations replaces the previous code.
 
 ## Connect in a browser
 
-1. Open Settings → Devices → Add a device on the Mac.
-2. Choose **Same network** on a trusted local network. Choose **From anywhere** if the devices are on different networks or cannot reach each other locally. This requires Tailscale on both ends. Trellis includes the Mac side.
-3. Scan the QR with the other device's camera or enter the address and eight-character code. Check that the address belongs to your Mac. The local certificate is self-signed. The browser over Tailscale uses HTTP inside the encrypted tunnel.
-4. Name the device, press Connect, and check its entry on the Mac. Return in the same browser at the same address. Cookies are scoped to the host, so another browser or address may require pairing again.
+1. Choose **Same network** on a trusted local network. If the devices are apart or the network isolates them, choose **From anywhere** and connect both ends to the same Tailscale network. The published Mac build includes its own Tailscale helper.
+2. Scan the browser QR code with the other device’s camera. Alternatively, open the address shown on the Mac and enter its eight-character code. The local HTTPS certificate is self-signed. Check the address against the Mac before proceeding. The Tailscale browser route uses HTTP inside the private tunnel.
+3. Name the device and press **Connect**. Check its name on the Mac. Return using the same browser and address. A different browser or address may require pairing again.
 
-The link works once for ten minutes. Cancel it if it was shared unintentionally. Ten incorrect attempts invalidate it. A linked browser has broad project access, including uploads and approvals. Sign-ins, key management, local folder selection, skills installation, and device administration stay on the Mac.
+The browser supports file uploads and draft review. Manage sign-ins, service keys, local folders, skills, and device access on the Mac.
 
 ## Pair an iPhone or iPad with the native preview
 
-Trellis for Mac 0.2.4 adds the host for a separate iPhone and iPad test build. If you do not have that app, use the browser instructions above.
+The companion is a separate test build. If you don’t have it, use the browser steps above.
 
-1. Open **Settings → Devices → Add a device → iOS app (preview)** on the Mac. Switching between app and browser replaces the active invitation.
-2. In Trellis on the iPhone or iPad, scan the code or paste the private link. Confirm the address and device name. Only use an invitation you generated yourself.
-3. Verify the device appears on the Mac. Keep the Mac awake with Trellis open. Both devices need access to the same local network or Tailscale network.
-4. Select a project to follow its steps, send coordinator messages, run or stop work and approve eligible text drafts. Use the Mac for more complex reviews. If the preview loses its connection after sending a command, check the project before repeating it.
+1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
+2. In the Trellis app on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
+3. Check the Mac address, choose a device name, and confirm pairing. Allow local network access when prompted. The companion verifies the Mac’s certificate and saves its pairing in Keychain.
+4. Open a project to view steps, review checks, or chat with the coordinator. The app can approve simple text drafts after verifying the displayed content. Use the Mac for complex reviews, unresolved checks, plan changes, and file input.
+
+The preview remembers one Mac and reconnects when you return. To change Macs, choose **Forget this Mac** in the companion and remove the pairing from the previous Mac too.
+
+## Manage access
+
+![Map of a connected iPad and a paused phone in Settings, with controls for the selected device](images/devices.png)
+
+Open **Settings → Devices** on the Mac. Switch between **Map** and **List** to check which devices are online, how they connected, and when they were last seen. Select a device to rename it or change its access.
+
+- **Pause access** disconnects the device and keeps its pairing. Choose **Resume access** on the Mac, then reload the browser or try again in the app.
+- **Remove** ends the pairing. A new invitation is required to reconnect.
+- Pausing or removing a device leaves work already running on the Mac in progress. Use the project’s stop control to halt local steps.
+
+## Troubleshooting
+
+| What happened | What to check |
+| --- | --- |
+| The Mac shows no connection attempt | Keep Trellis open, check both devices are on the same private network, or connect both to Tailscale. |
+| The code expired or the wrong app opened | Create a fresh invitation for the correct client. Scan native invitations from inside Trellis and browser invitations with the device camera. |
+| The companion cannot verify the Mac | Check the connection and the Mac’s device list. If the Mac’s certificate changed, forget the old pairing and pair again directly from the Mac. |
+| A command lost its connection | Reopen the project and check its state before repeating the command. |
+| The wrong draft or project is open | Reopen the project, review the current draft and checks, and approve only the version you intend to use. |
 
 ## Native companion protocol v1
 

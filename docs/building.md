@@ -1,29 +1,74 @@
 # Building and releasing Trellis
 
-## The Mac app
+To use the Mac app, [install the signed release or Homebrew cask](../README.md#get-started). The steps below are for contributors and release maintainers.
 
-`npm run app` makes `Trellis.app` in `dist/mac-arm64`. It is signed for this computer only.
+## Build from source
 
-## The Tailscale part
+Use an Apple silicon Mac with macOS 14 or later, Git, [Node.js 24](https://nodejs.org/), and npm. For a reproducible build of the current release, use a clean checkout of its tag.
 
-`npm run tailscale` builds it before the app is made. It needs [Go](https://go.dev/dl/). Without this part the app works but cannot use Tailscale. `cd tailscale && go test -tags ts_omit_logtail` tests it against a stand-in for Tailscale's servers.
+```sh
+git clone --branch v0.2.4 https://github.com/Trellisatelier/trellis.git
+cd trellis
+npm ci
+```
 
-## Tests
+For ongoing development, clone the repository without `--branch v0.2.4` and work from `main`. Run `npm run dev` for live reloading. To create and open a local app, run the following commands.
 
-`npm test` uses the built app, so run `npm run build` first. The test with the real speech model runs only if the model is on this computer, in Trellis's own folder or where `TRELLIS_MODEL` points. `npm run test:live` runs a few small steps on the real Claude, Codex and, if it is installed, Gemini.
+```sh
+npm run app
+open dist/mac-arm64/Trellis.app
+```
 
-## Icon, languages and skills
+The local app uses an ad hoc signature. The [published Mac build](https://github.com/Trellisatelier/trellis/releases/latest) uses Developer ID signing and Apple notarization. Both use the same [agent setup and optional tools](../README.md#agents-and-services).
 
-- The icon is `build/icon.svg`. Run `build/icon.sh` after changing it.
-- `npm run words` translates new texts of the interface into the other 12 languages.
-- `node build/skills.ts` fetches the four bundled skills again.
+## Include Tailscale
 
-## An installer for other people
+The release includes a helper for **From anywhere** connections. For a local build, install [Go](https://go.dev/dl/) compatible with [tailscale/go.mod](../tailscale/go.mod), then run `npm run tailscale` **before** starting or packaging Trellis. The script places the helper and its licenses in `vendor/tailscale`. Same-network pairing works without the helper.
 
-`npm run release` makes `dist/Trellis-<version>-arm64.dmg`, for Macs with an Apple chip and macOS 14 or newer. Apple checks it, so it opens on other Macs without a warning. This needs, once:
+To test a connection against a local stand-in for the Tailscale servers, run the following from the repository root.
 
-1. A membership in the [Apple Developer Program](https://developer.apple.com/programs/).
-2. A "Developer ID Application" certificate: in Xcode, Settings, Accounts, Manage Certificates.
-3. An [app-specific password](https://support.apple.com/102654), kept in your keychain: `xcrun notarytool store-credentials trellis`. It asks for the password, your Apple ID and your team ID.
+```sh
+(cd tailscale && go test -tags ts_omit_logtail ./...)
+```
 
-Without them it stops and makes no installer. The people who get it need Claude Code and Codex, installed and signed in, and the other programs in the [README](../README.md#get-started) that their steps use.
+## Test the desktop app
+
+```sh
+npm run types
+npm run build
+npm test
+```
+
+The desktop tests use the compiled app and stand-in agents. The real speech model test runs only when the model is already in Trellis’s folder or `TRELLIS_MODEL` points to it. Run `npm run test:live` separately to exercise real agent accounts. Those calls can use paid allowance.
+
+For [device pairing](devices.md) and updates, run the focused tests after building.
+
+```sh
+node --test test/devices.test.ts test/companion.test.ts test/updates.test.ts
+node --test --test-name-pattern='devices: a phone' test/app.test.ts
+```
+
+Set `TRELLIS_APP` to the executable inside a packaged app to test that build, for example `$PWD/dist/mac-arm64/Trellis.app/Contents/MacOS/Trellis`. The native companion has a separate development branch. The Mac host and the browser client ship together.
+
+## Maintain assets
+
+- Run `build/icon.sh` after editing `build/icon.svg`.
+- Run `npm run words` to ask Claude to translate new English interface text into the other 12 languages. Review the changes before committing.
+- Run `node build/skills.ts` to refresh the four bundled skills and their licenses.
+
+## Package a public release
+
+1. Set the version in `package.json` and the root entries in `package-lock.json`. Write the release notes in `docs/releases/`. Build the Tailscale helper and run the checks above.
+2. Use an Apple Developer Program account with a **Developer ID Application** certificate. Store the notarization credentials with `xcrun notarytool store-credentials trellis` on the signing Mac. Keep credentials out of the repository.
+3. Run `npm run release`. This builds the arm64 app with the hardened runtime, signs it, submits it for notarization, and generates distribution files locally. The command uses `--publish never`.
+4. Validate the app with `codesign --verify --deep --strict`, `xcrun stapler validate`, and `spctl -a -t exec`. Check the copies inside both the disk image and ZIP. Verify the sizes and SHA-512 values in `latest-mac.yml` against the final files.
+5. Create the matching `v<version>` tag from the tested commit. Attach **all five files** below to the GitHub release, verify the upload, and publish it as a stable release.
+
+| File in the output directory | Purpose |
+| --- | --- |
+| `Trellis-<version>-arm64.dmg` | Mac installer and Homebrew download |
+| `Trellis-<version>-arm64-mac.zip` | In-app update archive |
+| Both matching `.blockmap` files | Block information for the two downloads |
+| `latest-mac.yml` | Version, asset names, sizes, and checksums used for updates |
+
+After publication, verify the public downloads. Update the [Homebrew tap](https://github.com/Trellisatelier/homebrew-trellis) with the version and the **DMG’s SHA-256**, then check the cask. Update the versioned links in the [README](../README.md) and [website](https://github.com/Trellisatelier/trellis-web). Confirm **Settings → Updates** offers the expected path for disk image, Homebrew, and source installations.
