@@ -2,6 +2,7 @@
 # npm run release makes the installer for other people: signed with an Apple developer certificate and checked by Apple.
 appId: org.trellis.desktop
 productName: Trellis
+copyright: Copyright (c) 2026 Jie Li
 directories:
   output: dist
 files:
