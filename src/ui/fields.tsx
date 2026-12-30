@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from 'react';
 import { byProgram, modelsOf, MOST_REVIEWERS, other, reviewersOf, sameModel, thirdOf, usualOf, wantsChecker } from '../shared/plan.ts';
 import type { AgentInfo, Choice, Provider, Step, StepSettings } from '../shared/types.ts';
+import { ios } from './ios.ts';
 import { list } from './bridge.ts';
 import { SkillIcon } from './Skills.tsx';
 import { Speak } from './Voice.tsx';
@@ -9,8 +10,8 @@ import { hue, leads, maker, nameOf, PROGRAMS, single } from '../shared/who.ts';
 
 export const Icon = ({ d }: { d: string }) => <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>;
 export const Clip = () => <Icon d="M20.500 11.500l-8.600 8.600a5.500 5.500 0 0 1-7.800-7.800l8.900-8.900a3.700 3.700 0 0 1 5.200 5.200l-8.900 8.900a1.800 1.800 0 0 1-2.600-2.600l8.200-8.200" />;
-/** Enter sends and Shift+Enter starts a new line, also while letters are being put together in Chinese or Japanese. */
-export const onEnter = (send: () => void) => (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) send(); } };
+/** In the iOS app Return inserts a line break. Send with the button or Command-Return. */
+export const onEnter = (send: () => void) => (e: KeyboardEvent<HTMLTextAreaElement>) => { if (e.key === 'Enter' && (!ios || e.metaKey) && !e.shiftKey && !e.altKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); if (!e.repeat) send(); } };
 
 /** Every box for writing can also be spoken into. */
 export function TextBox({ id, label, value, onChange, placeholder, rows = 3 }: { id: string; label: string; value: string; onChange: (v: string) => void; placeholder?: string; rows?: number }) {
@@ -66,10 +67,10 @@ export function Workers({ agents, value, onChange }: { agents: AgentInfo[]; valu
         {!ideas && !review && !value.checker && <p className="g note">Programs still check it, and you read it before it is used.</p>}</>;
 }
 
-type Props = { agents: AgentInfo[]; value: StepSettings; onChange: (v: StepSettings) => void; /** Items it could open, and steps that could use it. */ before: Step[]; after: Step[]; uses: string[]; onUses: (ids: string[]) => void; /** The kind of document is chosen once. */ made: boolean; onSkill: () => void; /** Optional shortcut to create a sibling slides step in the alternative format (LaTeX <-> AI-designed editable). */ onOtherSlideFormat?: (() => void) | undefined };
+type Props = { agents: AgentInfo[]; value: StepSettings; onChange: (v: StepSettings) => void; /** Items it could open, and steps that could use it. */ before: Step[]; after: Step[]; feedback?: { step: Step; version: number }[]; uses: string[]; onUses: (ids: string[]) => void; /** The kind of document is chosen once. */ made: boolean; onSkill: () => void; /** Optional shortcut to create a sibling slides step in the alternative format (LaTeX <-> AI-designed editable). */ onOtherSlideFormat?: (() => void) | undefined };
 
 /** Everything that can be set for a step. Used for a new step and for changing one. */
-export function StepFields({ agents, value, onChange, before, after, uses, onUses, made, onSkill, onOtherSlideFormat }: Props) {
+export function StepFields({ agents, value, onChange, before, after, feedback = [], uses, onUses, made, onSkill, onOtherSlideFormat }: Props) {
   const [extra, setExtra] = useState(''), set = setter(agents, value, onChange), review = value.format === 'review', runsCode = value.format === 'run' && before.some((s) => s.codes && value.needs.includes(s.id)), mine = value.format === 'you', judge = value.checker ? who(value.checker) : '';
   /** Only a program gets a second agent by itself. */
   const second = (format: StepSettings['format']) => (wantsChecker(format, before.some((s) => s.codes && value.needs.includes(s.id))) ? value.checker ?? usualOf(agents, { worker: value.worker })?.checker ?? null : null);
@@ -94,7 +95,7 @@ export function StepFields({ agents, value, onChange, before, after, uses, onUse
         {value.format === 'src' && <p className="g note">It searches papers in OpenAlex or Crossref{isProgram(value.worker.provider) ? `, and the web through ${who(value.worker)}` : `. ${who(value.worker)} is connected without a web search, so only papers are found`}. Only short search words are sent there, never your files. The words that were sent are shown with the result.</p>}
         {!mine && <><h2>Accepted only if</h2>
         <ul className="tst">
-          {byProgram(value.format, before.some((s) => s.runs && value.needs.includes(s.id)), value.limit, value.page, !!value.checker).map((c) => <li key={c}><span>{c}</span><small>Checked by a program</small></li>)}
+          {byProgram(value.format, before.some((s) => s.runs && value.needs.includes(s.id)) || feedback.some((x) => x.version > 0 && x.step.runs), value.limit, value.page, !!value.checker).map((c) => <li key={c}><span>{c}</span><small>Checked by a program</small></li>)}
           {value.checks.map((c, i) => <li key={`${i}${c}`}><span>{c}</span><small>{judge ? `Judged by ${judge}` : 'For you to judge'}</small><button type="button" className="x" aria-label={`Remove check: ${c}`} onClick={() => set({ checks: value.checks.filter((_, j) => j !== i) })}>×</button></li>)}
         </ul>
         <div className="add"><input className="inp" aria-label="A new check in plain words" placeholder="Add a check in plain words" value={extra} onChange={(e) => setExtra(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); add(); } }} /><button type="button" className="b" onClick={add}>Add</button></div>
@@ -102,6 +103,9 @@ export function StepFields({ agents, value, onChange, before, after, uses, onUse
       </div>
       <div>
         <h2>{mine ? 'What you need for it' : 'What it can open'}</h2><Chips label="What it can open" items={before} on={value.needs} onChange={(needs) => set({ needs })} none="" />
+        {!!feedback.length && <><h2>Feedback</h2>
+          {feedback.map(({ step, version }) => <p key={step.id}>↶ {step.name} · {version ? 'v' + version : 'First pass'}</p>)}
+        </>}
         {!mine && <><h2>Skill</h2><div className="skc"><SkillIcon id={value.skill?.id ?? ''} /><p><b>{value.skill?.name ?? 'No skill'}</b><small>{value.skill ? 'Instructions for this kind of work' : 'The agent follows only your description'}</small></p><button type="button" className="b sm" onClick={onSkill}>{value.skill ? 'Change skill' : 'Choose a skill'}</button></div></>}
         <h2>Steps that use its result</h2><Chips label="Steps that use its result" items={after} on={uses} onChange={onUses} none="None yet" />
         {!mine && <><Workers agents={agents} value={value} onChange={onChange} />

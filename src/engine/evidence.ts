@@ -46,10 +46,21 @@ export function evidence(store: Store, id: string, which: number | 'draft'): Evi
     ...Object.values(store.project.tries ?? {}).flat().map((x) => x.model),
   ].filter((x): x is string => !!x && /\d/.test(x) && /\p{L}/u.test(x)))].sort((a, b) => b.length - a.length);
   const known = new Map<string, Num[]>(), nums = (key: string, t: string) => known.get(key) ?? known.set(key, numbersIn(t, true)).get(key)!;
-  const sourcesOf = new Map<string, Source[]>(), sources = (x: Step, m: Made) => { const k = `${x.id} ${m.which}`; return sourcesOf.get(k) ?? sourcesOf.set(k, given(store, x, m.from)).get(k)!; };
+  const sourcesOf = new Map<string, Source[]>(), sources = (x: Step, m: Made) => { const k = `${x.id} ${m.which}`; return sourcesOf.get(k) ?? sourcesOf.set(k, given(store, { ...x, needs: Object.keys(m.from).filter((id) => all.some((s) => s.id === id)) }, m.from)).get(k)!; };
 
+  // A loop can revisit a step at a different version. Cache each trail separately.
+  const trails = new Map<string, Trail>();
   /** Follows one number back, through every step it passed. */
   function follow(x: Step, m: Made, n: Num): Trail {
+    const key = `${x.id} ${m.which} ${n.text}`, known = trails.get(key);
+    if (known) return known;
+    // A damaged imported history must not recurse forever.
+    trails.set(key, { kind: 'unverified', says: 'The input history points back to this version.', chain: [] });
+    const trail = trace(x, m, n);
+    trails.set(key, trail);
+    return trail;
+  }
+  function trace(x: Step, m: Made, n: Num): Trail {
     const found: Trail[] = [], from = sources(x, m);
     if (x.runs) {
       const r = JSON.parse(store.made(x.id, m.which)['results.json']?.toString('utf8') ?? '{"values":[]}') as Results, hit = r.values.find((y) => fits(n, y.value)), twice = m.results.some((y) => y.check === RECOMPUTED && verdict(y) === 'passed');
@@ -98,7 +109,7 @@ export function evidence(store: Store, id: string, which: number | 'draft'): Evi
   if (claims !== body) for (const raw of paragraphs(body.slice(claims.trimEnd().length))) { const who = /^- (.*?): ([A-I])\. /.exec(raw); blocks.push({ text: raw, marks: who ? [{ kind: 'judged', words: '', says: `This is what ${who[1]} would choose. A preference needs no source`, chain: [] }] : [] }); }
 
   /** Everything it was made from, and what was let through there. */
-  const behind: Evidence['behind'] = [], seen = new Set<string>(), walk = (from: Record<string, number>) => { for (const [n, k] of Object.entries(from)) { const x = store.versions(n)[k - 1]; if (!x || seen.has(n)) continue; seen.add(n); behind.push(...passed(n, x)); walk(x.from); } };
+  const behind: Evidence['behind'] = [], seen = new Set<string>(), walk = (from: Record<string, number>) => { for (const [n, k] of Object.entries(from)) { const x = store.versions(n)[k - 1]; if (!x || seen.has(`${n} ${k}`)) continue; seen.add(`${n} ${k}`); behind.push(...passed(n, x)); walk(x.from); } };
   const passed = (n: string, x: Pick<Version, 'override' | 'results' | 'unsupported' | 'by' | 'from'>) => [
     ...(x.override ? [{ step: n, says: `${name(n)} was accepted although this did not pass: ${x.results.filter((r) => !r.pass).map((r) => r.check).join('; ')}. Your reason: ${x.override}` }] : []),
     ...(x.unsupported?.length ? [{ step: n, says: `${name(n)} has ${x.unsupported.length} ${x.unsupported.length === 1 ? 'sentence' : 'sentences'} without a source` }] : []),

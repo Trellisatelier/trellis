@@ -187,3 +187,31 @@ test('after the question changed, everything made from it is done again, and a l
   s.approve('report', t.done().sha!); t.runner.advance(s); await idle(); assert.equal(s.state(sum), 'needs-you'); s.approve(sum, s.project.attempts[sum]!.sha!);
   assert.throws(() => s.begin('report'), /is locked/, 'the new version is locked again'); await assert.rejects(t.runner.restart(s, 'question'), /nothing to start/);
 });
+
+test('an automatic plan runs once per chosen feedback version and the checker sees the same snapshot', async () => {
+  const t = setup([
+    writes('First report.'),
+    (folder) => writeFileSync(join(folder, 'Review.md'), 'Compare the groups.'),
+    (folder) => {
+      assert.equal(readFileSync(join(folder, 'Review.md'), 'utf8'), 'Compare the groups.');
+      writes('Revised report.')(folder);
+    },
+    (folder) => writeFileSync(join(folder, 'Review.md'), 'Check a different group.'),
+  ]);
+  const s = t.store;
+  s.change([{ do: 'add', id: 'check', set: step({ name: 'Review', needs: ['report'], auto: true }) },
+    { do: 'change', id: 'report', set: { auto: true, feedback: { check: 0 } } }]);
+  t.runner.go(s); await settled(t.runner);
+  assert.equal(s.current('review')?.n, 1);
+  s.change([{ do: 'change', id: 'report', set: { feedback: { review: 1 } } }]);
+  t.runner.go(s); await settled(t.runner);
+  assert.equal(s.current('review')?.n, 2);
+  assert.equal(s.current('report')?.from.review, 1);
+  assert.match(t.prompts[4]!, /Feedback from an earlier round: Review.md \(version 1\)/);
+  assert.match(t.prompts[5]!, /Compare the groups\./);
+  t.runner.advance(s);
+  assert.equal(t.runner.busy, false);
+  assert.deepEqual(s.view().queued, []);
+  assert.equal(s.state('report'), 'accepted');
+  assert.equal(s.state('review'), 'accepted');
+});

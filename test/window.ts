@@ -52,6 +52,22 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
     click: (label: string) => run(`const b=[...document.querySelectorAll('button,summary,label')].filter(b=>(b.getAttribute('aria-label')||b.innerText).trim().startsWith(${JSON.stringify(label)})&&b.getClientRects().length&&!b.disabled)[0];if(!b)throw new Error('No button: '+${JSON.stringify(label)});b.click()`),
     // sets a value the way typing does, so React notices
     type: (selector: string, text: string) => run(`const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw new Error('No box: '+${JSON.stringify(selector)});e.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))`),
+    async hover(selector: string) {
+      const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    },
+    async key(key: 'Escape' | 'Tab' | 'Enter') {
+      const windowsVirtualKeyCode = { Escape: 27, Tab: 9, Enter: 13 }[key];
+      for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {
+        type, key, code: key, windowsVirtualKeyCode, text: type === 'keyDown' && key === 'Enter' ? '\r' : '',
+      });
+    },
+    async clickThread(selector: string, fraction = 0.55) {
+      const { x, y } = await run(`const p=document.querySelector(${JSON.stringify(selector)}),q=p.getPointAtLength(p.getTotalLength()*${fraction}).matrixTransform(p.getScreenCTM());return {x:q.x,y:q.y}`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+      await this.until(`document.querySelector(${JSON.stringify(selector)}).matches(':hover')`);
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+    },
     /** Clicks on it with the right button, so many pixels from its middle. */
     async right(selector: string, dx = 0, dy = 0) { const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: x + dx, y: y + dy, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 }); await this.until(`document.querySelector('.menu')`); },
     /** Presses the mouse on it, moves by so many pixels, and lets go unless told not to. */

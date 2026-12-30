@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
-import { acceptedExceptions, flagBreakdown, forYou, leftToYou, modelsOf, need, notices, progress, usualOf, warningStepsText } from '../shared/plan.ts';
+import type { RoundDrafts } from './Rounds.tsx';
+import { Activity, createRef, useCallback, useEffect, useMemo, useState } from 'react';
+import { previewProject, acceptedExceptions, flagBreakdown, forYou, leftToYou, modelsOf, need, notices, progress, usualOf, warningStepsText } from '../shared/plan.ts';
 import type { AgentInfo, Card, Change, Choice, FlagCounts, ProjectView, Provider, Signing, Start, Step, StepSettings, Talk, Usual } from '../shared/types.ts';
 import { AllProjects, Bring, projectRowSummary } from './All.tsx';
 import { app, away as elsewhere, place, plain } from './bridge.ts';
 import { ChatBox, Conversation, PlanCard, Say } from './Chat.tsx';
+import { ios } from './ios.ts';
 import { Editor, outcome } from './Editor.tsx';
 import { Files, Folder } from './Files.tsx';
 import { Knot, Logo } from './Logo.tsx';
@@ -19,6 +21,7 @@ import { Settings } from './Settings.tsx';
 import { Sheet, type How, type Tab } from './Sheet.tsx';
 import { active, pastTense, status, teamBreakdown, type Status } from './status.ts';
 import { ActivityLog, Notices, type NoticeOpen } from './Tries.tsx';
+import type { GraphPosition } from './GraphZoom.tsx';
 import { StepList, Weave, type Home } from './Weave.tsx';
 import { hue, leads } from '../shared/who.ts';
 import { Pilot } from './Pilot.tsx';
@@ -71,21 +74,56 @@ function usePhone() {
 export function App() {
   const phone = usePhone();
   const [was] = useState(back); // the page started again in another language
-  const [start, setStart] = useState<Start | null>(null), [agents, setAgents] = useState<AgentInfo[]>([]), [view, setView] = useState<ProjectView | null>(null), [page, setPage] = useState<'project' | 'new' | 'settings' | 'all'>('new'), [all, setAll] = useState<Card[]>([]), [talks, setTalks] = useState<Talk>({ chat: [], thinking: null }), [question, setQuestion] = useState(was?.question ?? ''), [kept, setKept] = useState<Partial<Usual>>({}), [fresh0, setFresh0] = useState(0), [open, setOpen] = useState<Open>(null), [preview, setPreview] = useState<Step[] | null>(null), [ripple, setRipple] = useState<string | null>(null), [error, setError] = useState(''), [draft, setDraft] = useState(was?.draft ?? ''), [opening, setOpening] = useState(!was), [signing, setSigning] = useState<Signing | null>(null);
+  const [start, setStart] = useState<Start | null>(null), [agents, setAgents] = useState<AgentInfo[]>([]), [view, setView] = useState<ProjectView | null>(null), [page, setPage] = useState<'project' | 'new' | 'settings' | 'all'>('new'), [all, setAll] = useState<Card[]>([]), [talks, setTalks] = useState<Talk>({ chat: [], thinking: null }), [question, setQuestion] = useState(was?.question ?? ''), [kept, setKept] = useState<Partial<Usual>>({}), [fresh0, setFresh0] = useState(0), [open, setOpen] = useState<Open>(null), [preview, setPreview] = useState<Step[] | null>(null), [ripple, setRipple] = useState<string | null>(null), [error, setError] = useState(''), [opening, setOpening] = useState(!was), [signing, setSigning] = useState<Signing | null>(null);
+  // Keep pending notes across sheet and tab changes, only in this open project.
+  const roundDrafts = useMemo<RoundDrafts>(() => new Map(), [view?.folder, view?.project.id]);
+  const [drafts, setDrafts] = useState<Record<string, string>>(() => was?.drafts ?? {});
+  const [beforeSettings, setBeforeSettings] = useState<'project' | 'new' | 'all'>('project');
+  const graphPosition = useMemo(() => createRef<GraphPosition>(), [view?.folder, view?.project.id]);
   const [chosenView, setViewMode] = useState<'weave' | 'list'>();
   const viewMode = chosenView ?? (phone ? 'list' : 'weave');
+  const [connection, setConnection] = useState<{ from?: string } | null>(null);
+  useEffect(() => { setConnection(null); }, [view?.folder, page, open, viewMode]);
   const [miniOpen, setMiniOpen] = useState<boolean>(() => readMiniWeavePref());
   const [switcher, setSwitcher] = useState<{ x: number; y: number } | null>(null);
   const [drawer, setDrawer] = useState<'latest' | 'team' | null>(null);
   const [resumeTick, setResumeTick] = useState(0);
   const toggleMiniWeave = () => setMiniOpen((cur) => { const next = !cur; writeMiniWeavePref(next); return next; });
 
-  const begin = useCallback(() => { setStart(null); void app.start().then((s) => { setStart(s); setAgents(s.agents); setView(s.view); setPage(was ? 'settings' : 'new'); void app.all().then(setAll, () => {}); }); }, []);
+  const [startError, setStartError] = useState('');
+  const begin = useCallback(() => {
+    setStart(null);
+    setStartError('');
+    void app.overall().then(setTalks, () => {});
+    void app.usual().then(setKept, () => {});
+    void app.start().then((s) => {
+      setStart(s);
+      setAgents(s.agents);
+      setView(s.view);
+      setPage(was ? 'settings' : ios && s.view ? 'project' : 'new');
+      void app.all().then(setAll, () => {});
+    }, (e) => setStartError(plain(e)));
+  }, [was]);
   const opened = useCallback(() => setOpening(false), []);
-  useEffect(() => { const off = app.onChange(setView), offAll = app.onAll(setAll), offTalk = app.onTalk(setTalks), offSign = app.onSigning(setSigning); void app.overall().then(setTalks); void app.usual().then(setKept); begin(); return () => { off(); offAll(); offTalk(); offSign(); }; }, [begin]);
+  // A language reload skips the opening animation but still needs to notify the native shell.
+  useEffect(() => { if (start && !opening) void ios?.opened().catch(() => {}); }, [start, opening]);
+  useEffect(() => {
+    const off = app.onChange(setView), offAll = app.onAll(setAll), offTalk = app.onTalk(setTalks), offSign = app.onSigning(setSigning);
+    begin();
+    return () => { off(); offAll(); offTalk(); offSign(); };
+  }, [begin]);
   // files may have been changed in another program while the window was in the background
   useEffect(() => { const look = () => void app.look().then((v) => v && setView(v)).catch((e) => setError(plain(e))); window.addEventListener('focus', look); return () => window.removeEventListener('focus', look); }, []);
-  const act = useCallback(async (f: () => Promise<unknown>) => { setError(''); try { await f(); const v = await app.look(); if (v) setView(v); return true; } catch (e) { setError(plain(e)); return false; } }, []);
+  const applyAndRefresh = useCallback(async (f: () => Promise<unknown>) => {
+    setError('');
+    await f();
+    const v = await app.look();
+    if (v) setView(v);
+  }, []);
+  const act = useCallback(async (f: () => Promise<unknown>) => {
+    try { await applyAndRefresh(f); return true; }
+    catch (e) { setError(plain(e)); return false; }
+  }, [applyAndRefresh]);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null), shut = useCallback(() => setMore(null), []);
 
   const persistCurrent = useCallback((nextOpen: Open, folder?: string, steps?: Step[]) => {
@@ -143,9 +181,25 @@ export function App() {
   const usual = usualOf(agents, kept), setUsual = (x: Usual) => void act(async () => { await app.setUsual(x); setKept(x); });
   const [leaving, setLeaving] = useState<Leaving | null>(null), gone = () => { setLeaving(null); setError(''); void Promise.all([app.all(), app.look()]).then(([list, v]) => { setAll(list); setView(v); if (v || page === 'settings') return; close(); setPage(list.length ? 'all' : 'new'); }, (e) => setError(plain(e))); };
   const begins = () => { setError(''); setPage('new'); setFresh0((n) => n + 1); };
-  const refresh = () => void act(async () => setAgents(await app.agents())), connect = (x: Provider, how: 'sign-in' | 'computer' | 'off') => act(async () => setAgents(await (how === 'off' ? app.disconnect(x) : app.connect(x, how)))), settings = () => { setError(''); setPage('settings'); };
+  const refresh = () => void act(async () => setAgents(await app.agents())), connect = (x: Provider, how: 'sign-in' | 'computer' | 'off') => act(async () => setAgents(await (how === 'off' ? app.disconnect(x) : app.connect(x, how))));
+  const settings = () => {
+    setError('');
+    if (page === 'settings') {
+      setPage(beforeSettings === 'project' && !view ? (all.length ? 'all' : 'new') : beforeSettings);
+    } else {
+      setBeforeSettings(page);
+      setPage('settings');
+    }
+  };
   const p = view?.project, busy = !!p && Object.values(p.attempts).some((a) => a.state === 'working' || a.state === 'checking');
   const [, tick] = useState(0); useEffect(() => { if (!busy) return; const t = setInterval(() => tick((n) => n + 1), 15_000); return () => clearInterval(t); }, [busy]);
+
+  const dismissSheet = useCallback(() => {
+    const step = open?.kind === 'talk' ? open.step : undefined;
+    if (!step || !view?.project.steps.some((s) => s.id === step)) return close();
+    const saved = loadPlace(view.folder)?.open;
+    show(saved?.kind === 'step' && saved.id === step ? saved : { kind: 'step', id: step });
+  }, [open, view, show, close]);
 
   // Consistent Escape dismissal of the topmost panel across the app (UI-12)
   useEffect(() => {
@@ -155,11 +209,12 @@ export function App() {
       if (switcher) { e.preventDefault(); setSwitcher(null); return; }
       if (more) { e.preventDefault(); setMore(null); return; }
       if (drawer) { e.preventDefault(); setDrawer(null); return; }
-      if (page === 'project' && open) { e.preventDefault(); close(); }
+      if (connection) { e.preventDefault(); setConnection(null); return; }
+      if (page === 'project' && open) { e.preventDefault(); dismissSheet(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [switcher, more, drawer, page, open, close]);
+  }, [switcher, more, drawer, connection, page, open, dismissSheet]);
 
   const onSheetState = useCallback((st: { tab: Tab; how: How; slide?: number; scroll?: number }) => {
     if (!view || open?.kind !== 'step') return;
@@ -168,6 +223,10 @@ export function App() {
     setResumeTick((n) => n + 1);
   }, [view, open]);
 
+  if (startError) return <div className="app"><main className="page"><div className="cen start">
+    <p className="err" role="alert">{startError}</p>
+    <button className="b k" onClick={begin}>Try again</button>
+  </div></main></div>;
   const curtain = opening && <Opening leave={!!start} onGone={opened} retry={begin} />;
   if (!start) return <div className="app">{curtain}</div>;
 
@@ -181,8 +240,11 @@ export function App() {
     : plan && plan === last && (fresh || !p!.steps.some((s) => s.kind === 'agent')) ? { text: gaveBack ? `${gaveBack.by} left the plan to you. ${gaveBack.why}` : last.text, actions: [{ label: 'Not now', go: () => void act(() => app.decide(plan.id, 'no')) }, { label: 'See the details', go: talk }, { label: 'Approve and start', go: () => void act(() => app.decide(plan.id, 'start')), main: true }] }
     : { text: fresh ? last.who === 'app' ? said(last.text) : last.text : facts.text, actions: [...(plan ? [{ label: 'See the proposed plan', go: talk }] : []), ...(fresh && shown && !facts.actions.some((a) => a.is === 'read') ? [{ label: `Open ${shown.name}`, go: () => openStep(shown.id) }] : []), ...facts.actions] };
   const next = plan ? outcome(view!, plan.plan!.changes).steps : null, isNew = !!id && !!next?.some((s) => s.id === id) && !p!.steps.some((s) => s.id === id), proposed = !open || open.kind === 'talk' || isNew ? next : null,
-    shape: ProjectView | null = view && next && proposed ? { ...view, project: { ...view.project, steps: next }, states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
+    shape: ProjectView | null = view && next && proposed ? { ...view, project: previewProject(view.project, next), states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
   const previewPlaces = proposed ? plan?.plan?.places : undefined;
+  const canConnect = !preview && viewMode === 'weave' && (shape?.project.steps.length ?? 0) > 1;
+  const connecting = canConnect && !!connection;
+  const source = connecting && shape?.project.steps.find((s) => s.id === connection.from);
   const adding: Entry[] = [{ label: 'Add a step', go: () => show({ kind: 'add' }) }, ...(all.length > 1 ? [{ label: 'Bring in a result', go: () => show({ kind: 'bring' }) }] : [])];
   const rest: Entry[] = [...(elsewhere ? adding : []), { label: 'Project folder', go: () => show({ kind: 'files' }) }, { label: 'Activity log', go: () => show({ kind: 'activity' }) }];
   const menu = (at: string | null, home?: Home): Entry[] => {
@@ -270,22 +332,41 @@ export function App() {
   };
 
   const chatStep = open?.kind === 'step' ? open.id : open?.kind === 'talk' ? open.step : undefined;
-  const closeTalk = () => {
-    if (open?.kind === 'talk' && open.step && view) show(restoreFor(view));
-    else close();
-  };
+  // A step and its conversation share a draft. Other steps and projects have their own.
+  const chatKey = JSON.stringify([view?.folder, p?.id, chatStep]);
+  const draft = drafts[chatKey] ?? '';
+  const setDraft = (text: string) => setDrafts((current) => {
+    if (text) return { ...current, [chatKey]: text };
+    // A send can finish after leaving this chat and typing a new message.
+    if (current[chatKey] !== draft) return current;
+    const next = { ...current };
+    delete next[chatKey];
+    return next;
+  });
   const sheet = view && open && (id && !shape!.project.steps.some((s) => s.id === id) ? null
-    : open.kind === 'step' ? <Sheet key={id} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
+    : open.kind === 'step' ? <Sheet key={id} roundDrafts={roundDrafts} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
     : open.kind === 'notices' ? <Notices view={view} onOpen={openFromNotices} onClose={close} />
     : open.kind === 'activity' ? <ActivityLog view={view} onClose={close} />
     : open.kind === 'pilot' ? <Pilot view={view} by={agreed} act={act} onOpen={openStep} onClose={close} />
     : open.kind === 'files' ? <Files onLeave={() => setLeaving({ folder: view.folder, name: p!.name })} view={view} act={act} onOpen={openStep} onClose={close} />
     : open.kind === 'bring' ? <Bring all={all} view={view} act={act} onClose={close} />
-    : open.kind === 'talk' ? <Conversation chat={p!.chat} thinking={view.thinking} empty="Nothing has been said yet. The coordinator can plan the work, explain results, and start or stop steps. Only you can approve, or the AI you let decide." onClose={closeTalk}>
+    : open.kind === 'talk' ? <Conversation chat={p!.chat} thinking={view.thinking} empty="Nothing has been said yet. The coordinator can plan the work, explain results, and start or stop steps. Only you can approve, or the AI you let decide." onClose={dismissSheet}>
       {(m) => <>{m.plan && <PlanCard view={view} message={m} act={act} onDone={close} onOpen={openStep} />}{m.show && p!.steps.some((s) => s.id === m.show) && <button className="b sm" onClick={() => openStep(m.show!)}>Open {p!.steps.find((s) => s.id === m.show)!.name}</button>}</>}</Conversation>
     : <Editor key={id ?? ('preset' in open && open.preset ? `add-${open.preset.format}-${open.preset.name}` : 'add')} change={change} view={shape!} agents={agents} usual={usual} id={id ?? null} using={'using' in open ? open.using : undefined} preset={'preset' in open ? open.preset : undefined} proposed={isNew} onCreateOtherSlideFormat={usual ? (src) => openSlideAlternative(src, /\.slides\.json$/i.test(src.file) ? 'deck' : 'slides') : undefined} act={act} onPreview={setPreview} onClose={() => show(id ? { kind: 'step', id } : null)} />);
   const noticeScope = say ? coordinatorNoticeScope({ hasSheet: !!sheet, openStepId: open?.kind === 'step' ? open.id : null, statusStepId: say.stepId, statusStepName: say.stepName }) : null;
 
+  // Keep the phone composer outside the scrolling project and its step list.
+  const dock = !!ios && phone;
+  const conversation = open?.kind === 'talk';
+  const openChat = chatStep ? () => show({ kind: 'talk', step: chatStep }) : talk;
+  const chat = view && <ChatBox key={chatKey}
+    thinking={!!view.thinking}
+    hint={chatStep ? `Ask about ${shape!.project.steps.find((s) => s.id === chatStep)?.name ?? 'this'}, or say what to change` : dock ? 'Message the coordinator…' : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'}
+    draft={draft} onDraft={setDraft} act={act}
+    onSend={() => app.say(draft, chatStep ?? null)} onStop={() => app.hush()}
+    onAdd={dock || !phone || conversation ? () => app.addFiles() : undefined}
+    onTalk={conversation ? dismissSheet : openChat} talking={conversation}
+  />;
   const listView = !sheet && viewMode === 'list' && shape && <StepList phone={phone} view={shape} onOpen={openStep} />;
   const switchButton = p && <button className="nav switcher" aria-pressed={page === 'project'} aria-haspopup="menu" aria-expanded={!!switcher} title="Switch project" onClick={(e) => {
       if (page !== 'project') { setPage('project'); return; }
@@ -293,6 +374,7 @@ export function App() {
       setSwitcher(switcher ? null : { x: r.left, y: r.bottom + 4 });
     }}><span>{p.name}</span><svg className="caret" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>;
 
+  const keepNew = page === 'settings' && beforeSettings === 'new';
   return (
     <div className="app" data-phone={phone || undefined}>{curtain}{leaving && <Leave {...leaving} onClose={() => setLeaving(null)} onGone={gone} />}
       <header className="top"><button className="logo" title="New project" aria-pressed={page === 'new'} onClick={begins}><Logo /><span>Trellis</span></button>
@@ -303,16 +385,19 @@ export function App() {
           {!open && canResume && <button className="nav sm-nav resume-btn" title={`Resume ${savedPlace!.label}`} onClick={() => { if (savedSheet) setOpen({ ...savedSheet }); }}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M20 20v-7a4 4 0 0 0-4-4H4" /></svg><span>Resume: {savedPlace!.label}</span></button>}
         </span>}
         <span className="sp" /><button className="nav sm-nav here open-proj" aria-label="Open project from folder" title="Open another project folder" onClick={openProject}><Folder /><span>Open project</span></button>
-        <button className="gear" aria-label="Settings" title="Settings" aria-pressed={page === 'settings'} onClick={() => { setError(''); setPage(page === 'settings' ? view ? 'project' : 'new' : 'settings'); }}><Gear /></button></header>
+        {ios && <button className="gear connection" aria-label="Mac connection" title="Mac connection" onClick={() => void ios?.connection()}>
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2" /><path d="M12 18v3M8 21h8" /></svg>
+        </button>}
+        <button className="gear" aria-label="Settings" title="Settings" aria-pressed={page === 'settings'} onClick={settings}><Gear /></button></header>
       {switcher && <Menu {...switcher} name="Switch project" items={switcherItems} onClose={() => setSwitcher(null)} />}
 
-      {page === 'settings' ? <Settings begin={was ? 'look' : 'agents'} onLanguage={(tag) => speakIn(tag, { draft, question })} view={view} all={all} onList={setAll} agents={agents} usual={usual} onUsual={setUsual} act={act} error={error} onRefresh={refresh} onAgents={setAgents} signing={signing} onConnect={connect} onOpen={openProject} onGo={(v) => go(v, true)} onLeave={setLeaving} count={all.length} /> :
-      page === 'all' ? <AllProjects all={all} talk={talks} draft={question} onDraft={setQuestion} act={act} error={error} onList={setAll} onOpen={visit} onFind={openProject} onLeave={setLeaving} /> :
-      page === 'new' || !view || !p || !say ? <>
+      {page === 'settings' && <Settings begin={was ? 'look' : 'agents'} onLanguage={(tag) => speakIn(tag, { drafts, question })} view={view} all={all} onList={setAll} agents={agents} usual={usual} onUsual={setUsual} act={act} error={error} onRefresh={refresh} onAgents={setAgents} signing={signing} onConnect={connect} onOpen={openProject} onGo={(v) => go(v, true)} onLeave={setLeaving} count={all.length} />}
+      {page === 'settings' && !keepNew ? null : page === 'all' ? <AllProjects all={all} talk={talks} draft={question} onDraft={setQuestion} act={act} error={error} onList={setAll} onOpen={visit} onFind={openProject} onLeave={setLeaving} /> :
+      page === 'new' || keepNew || !view || !p || !say ? <Activity mode={keepNew ? 'hidden' : 'visible'}>
         {start.lost && !view && <p className="lost" role="alert">Your last project was in {place(start.lost)}, but that folder is not there now. If you moved it, press the folder at the top and choose its new place.</p>}
         {error && <p className="err lost" role="alert">{error}</p>}
         <NewProject agents={agents} coordinator={usual?.coordinator} asked={fresh0} onMade={(v) => go(v, false)} onOpen={openProject} onAgents={refresh} onSettings={settings} />
-      </> : <div className={phone && !sheet ? 'phone-overview' : 'workspace'} key={view.folder}>
+      </Activity> : <><div className={phone && !sheet ? 'phone-overview' : 'workspace'} key={view.folder}>
         {!sheet && <div className="goalrow">
           <div className="ttl-row">
             <span aria-hidden="true" />
@@ -320,17 +405,27 @@ export function App() {
               <h1>{phone ? switchButton : p.name}</h1>
               <button className="ib" aria-label="More for this project" title="More for this project" aria-haspopup="menu" aria-expanded={!!more} onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setMore({ x: r.left, y: r.bottom + 4 }); }}>⋯</button>
             </div>
-            <div className="seg view-toggle" role="group" aria-label="Graph or list view">
-              <button aria-pressed={viewMode === 'weave'} onClick={() => setViewMode('weave')}>Weave</button>
-              <button aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>List</button>
+            <div className="map-tools">
+              <div className="seg view-toggle" role="group" aria-label="Graph or list view">
+                <button aria-pressed={viewMode === 'weave'} onClick={() => setViewMode('weave')}>Weave</button>
+                <button aria-pressed={viewMode === 'list'} onClick={() => setViewMode('list')}>List</button>
+              </div>
+              {canConnect && <button className="connect-mode" aria-pressed={connecting} onClick={() => setConnection(connecting ? null : {})}>
+                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                  <path d="M8 6l2.5-2.5a4.25 4.25 0 0 1 6 6L14 12M6 8l-2.5 2.5a4.25 4.25 0 0 0 6 6L12 14M7 13l6-6" />
+                </svg>Connect
+              </button>}
             </div>
           </div>
-          <div className="meta-bar" aria-label="Project status">
+          {connecting ? <div className="meta-bar connect-guide" role="status">
+            {source ? `Choose a destination for ${source.name}.` : 'Choose a source step or an existing connection.'}
+            <button className="lk" onClick={() => setConnection(null)}>Done</button>
+          </div> : <div className="meta-bar" aria-label="Project status">
             <span className="meta-progress">{progress(p.steps, view.states, next)}</span>
             {openWarnings.length > 0 && <button className="meta-pill warn-pill" title={warnTitle} onClick={() => show({ kind: 'notices' })}>{warnLabel}</button>}
             {exceptions.length > 0 && <button className="meta-pill" onClick={() => show({ kind: 'notices' })}>{exceptions.length} approved {exceptions.length === 1 ? 'exception' : 'exceptions'}</button>}
             <span className="meta-approval"><span className="mode-pill">{p.pilot ? 'AI approval' : 'Manual approval'}</span><button className="lk" onClick={() => show({ kind: 'pilot' })}>Change approval mode</button></span>
-          </div>
+          </div>}
         </div>}
         {more && <Menu {...more} name={p.name} items={rest} onClose={shut} />}
         {!phone && sheet && <div className="band-bar" role="region" aria-label="Pipeline navigation">
@@ -350,13 +445,16 @@ export function App() {
           </div>
         </div>}
         {listView ? !phone && listView
-          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave key={view.folder} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu} onMove={phone || sheet || preview ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
+          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave graphPosition={graphPosition} key={JSON.stringify([view.folder, proposed && plan?.id])} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu}
+            onConnect={sheet || preview ? undefined : (c) => applyAndRefresh(() => proposed ? app.amend(plan!.id, [c]) : app.change([c]))}
+            connectMode={connecting && !sheet ? { from: source ? source.id : undefined, pick: (from) => setConnection({ from }) } : undefined}
+            onMove={phone || sheet || preview || connecting ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={shape!.project.versions} attempts={shape!.project.attempts} tries={shape!.project.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
         {sheet}
-        {phone && sheet && open?.kind !== 'talk' ? (error && <p className="err lost" role="alert">{error}</p>) :
+        {phone && sheet && (dock || !conversation) ? (error && <p className="err lost" role="alert">{error}</p>) :
         <footer className={sheet ? 'foot solo' : 'foot'}>
           <div className="mid">
             {(open?.kind !== 'talk' || error) && <div className={`msg${!sheet && say.actions.length > 2 ? ' below' : ''}${sheet && !fresh && !view.thinking && !error && noticeScope?.scope !== 'other-step' ? ' quiet' : ''}`}><Knot busy={busy || !!view.thinking} /><div role="status">{sheet && noticeScope?.badge && <span className={`coord-scope scope-${noticeScope.scope}`}>{noticeScope.badge}</span>}{(fresh || view.thinking) && !sheet && asked && <p className="g one">You: {asked.text}</p>}{open?.kind !== 'talk' && <Say text={say.text} short={!!sheet} onMore={talk} />}{error && !say.text.includes(error) && <p className="err" role="alert">{error}</p>}</div>{!sheet ? <div className="row">{say.actions.map((a) => <button key={a.label} className={a.main ? 'b k' : 'b'} onClick={a.go}>{a.label}</button>)}</div> : noticeScope?.jumpStepId && noticeScope.jumpLabel ? <div className="row coord-jump"><button type="button" className="b sm" onClick={() => openStep(noticeScope.jumpStepId!)}>{noticeScope.jumpLabel}</button></div> : null}</div>}
-            <ChatBox thinking={!!view.thinking} hint={chatStep ? `Ask about ${shape!.project.steps.find((s) => s.id === chatStep)?.name ?? 'this'}, or say what to change` : elsewhere ? 'Ask the coordinator, or say what to change' : 'Ask the coordinator, or hold right ⌥ to talk'} draft={draft} onDraft={setDraft} act={act} onSend={() => app.say(draft, chatStep ?? null)} onStop={() => app.hush()} onAdd={!phone || open?.kind === 'talk' ? () => app.addFiles() : undefined} onTalk={open?.kind === 'talk' ? closeTalk : talk} talking={open?.kind === 'talk'} />
+            {!dock && chat}
             {!sheet && <div className="foot-sec">
               <div className="foot-bar" role="group" aria-label="Project details">
                 <button type="button" className="foot-trig" aria-expanded={drawer === 'latest'} aria-controls="panel-latest" onClick={() => setDrawer((d) => (d === 'latest' ? null : 'latest'))}>
@@ -385,7 +483,9 @@ export function App() {
           </div>
         </footer>}
         {phone && listView}
-      </div>}
+      </div>
+      {dock && (!sheet || conversation || open?.kind === 'step') && <footer className="foot chat-dock">{chat}</footer>}
+      </>}
     </div>
   );
 }

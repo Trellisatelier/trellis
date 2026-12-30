@@ -27,6 +27,17 @@ function withMockStorage<T>(initial: Record<string, string>, fn: (store: Map<str
   }
 }
 
+test('Companion updates are searchable on iOS without changing desktop or browser results', () => {
+  for (const query of ['App Store', 'companion version', 'iOS update', 'automatic updates', 'appstore build']) {
+    const result = searchSettings(query, { away: true, companion: true });
+    assert.equal(result.matches[0]?.id, 'updates-app', query);
+    assert.match(result.matches[0]!.description, /App Store/);
+  }
+  assert.equal(searchSettings('appstore', { away: true }).state, 'no-results');
+  assert.equal(searchSettings('appstore').state, 'no-results');
+  assert.equal(searchSettings('Homebrew').matches[0]?.id, 'updates-app');
+});
+
 test('Settings search matches named settings across all categories with accurate category labels', () => {
   const cases: Array<{ query: string; topId: string; category: SettingsCategory }> = [
     { query: 'theme', topId: 'look-theme', category: 'look' },

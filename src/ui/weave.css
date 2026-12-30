@@ -2,9 +2,42 @@
 .map { flex: 1 1 0; min-height: 250px; display: flex; flex-direction: column; padding: 40px 42px 14px; overflow-x: auto; overflow-y: hidden; transition: flex-basis .7s cubic-bezier(.32, .72, 0, 1), padding .7s cubic-bezier(.32, .72, 0, 1); }
 .map.band { flex: 0 0 194px; min-height: 0; padding: 44px 30px 22px; }
 .wv { container-type: inline-size; position: relative; flex: 1; margin: auto 0; height: 100%; width: 100%; min-width: calc(11600px / var(--g)); }
+/* Scale the full drawing together, including the room for labels around the edges. */
+.map.zoomable {
+  container-type: size; min-height: 0; padding: 0; overflow: auto; direction: ltr;
+  overflow-anchor: none; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--ring) transparent;
+}
+.zoomable .map-canvas {
+  display: flex; flex-direction: column; flex: none; margin: auto;
+  width: 100cqw; height: 100cqh; min-height: 196px; min-width: calc(11600px / var(--g) + 84px);
+  padding: 44px 42px 60px;
+}
+/* Let a wide graph use the side padding before scrolling. */
+@media (min-width: 701px) {
+  .zoomable .map-canvas[data-editable] {
+    min-width: calc(11600px / var(--g) + 20px);
+    padding-inline: clamp(10px, (100cqw - 11600px / var(--g)) / 2, 42px);
+  }
+}
+.map-canvas[data-enlarged] { cursor: grab; }
+.map-canvas[data-enlarged]:active { cursor: grabbing; }
+.map-host > .weave-legend { position: static; padding: 6px 42px 12px; }
+.graph-zoom {
+  display: inline-flex; align-items: center; flex: none; gap: 1px; padding: 2px;
+  border: 1px solid var(--line); border-radius: 9px; background: var(--bg); color: var(--mut);
+}
+.graph-zoom button {
+  display: grid; place-items: center; width: 30px; height: 28px; padding: 0; border-radius: 6px;
+}
+.graph-zoom svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.graph-zoom .zoom-level { width: 50px; color: var(--ink); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.graph-zoom button:last-child { margin-inline-start: 5px; position: relative; }
+.graph-zoom button:last-child::before { content: ""; position: absolute; left: -4px; height: 16px; border-left: 1px solid var(--line); }
+.graph-zoom button:hover:enabled { background: var(--hov); color: var(--ac); }
+.graph-zoom button:focus-visible { outline-offset: -1px; }
 .band .wv { min-width: calc(10800px / var(--g)); }
 .wv > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; animation: weave 1.5s cubic-bezier(.4, .1, .2, 1) both; }
-.wv > svg path { vector-effect: non-scaling-stroke; }
+.wv > svg path, .return-link path { vector-effect: non-scaling-stroke; }
 .th { stroke-width: 1.45; }
 .th path:nth-child(2), .th path:nth-child(4) { opacity: .55; }
 .base .th { stroke: var(--faint); stroke-width: 1.15; opacity: .45; transition: opacity .2s ease, stroke-width .2s ease; }
@@ -62,9 +95,12 @@ path.fl { stroke: var(--spark); stroke-width: 2.6; stroke-linecap: round; stroke
 .base .cut .th { stroke: var(--mut); stroke-dasharray: 1.5 7; stroke-linecap: round; stroke-width: 1.8; }
 .nd.new > i { border: 2px dashed var(--c); } .nd.new > b { color: var(--ink); }
 .nd.cut > i { border: 2px dotted var(--mut); background: var(--bg); box-shadow: none; } .nd.cut > b { text-decoration: line-through; color: var(--mut); }
+.return-link .th { stroke: var(--ac); stroke-width: 1.15; }
+.return-link .th path:not(:nth-child(3)) { opacity: .22; }
+.return-link .th path:nth-child(3) { stroke-dasharray: 8 5; stroke-width: 1.8; opacity: .8; }
 /* how the person wants strands and steps to look */
 :root:is([data-strand=solid], [data-strand=fine]) .th path { opacity: 0; } :root:is([data-strand=solid], [data-strand=fine]) .th path:nth-child(3) { opacity: 1; }
-[data-strand=solid] .th path:nth-child(3) { stroke-width: 9; } [data-strand=solid] .base :where(:not(.new.alone)) > .th path:nth-child(3) { stroke-width: 4; } [data-strand=solid] .band .th path:nth-child(3) { stroke-width: 3.6; } [data-strand=solid] path.fl { stroke-width: 3.2; }
+[data-strand=solid] .th path:nth-child(3) { stroke-width: 9; } [data-strand=solid] .return-link .th path:nth-child(3), [data-strand=solid] .base :where(:not(.new.alone)) > .th path:nth-child(3) { stroke-width: 4; } [data-strand=solid] .band .th path:nth-child(3) { stroke-width: 3.6; } [data-strand=solid] path.fl { stroke-width: 3.2; }
 [data-strand=fine] .th path:nth-child(3) { stroke-width: 2.6; } [data-strand=fine] .band .th path:nth-child(3) { stroke-width: 1.8; }
 [data-info=names] .nd small { display: none; }
 [data-motion=calm] .nd > i::after { animation-duration: 4.5s; } [data-motion=calm] :is(path.fl, .kl path) { animation-duration: 9s; } [data-motion=off] path.fl { display: none; }
@@ -81,3 +117,57 @@ path.fl { stroke: var(--spark); stroke-width: 2.6; stroke-linecap: round; stroke
 .menu { position: fixed; z-index: 30; min-width: 230px; padding: 5px; border-radius: 10px; font: 14px/1.5 var(--ui); background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 14px 40px -10px var(--shade); }
 .menu [role=menuitem] { display: block; width: 100%; padding: 7px 11px; border-radius: 6px; text-align: start; font-weight: 500; } .menu [role=menuitem]:is(:hover, :focus-visible):enabled { background: var(--hov); outline: none; } .menu [role=menuitem]:disabled { color: var(--low); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 11px; } .menu form { display: grid; gap: 9px; padding: 6px; } .menu .row { justify-content: flex-end; }
+
+/* Leave room between steps for the thread, even in the narrowest columns. */
+.wv[data-editable] .nd::before { inset-inline: -12px; }
+.link-hit { stroke: transparent; stroke-width: 18; vector-effect: non-scaling-stroke; pointer-events: stroke; cursor: pointer; }
+.link-hit:hover { stroke: var(--ac); stroke-opacity: .24; }
+.wv[data-connecting] .nd:enabled { cursor: crosshair; }
+.wv[data-connecting] .nd:hover:enabled > i, .nd[data-link=source] > i {
+  outline: 2px solid var(--ac); outline-offset: 4px;
+}
+.nd[data-link=target] > i {
+  outline: 2px dashed var(--ac); outline-offset: 4px;
+  box-shadow: 0 0 0 7px color-mix(in srgb, var(--ac) 12%, transparent);
+}
+.feedback-pin, .drop-ring {
+  position: absolute; transform: translate(-50%, -50%); border-radius: 99px;
+  background: var(--bg); border: 1px solid var(--ring); color: var(--ac);
+}
+.step-port {
+  position: absolute; z-index: 2; transform: translate(-50%, -50%); margin-left: 30px;
+  width: 24px; height: 24px; padding: 0; border-radius: 50%; color: var(--ac);
+  opacity: 0; pointer-events: none; transition: opacity .12s;
+  touch-action: none; cursor: crosshair; user-select: none;
+}
+.step-port svg { display: block; pointer-events: none; stroke: currentColor; fill: var(--bg); }
+.step-port path { fill: none; }
+.map:not(.moving) .nd:is(:hover, :focus-visible) + .step-port,
+.step-port:is(:hover, :focus-visible, :active), .nd[data-link=source] + .step-port {
+  opacity: 1; pointer-events: auto;
+}
+.step-port:is(:hover, :focus-visible, :active) circle { fill: var(--ac); }
+.step-port:is(:hover, :focus-visible, :active) path { stroke: var(--onac); }
+.feedback-pin:hover:enabled {
+  color: var(--onac); background: var(--ac); border-color: var(--ac);
+}
+.return-link, .return-link svg, .wv > svg.drawing-link {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
+  pointer-events: none; fill: none; animation: none;
+}
+.drawing-link path { stroke: var(--ac); stroke-width: 2; }
+.feedback-pin {
+  pointer-events: auto; z-index: 1; font-size: 12px; font-weight: 600;
+  padding: 2px 8px; white-space: nowrap; border-color: var(--ac);
+}
+.drop-ring { width: 10px; height: 10px; pointer-events: none; background: var(--ac); }
+.drop-ring.snap { width: 38px; height: 38px; background: none; border: 3px solid var(--ac); }
+.connection-dialog {
+  width: min(400px, 92vw); padding: 22px; border: 1px solid var(--line);
+  border-radius: 16px; background: var(--bg); color: var(--ink); overflow-wrap: anywhere;
+  box-shadow: 0 15px 70px #0003;
+}
+.connection-dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+[dir=rtl] .connection-dialog { direction: rtl; }
+.connection-dialog::backdrop { background: #100f203e; }
+.connection-dialog .row { justify-content: flex-end; }

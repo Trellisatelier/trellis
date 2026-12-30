@@ -1,0 +1,58 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ classes = {};
+ objectVersion = 77;
+ objects = {
+  100000000000000000000001 = {
+   isa = PBXProject;
+   attributes = { BuildIndependentTargetsInParallel = YES; LastUpgradeCheck = 1600; };
+   buildConfigurationList = 100000000000000000000002;
+   developmentRegion = en;
+   knownRegions = (en, Base);
+   mainGroup = 100000000000000000000003;
+   productRefGroup = 100000000000000000000004;
+   preferredProjectObjectVersion = 77;
+   projectDirPath = "";
+   projectRoot = "";
+   targets = (100000000000000000000005,);
+  };
+  100000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000010,100000000000000000000011,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  100000000000000000000003 = {isa = PBXGroup; children = (100000000000000000000006,100000000000000000000007,100000000000000000000004,); sourceTree = "<group>"; };
+  100000000000000000000004 = {isa = PBXGroup; children = (100000000000000000000008,); name = Products; sourceTree = "<group>"; };
+  100000000000000000000005 = {
+   isa = PBXNativeTarget;
+   buildConfigurationList = 100000000000000000000009;
+   buildPhases = (100000000000000000000014,100000000000000000000015,100000000000000000000016,100000000000000000000017,);
+   buildRules = (); dependencies = ();
+   fileSystemSynchronizedGroups = (100000000000000000000006,);
+   name = Trellis;
+   productName = Trellis;
+   productReference = 100000000000000000000008;
+   productType = "com.apple.product-type.application";
+  };
+  100000000000000000000006 = {isa = PBXFileSystemSynchronizedRootGroup; path = Trellis; sourceTree = "<group>"; };
+  100000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Trellis.xcconfig; sourceTree = "<group>"; };
+  100000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Trellis.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  100000000000000000000009 = {isa = XCConfigurationList; buildConfigurations = (100000000000000000000012,100000000000000000000013,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  100000000000000000000010 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)"; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; ONLY_ACTIVE_ARCH = YES; }; name = Debug; };
+  100000000000000000000011 = {isa = XCBuildConfiguration; buildSettings = { SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
+  100000000000000000000012 = {isa = XCBuildConfiguration; baseConfigurationReference = 100000000000000000000007; buildSettings = {}; name = Debug; };
+  100000000000000000000013 = {isa = XCBuildConfiguration; baseConfigurationReference = 100000000000000000000007; buildSettings = {}; name = Release; };
+  100000000000000000000014 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  100000000000000000000015 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  100000000000000000000017 = {
+   isa = PBXShellScriptBuildPhase;
+   alwaysOutOfDate = 1;
+   buildActionMask = 2147483647;
+   files = ();
+   name = "Bundle shared Trellis UI";
+   outputPaths = ("$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Web/index.html",);
+   runOnlyForDeploymentPostprocessing = 0;
+   shellPath = /bin/sh;
+   shellScript = "/bin/sh \"$PROJECT_DIR/bundle.sh\"";
+  };
+  100000000000000000000016 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+ };
+ rootObject = 100000000000000000000001;
+}

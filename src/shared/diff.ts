@@ -1,7 +1,7 @@
 // What is different between two texts, line by line. Used to show an earlier try beside what took its place.
 export type Line = { is: 'same' | 'gone' | 'new'; text: string };
 // ponytail: compares every line with every line, so very long texts are cut; a linear-space diff if that is ever felt
-const MOST = 3000;
+export const MOST = 3000;
 export function diff(before: string, after: string): Line[] {
   const a = before.split('\n').slice(0, MOST), b = after.split('\n').slice(0, MOST), n = a.length, m = b.length, t = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1)), out: Line[] = [];
   for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) t[i]![j] = a[i] === b[j] ? t[i + 1]![j + 1]! + 1 : Math.max(t[i + 1]![j]!, t[i]![j + 1]!);

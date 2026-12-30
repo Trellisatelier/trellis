@@ -14,6 +14,7 @@ import { previewPreset, type PresetDiffRow, type PresetPreview } from './review.
 import { focusSettingInContainer, nextSearchIndex, searchSettings, type SettingEntry } from './settingsSearch.ts';
 import { Library } from './Skills.tsx';
 import { UpdatesPanel } from './Updates.tsx';
+import { ios } from './ios.ts';
 import { Weave } from './Weave.tsx';
 import { hue, nameOf, PROGRAMS } from '../shared/who.ts';
 import { Add, Models } from './Connect.tsx';
@@ -43,7 +44,7 @@ export function Settings(p: Props) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
 
-  const search = useMemo(() => searchSettings(query, { away }), [query]);
+  const search = useMemo(() => searchSettings(query, { away, companion: !!ios }), [query]);
   const shownItems = search.state === 'results' ? search.matches : search.state === 'empty' ? search.suggestions : [];
 
   useEffect(() => { setActiveIdx(shownItems.length ? 0 : -1); }, [query, search.state, shownItems.length]);

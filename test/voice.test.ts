@@ -46,6 +46,11 @@ test('spoken words become text on this computer, in the language they were said 
   assert.match(await say('Samantha', 'Compare the three papers in a table.'), /compare the (three|3) papers in a table/i); assert.match(await say('Tingting', '请帮我比较这三篇论文的研究方法，并做成一个表格。'), /比较这三篇论文的研究方法/);
 });
 
+test('dictation replaces only the selected range in the draft', () => {
+  assert.deepEqual(insert('Read this.', 5, 'the report', 9), { text: 'Read the report.', at: 15 });
+  assert.deepEqual(insert('比较两篇论文', 2, '三篇', 4), { text: '比较三篇论文', at: 4 });
+});
+
 test('words go where the cursor is, with the spaces they need', () => {
   assert.deepEqual(insert('', 0, ' Hello. '), { text: 'Hello.', at: 6 });
   assert.deepEqual(insert('Read it. Then stop.', 8, 'Then write.'), { text: 'Read it. Then write. Then stop.', at: 20 });

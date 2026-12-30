@@ -15,7 +15,7 @@ const when = (t: string) => new Date(t).toLocaleString(dates(), { day: 'numeric'
 export function ReviewContext({ steps, step, from, given }: { steps: Step[]; step: Step; from?: Record<string, number> | undefined; given?: Given | undefined }) {
   const stepName = (id: string) => steps.find((x) => x.id === id)?.name ?? id;
   const writerInputs = from ? Object.entries(from).map(([id, n]) => `${stepName(id)} (v${n})`) : [];
-  const expectedFiles = steps.filter((x) => step.needs.includes(x.id)).map((x) => ({ name: x.name, file: x.file.split('/').at(-1)! }));
+  const expectedFiles = steps.filter((x) => from ? !!from[x.id] : step.needs.includes(x.id) || !!step.feedback?.[x.id]).map((x) => ({ name: x.name, file: x.file.split('/').at(-1)! }));
   const reviewerFiles = given?.files ?? [];
   const notListed = given ? expectedFiles.filter((e) => !reviewerFiles.some((f) => f === e.file || f.endsWith(`/${e.file}`))) : [];
   if (!writerInputs.length && !given) return null;

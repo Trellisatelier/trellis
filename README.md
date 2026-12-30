@@ -61,6 +61,20 @@ To try the workflow first, [open the browser demo](https://trellisatelier.com/#w
 
 Switch between **Weave** and **List**. Each thread in the Weave shows which result a step can use. Change an input and Trellis marks the work that needs another pass. Reuse results across projects, inspect previous versions, and search **All projects** or **Settings** with **⌘K** or **/**.
 
+Use **−** and **+** beside the graph legend to zoom out and in. Click the percentage to reset to 100% or **Fit graph to view** to see the whole workflow. You can also hold **⌘** or **Ctrl** and scroll over a step to zoom around it. Scroll or drag the background to pan. With the graph or its controls focused, press **−**, **+**, or **0** to zoom out, zoom in, or reset.
+
+In **Weave**, hover over a step or focus it with the keyboard to reveal **+**. Drag **+** to another step or click it to choose a destination from a list. Drag the step itself to move it.
+
+For touch or keyboard use, choose **Connect** beside **Weave** and **List**. Select the source step, then a highlighted destination and confirm. Select the source again to clear it. Choose **Done** or press **Escape** to leave Connect mode.
+
+To remove a connection, click the thread between the steps, then confirm with **Disconnect**. You can also click **+** on the source and choose the destination marked **✓**. If this is an agent step’s only input, connect another input first. For a dashed feedback line, click its label, choose **Disconnect** in the version list, then confirm.
+
+For a research loop such as **Explore → Test → Review**, drag **+** from Review back to Explore. This creates a dashed feedback line. Choose an approved Review version, or leave feedback empty for the first pass. Run the plan as usual. Each round stops after one pass, even with automatic approval. Click the dashed line’s label to choose another version. An upward arrow means a newer version is available. **History** shows the exact input versions behind each result, with ↶ marking feedback. If those inputs have changed, run the step again to make a new draft. Retrying a review preserves the original inputs.
+
+Open the final step of a round, then **History → Compare rounds**. The comparison follows the saved inputs of both versions. If the feedback identifies one earlier version of the selected step, Trellis compares against that version, even if you skipped a round. For example, if Explore v3 uses a review of Explore v1, the comparison starts at v1. When several versions could apply, the comparison starts at the preceding version. Choose a different pair or select an input to see its changes and checks. The text preview covers up to 3,000 lines per version after skipping matching beginnings and endings.
+
+Use **Round notes** on the first result or the note below a comparison to record what you learned. Choose **Continue**, **Stop here**, or **Undecided**, then **Save**. You can switch tabs or steps without losing a draft note while the project stays open. Save before switching projects or closing Trellis. The note belongs to the selected result and stays in the project. Saving leaves the run queue and agent instructions alone.
+
 <details>
 <summary>See the same project in List view</summary>
 
@@ -108,7 +122,7 @@ Open **Settings → Devices → Add a device** on the Mac. Keep Trellis open and
 | Where you want to work | What to choose |
 | --- | --- |
 | A browser on your phone, tablet, or another computer | Choose **Same network** on a trusted local network or **From anywhere** with Tailscale on both ends. Scan the QR code or enter the displayed address and code. |
-| Trellis Companion on iPhone or iPad | Choose **iOS app (preview)**. In Trellis Companion, scan the QR code or paste the private link. Use TestFlight 0.1.0 build 4 for the shared workspace. |
+| Trellis Companion on iPhone or iPad | Choose **iOS app (preview)**. In Trellis Companion, scan the QR code or paste the private link. Use the browser if the app is unavailable in your region. |
 
 Follow live progress, message the coordinator, create projects, attach files and review drafts. On iPhone the chat box stays visible as you scroll. Tap the clock icon for conversation history or the microphone to dictate. Use the Mac to sign in, manage devices and choose local folders.
 

@@ -1,5 +1,5 @@
 // What a right click or overflow menu offers. Portaled to document.body so fixed coordinates are never shifted by animated/transformed ancestors.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 /** Null is a line between two groups. text: it is asked for first, and this is what stands there. */
@@ -7,16 +7,25 @@ export type Entry = { label: string; go: (text: string) => unknown; off?: boolea
 
 export function Menu({ x, y, name, items, onClose, align = 'left' }: { x: number; y: number; /** What it is about. */ name: string; items: Entry[]; onClose: () => void; /** Align menu's right edge to x instead of its left edge. */ align?: 'left' | 'right' }) {
   const was = useRef(document.activeElement), box = useRef<HTMLDivElement>(null), [asking, setAsking] = useState<Entry>(null), [text, setText] = useState('');
-  useEffect(() => {
+  useLayoutEffect(() => {
     const e = box.current!;
-    const rawX = align === 'right' ? x - e.offsetWidth : x;
-    e.style.left = `${Math.max(8, Math.min(rawX, innerWidth - e.offsetWidth - 8))}px`;
-    e.style.top = `${Math.max(8, Math.min(y, innerHeight - e.offsetHeight - 8))}px`;
-    const first = e.querySelector<HTMLElement>('input, button:enabled'); first?.focus(); if (first instanceof HTMLInputElement) first.select();
+    const position = () => {
+      // The anchor and viewport are in screen coordinates, the menu uses the app's text scale.
+      const zoom = Number(document.documentElement.style.getPropertyValue('--zoom')) || 1;
+      const left = x / zoom - (align === 'right' ? e.offsetWidth : 0);
+      e.style.left = `${Math.max(8, Math.min(left, innerWidth / zoom - e.offsetWidth - 8))}px`;
+      e.style.top = `${Math.max(8, Math.min(y / zoom, innerHeight / zoom - e.offsetHeight - 8))}px`;
+    };
+    position();
+    const first = e.querySelector<HTMLElement>('input, button:enabled'); first?.focus({ preventScroll: true }); if (first instanceof HTMLInputElement) first.select();
+    // Opening the software keyboard resizes the web view while renaming.
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
   }, [x, y, align, asking]);
   useEffect(() => {
     const out = (e: Event) => { if (!(e.target instanceof Node && box.current?.contains(e.target))) onClose(); };
-    window.addEventListener('pointerdown', out, true); window.addEventListener('blur', onClose); window.addEventListener('resize', onClose); return () => { window.removeEventListener('pointerdown', out, true); window.removeEventListener('blur', onClose); window.removeEventListener('resize', onClose); };
+    window.addEventListener('pointerdown', out, true); window.addEventListener('blur', onClose);
+    return () => { window.removeEventListener('pointerdown', out, true); window.removeEventListener('blur', onClose); };
   }, [onClose]);
   const key = (e: React.KeyboardEvent) => {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); onClose(); if (was.current instanceof HTMLElement) was.current.focus(); return; }

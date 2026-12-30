@@ -41,8 +41,10 @@ export type Step = {
   /** The file this step's result is saved as, in the project folder. */
   file: string;
   kind: 'you' | 'agent';
-  /** Ids of the items this step can open. Every strand on the weave is one of these. */
+  /** Live inputs, always earlier in the plan. */
   needs: string[];
+  /** Feedback uses a saved version. Zero means the first pass has no feedback yet. */
+  feedback?: Record<string, number>;
   goal?: string;
   /** Checks in plain words, judged by the checker, or by you if the step has none. */
   checks?: string[];
@@ -87,7 +89,7 @@ export type Section = { title: string; show: 'text' | 'list' | 'table' | 'cards'
 export type Limit = { of: 'words' | 'pages'; most: number; /** The list of references does not count. */ bare?: boolean };
 
 /** What can be set for a step. */
-export type StepSettings = { name: string; goal: string; checks: string[]; needs: string[]; worker: Choice; /** Null if no second agent checks it. */ checker: Choice | null; minutes: number; tries: number; auto: boolean; /** Null for none. */ skill?: SkillRef | null; /** Text in Markdown, LaTeX that is made into a PDF, a list of sources it searched for, an analysis with code, options to choose from, ideas of two or three models to choose from, reviews by several models, LaTeX slides (deck), AI-designed editable slides (slides), a program that is not run yet, or something you provide. Chosen when the step is added. */ format: 'md' | 'tex' | 'src' | 'run' | 'pick' | 'ideas' | 'review' | 'code' | 'deck' | 'slides' | 'you'; /** Only for ideas. */ third?: Choice | null; /** Only for reviews. */ reviewers?: Choice[] | null; /** Only for something you provide. */ starts?: string; limit?: Limit | null; lock?: boolean; /** The parts of its page. Only for a text document. */ page?: Section[] | null };
+export type StepSettings = { feedback?: Step['feedback']; name: string; goal: string; checks: string[]; needs: string[]; worker: Choice; /** Null if no second agent checks it. */ checker: Choice | null; minutes: number; tries: number; auto: boolean; /** Null for none. */ skill?: SkillRef | null; /** Text in Markdown, LaTeX that is made into a PDF, a list of sources it searched for, an analysis with code, options to choose from, ideas of two or three models to choose from, reviews by several models, LaTeX slides (deck), AI-designed editable slides (slides), a program that is not run yet, or something you provide. Chosen when the step is added. */ format: 'md' | 'tex' | 'src' | 'run' | 'pick' | 'ideas' | 'review' | 'code' | 'deck' | 'slides' | 'you'; /** Only for ideas. */ third?: Choice | null; /** Only for reviews. */ reviewers?: Choice[] | null; /** Only for something you provide. */ starts?: string; limit?: Limit | null; lock?: boolean; /** The parts of its page. Only for a text document. */ page?: Section[] | null };
 /** A step made from the person's own words. Nothing is changed until they add it. note: what was assumed. */
 export type Draft = { set: StepSettings; uses: string[]; note: string };
 /** One change to the plan. Your own edits and the coordinator's proposals are both made of these. */
@@ -137,6 +139,8 @@ export type Version = {
   files?: Record<string, string>;
   /** The version of each input it was made from. */
   from: Record<string, number>;
+  /** Which entries in from were feedback from earlier rounds. */
+  feedback?: string[];
   /** Fingerprint of the step's instructions when it was made. */
   rules: string;
   /** The same without its checks, so that new checks can be tried on this version. */
@@ -178,7 +182,7 @@ export type Vote = { model: string; name: string; /** The letter of the option. 
 export type Given = { name: string; files: string[]; /** Pages it could see, of all. */ pages: number; of: number; /** It could compare with an earlier version. */ before?: boolean };
 
 /** An earlier try that something else took the place of. Its text, its checks and what was said about it are kept. */
-export type Try = { attempt: string; no: number; at: string; model: string; /** The version it was meant to become. */ to: number; why: 'corrected' | 'set-aside' | 'replaced' | 'failed' | 'stopped'; /** Why the person set it aside, or what they asked to change. */ said?: string; sha?: string; from?: Record<string, number>; given?: Given; results: Result[]; unsupported?: string[] };
+export type Try = { attempt: string; no: number; at: string; model: string; /** The version it was meant to become. */ to: number; why: 'corrected' | 'set-aside' | 'replaced' | 'failed' | 'stopped'; /** Why the person set it aside, or what they asked to change. */ said?: string; sha?: string; from?: Record<string, number>; feedback?: string[]; given?: Given; results: Result[]; unsupported?: string[] };
 
 /** A potential inconsistency detected between a targeted revision and the unchanged rest of the document. */
 export type ConsistencyConflict = { kind: 'stale-number' | 'broken-ref' | 'title-mismatch' | 'semantic'; location: string; detail: string; excerpt?: string };
@@ -212,6 +216,7 @@ export type Attempt = {
   /** The attempt whose last finished draft this one goes on from. */
   after?: string;
   from: Record<string, number>;
+  feedback?: string[];
   rules: string;
   worker: Choice;
   checker?: Choice;
@@ -257,7 +262,10 @@ export type Event = { at: string; who: Maker | 'app'; what: string };
 
 /** Where the person put each step on the map, as parts of its width and height from 0 to 1. h: the height of the map in units of the drawing. many: names are small, as they were when the first step was moved. */
 export type Places = { h: number; many?: true; at: Record<string, { x: number; y: number }> };
+/** An observation about a saved result, kept apart from the agent's inputs. */
+export type RoundNote = { step: string; version: number; text: string; decision: 'open' | 'continue' | 'stop' };
 export type Project = {
+  roundNotes?: RoundNote[];
   /** Missing while Trellis places the steps by itself. */
   places?: Places;
   format: 1;
@@ -462,6 +470,7 @@ export type Api = {
   restart(id: string, words: string | null): Promise<void>;
   putBack(id: string): Promise<void>;
   restore(id: string, n: number): Promise<void>;
+  saveRoundNote(project: string, note: RoundNote, previous: RoundNote | null): Promise<void>;
   /** A saved version, the current draft, or the file as it is in the folder now. */
   read(id: string, which: number | 'draft' | 'folder' | 'newer'): Promise<string>;
   /** The pages, if this item has any. */

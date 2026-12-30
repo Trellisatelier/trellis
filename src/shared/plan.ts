@@ -156,8 +156,28 @@ export const remaining = (steps: Step[], states: Record<string, StepState>) => s
 /** Whether two programs mean the same number. */
 export const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-9, 1e-3 * Math.max(Math.abs(a), Math.abs(b)));
 
+/** A planned return without an approved result has no effect on the first pass. */
+export const pinned = (s: Step) => Object.fromEntries(Object.entries(s.feedback ?? {}).filter(([, n]) => n > 0));
+function checkFeedbackMap(value: Step['feedback']) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Plain('Choose a saved version for feedback.');
+}
+function remapFeedback(feedback: NonNullable<Step['feedback']>, map: (id: string) => string) {
+  checkFeedbackMap(feedback);
+  return Object.fromEntries(Object.entries(feedback).map(([id, n]) => [map(id), n]));
+}
+export function checkFeedback(steps: Step[], versions?: Project['versions']) {
+  for (const s of steps) {
+    if (s.feedback === undefined) continue;
+    if (!s.feedback || typeof s.feedback !== 'object' || Array.isArray(s.feedback) || s.kind !== 'agent') throw new Plain('Only an agent step can take feedback.');
+    for (const [id, n] of Object.entries(s.feedback)) {
+      if (id === s.id || s.needs.includes(id) || !steps.some((x) => x.id === id)) throw new Plain(`Choose another source of feedback for ${s.name}.`);
+      if (!Number.isSafeInteger(n) || n < 0 || (versions && n && versions[id]?.[n - 1]?.n !== n)) throw new Plain('Choose a saved version for feedback.');
+    }
+  }
+}
+
 /** Everything that decides whether a result still matches its instructions. A new name, agent, limit or approval rule does not. */
-export const rulesText = (s: Step) => JSON.stringify([s.goal ?? '', [...s.needs].sort(), s.checks ?? [], ...(s.skill ? [s.skill.sha] : []), ...(s.limit ? [{ limit: s.limit }] : []), ...(s.page ? [{ page: s.page }] : [])]);
+export const rulesText = (s: Step) => JSON.stringify([s.goal ?? '', [...s.needs].sort(), s.checks ?? [], ...(s.skill ? [s.skill.sha] : []), ...(s.limit ? [{ limit: s.limit }] : []), ...(s.page ? [{ page: s.page }] : []), ...Object.entries(pinned(s)).sort().map(([id, n]) => ({ feedback: id, n }))]);
 /** The same without what is only checked afterwards. */
 export const coreText = (s: Step) => rulesText({ ...s, checks: [], limit: undefined });
 
@@ -197,6 +217,19 @@ function checked(c: StepSettings): StepSettings {
   return { page: page.length ? page : null, name, goal: c.goal.trim(), checks, needs: [...new Set(c.needs)], worker, checker, minutes: between(c.minutes, 1, 120), tries: between(c.tries, 1, 5), auto: c.auto, skill: c.skill ? { id: c.skill.id, name: c.skill.name, sha: c.skill.sha } : null, limit, lock: !!c.lock && !c.auto, third, reviewers, format: ['tex', 'src', 'run', 'pick', 'ideas', 'review', 'code', 'deck', 'slides'].includes(c.format) ? c.format : 'md' };
 }
 
+/** A proposed step may temporarily have the display id of a removed step.
+ * Its final id is allocated when the proposal is approved. */
+export function previewProject(p: Project, steps: Step[]): Project {
+  const versions = { ...p.versions }, tries = { ...p.tries }, attempts = { ...p.attempts };
+  const active = new Set(p.steps.map((s) => s.id));
+  for (const { id } of steps) if (!active.has(id)) {
+    delete versions[id];
+    delete tries[id];
+    delete attempts[id];
+  }
+  return { ...p, steps, versions, tries, attempts };
+}
+
 /** The id each new step will have, by the id it has in the proposal. */
 export function idsOf(steps: Step[], changes: Change[], used: string[] = []): Map<string, string> {
   const ids = new Map<string, string>();
@@ -213,9 +246,13 @@ export function amend(steps: Step[], plan: Change[], edits: Change[]): Change[] 
   for (const e of edits) {
     const id = back(e.id), was = out.find((c) => c.id === id && c.do !== 'remove') as Exclude<Change, { do: 'remove' }> | undefined;
     if (e.do === 'add') throw new Plain('Approve the plan first. Then you can add steps to it.');
-    if (e.do === 'change') { const set = { ...e.set, ...(e.set.needs ? { needs: e.set.needs.map(back) } : {}) }; out = was ? out.map((c) => (c === was ? { ...c, set: { ...was.set, ...set } } as Change : c)) : [...out, { do: 'change', id, set }]; }
+    if (e.do === 'change') { const set = { ...e.set, ...(e.set.needs ? { needs: e.set.needs.map(back) } : {}), ...(e.set.feedback ? { feedback: remapFeedback(e.set.feedback, back) } : {}) }; out = was ? out.map((c) => (c === was ? { ...c, set: { ...was.set, ...set } } as Change : c)) : [...out, { do: 'change', id, set }]; }
     else if (was?.do !== 'add') out = [...out, { do: 'remove', id }];
-    else out = out.filter((c) => c !== was).map((c) => (c.do !== 'remove' && c.set.needs?.includes(id) ? { ...c, set: { ...c.set, needs: [...new Set(c.set.needs.flatMap((n) => (n === id ? was.set.needs : [n])))] } } as Change : c)); // whatever used it opens what it opened
+    else out = out.filter((c) => c !== was).map((c) => {
+      if (c.do === 'remove' || !c.set.feedback) return c;
+      const feedback = { ...c.set.feedback }; delete feedback[id];
+      return { ...c, set: { ...c.set, feedback } } as Change;
+    }).map((c) => (c.do !== 'remove' && c.set.needs?.includes(id) ? { ...c, set: { ...c.set, needs: [...new Set(c.set.needs.flatMap((n) => (n === id ? was.set.needs : [n])))] } } as Change : c)); // whatever used it opens what it opened
   }
   if (!out.length) throw new Plain('This is the only step of the plan. Turn the plan down instead.');
   return out;
@@ -229,6 +266,12 @@ export function apply(steps: Step[], changes: Change[], used: string[] = []): St
   for (const c of changes) {
     if (c.do === 'add' && c.set.format === 'you') { const { name, goal, needs, starts } = checked({ ...c.set, needs: c.set.needs.map(real) }); out.push({ id: real(c.id), kind: 'you', file: `${name}.md`, name, goal, needs, ...(starts ? { starts: String(starts).slice(0, 2000) } : {}) }); }
     else if (c.do === 'add') { const { format, skill, limit, lock, page, third, reviewers, checker, starts: _, ...set } = checked({ ...c.set, needs: c.set.needs.map(real) }); out.push({ id: real(c.id), kind: 'agent', file: `${set.name}.${format === 'tex' || format === 'deck' ? 'tex' : format === 'slides' ? 'slides.json' : format === 'code' ? 'py' : 'md'}`, ...set, ...(format === 'src' ? { finds: true as const } : format === 'run' ? { runs: true as const } : format === 'code' ? { codes: true as const } : format === 'pick' ? { picks: true as const } : format === 'ideas' ? { picks: true as const, ideas: true as const, ...(third ? { third } : {}) } : format === 'review' ? { reviews: true as const, reviewers: reviewers! } : format === 'deck' || format === 'slides' ? { slides: true as const } : {}), ...(checker ? { checker } : {}), ...(limit ? { limit } : {}), ...(lock ? { lock: true as const } : {}), ...(page ? { page } : {}), ...(skill ? { skill } : {}) }); }
+    if (c.do !== 'remove' && c.set.feedback !== undefined) {
+      const s = find(c.do === 'add' || !steps.some((x) => x.id === c.id) ? real(c.id) : c.id);
+      checkFeedbackMap(c.set.feedback);
+      if (Object.keys(c.set.feedback).length) s.feedback = remapFeedback(c.set.feedback, real);
+      else delete s.feedback;
+    }
     if (c.do === 'change') {
       const s = find(steps.some((x) => x.id === c.id) ? c.id : real(c.id));
       if (s.kind !== 'agent' && !s.goal && Object.keys(c.set).join() === 'name') { s.name = c.set.name!.replace(/\s+/g, ' ').trim().slice(0, 60); if (!s.name) throw new Plain('Give the step a name.'); continue; }
@@ -241,8 +284,13 @@ export function apply(steps: Step[], changes: Change[], used: string[] = []): St
   }
   for (const c of changes) if (c.do === 'remove') { // whatever used it now opens what it opened
     const gone = find(c.id); out = out.filter((s) => s !== gone);
+    for (const s of out) if (s.feedback && Object.hasOwn(s.feedback, gone.id)) {
+      s.feedback = { ...s.feedback }; delete s.feedback[gone.id];
+      if (!Object.keys(s.feedback).length) delete s.feedback;
+    }
     for (const s of out) if (s.needs.includes(gone.id)) { s.needs = [...new Set(s.needs.flatMap((n) => (n === gone.id ? gone.needs : [n])))]; if (!s.needs.length && s.kind === 'agent') throw new Plain(`${s.name} would have nothing left to open. Change what it opens first.`); }
   }
+  checkFeedback(out);
   const names = new Set<string>();
   for (const s of out) {
     if (names.has(s.name.toLowerCase())) throw new Plain(`There is already an item called ${s.name}.`);

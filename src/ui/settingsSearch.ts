@@ -78,6 +78,7 @@ export const SETTINGS_INDEX: readonly SettingEntry[] = [
   entry('updates-app', 'updates', 'App updates', 'Check for newer stable Trellis releases and see how to update safely', kw`update|updates|version|upgrade|release|releases|homebrew|brew|dmg|latest|new version|check for updates`),
 ];
 
+const companionUpdates = entry('updates-app', 'updates', 'Trellis Companion updates', 'Check for updates in the App Store and see installed versions', kw`iphone|ipad|ios|build|appstore|app store|store|app|automatic updates|upgrade|release|latest|mac`);
 const QUICK_IDS = ['look-theme', 'look-size', 'look-motion', 'look-language', 'agents-defaults', 'folders-home'];
 
 export type SettingsSearchResult = {
@@ -119,8 +120,10 @@ function scoreEntry(item: SettingEntry, tokens: string[], full: string): number 
 }
 
 /** Searches named settings across categories without mutating any preference state. */
-export function searchSettings(query: string, opts: { away?: boolean } = {}): SettingsSearchResult {
-  const pool = SETTINGS_INDEX.filter((item) => !(opts.away && item.onlyHere));
+export function searchSettings(query: string, opts: { away?: boolean; companion?: boolean } = {}): SettingsSearchResult {
+  const pool = SETTINGS_INDEX
+    .filter((item) => !(opts.away && item.onlyHere))
+    .map((item) => opts.companion && item.id === companionUpdates.id ? companionUpdates : item);
   const trimmed = query.trim();
   const suggestions = QUICK_IDS.map((id) => pool.find((x) => x.id === id)).filter((x): x is SettingEntry => !!x);
   if (!trimmed) {
