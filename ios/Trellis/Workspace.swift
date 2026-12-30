@@ -7,11 +7,15 @@ struct Workspace: View {
     let id: UUID
     @State private var tools = FileTools()
     @State private var voice = VoiceInput()
+    @State private var appearance: ColorScheme?
     @Environment(\.scenePhase) private var scene
     @State private var slow = false
 
     var body: some View {
-        Renderer(session: session, id: id, tools: tools, voice: voice)
+        Renderer(session: session, id: id, tools: tools, voice: voice, appearance: $appearance)
+            // Let the workspace paint behind the system bars. SwiftUI still handles the keyboard.
+            .ignoresSafeArea(.container)
+            .preferredColorScheme(session.phase == .online ? appearance : nil)
             .sheet(isPresented: $voice.presented, onDismiss: { if !voice.presented { voice.dismiss() } }) {
                 DictationSheet(voice: voice).presentationDetents([.medium, .large])
             }
@@ -118,6 +122,7 @@ private struct Renderer: UIViewRepresentable {
     let id: UUID
     let tools: FileTools
     let voice: VoiceInput
+    @Binding var appearance: ColorScheme?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -211,6 +216,12 @@ private struct Renderer: UIViewRepresentable {
                     return (words, nil)
                 case "cancelDictation": owner.voice.cancel(body["token"] ?? "")
                 case "opened": owner.tools.opened = true
+                case "appearance":
+                    switch body["scheme"] {
+                    case "light": owner.appearance = .light
+                    case "dark": owner.appearance = .dark
+                    default: owner.appearance = nil
+                    }
                 case "connection": session.showConnection = true
                 case "companionVersion": return (CompanionUpdates.installed, nil)
                 case "openAppStore": try await visit(CompanionUpdates.appStore)

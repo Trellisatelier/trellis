@@ -1,6 +1,14 @@
-/* SwiftUI sizes the web view to the safe area, including the software keyboard. */
-[data-ios] { -webkit-text-size-adjust: 100%; overscroll-behavior: none; }
-[data-ios] .app { padding: 0; }
+/* The background fills the web view. Inset only the content, in unscaled screen points. */
+[data-ios] {
+  -webkit-text-size-adjust: 100%; overscroll-behavior: none;
+  --safe-top: calc(env(safe-area-inset-top, 0px) / var(--zoom, 1));
+  --safe-right: calc(env(safe-area-inset-right, 0px) / var(--zoom, 1));
+  --safe-bottom: calc(env(safe-area-inset-bottom, 0px) / var(--zoom, 1));
+  --safe-left: calc(env(safe-area-inset-left, 0px) / var(--zoom, 1));
+  --safe-width: calc(100vw / var(--zoom, 1) - var(--safe-left) - var(--safe-right));
+  --safe-height: calc(100dvh / var(--zoom, 1) - var(--safe-top) - var(--safe-bottom));
+}
+[data-ios] .app { padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left); }
 [data-ios] button { touch-action: manipulation; -webkit-user-select: none; }
 [data-ios] :is(input, textarea, select) { font-size: 16px !important; scroll-margin-block: 12px; }
 [data-ios] :is(.menu button, .b, .tabs button, .nav, .gear, .ib, .mic) { min-height: 44px; }
@@ -9,6 +17,20 @@
 [data-ios] .top .connection + .gear { margin-inline-start: 0; }
 [data-ios] .top .connection svg { display: block; margin: auto; }
 [data-ios] :is(.doc, .scr, .menu, .bd, .sheet, .page) { overscroll-behavior: contain; }
+
+/* Keep the controls outside the scrolling drawing, even on a tall workflow. */
+[data-ios] :is(.graph-zoom button, .view-toggle button, .connect-mode) { min-width: 44px; min-height: 44px; }
+[data-ios] .graph-zoom svg { width: 21px; height: 21px; }
+[data-ios] .feedback-pin::after { content: ""; position: absolute; inset: min(0px, 50% - 22px) 0; }
+[data-ios] [data-phone] .map.zoomable { height: clamp(210px, 43dvh, 390px); }
+[data-ios] [data-phone] .map-host > .weave-legend { justify-content: center; padding-top: 6px; }
+[data-ios] [data-phone] .weave-legend .row { justify-content: center; }
+[data-ios] [data-phone] .graph-zoom { order: -1; }
+[data-ios] dialog {
+  inset: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  max-width: calc(var(--safe-width) - 16px); max-height: calc(var(--safe-height) - 16px); overflow-y: auto;
+}
+[data-ios] .connection-dialog select { min-height: 44px; width: 100%; }
 
 [data-ios] .mic.dictate { color: var(--ac); background: var(--tint); border-radius: 50%; }
 [data-ios] .mic.dictate:active { background: var(--hov); }
@@ -32,9 +54,9 @@
 
 /* Menus are portaled to body, outside the phone layout. Allow for larger text on both devices. */
 :root[data-ios] .menu {
-  --available: calc(100vw / var(--zoom, 1) - 16px);
+  --available: calc(var(--safe-width) - 16px);
   width: max-content; min-width: min(230px, var(--available)); max-width: var(--available);
-  max-height: calc(100dvh / var(--zoom, 1) - 16px);
+  max-height: calc(var(--safe-height) - 16px);
   overflow: auto; overflow-wrap: anywhere;
 }
 [data-ios] .prow-top b { overflow-wrap: anywhere; }

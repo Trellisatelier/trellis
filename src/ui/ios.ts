@@ -18,6 +18,7 @@ export const ios = handler && {
   dictate: (token: string) => handler.postMessage({ action: 'dictate', token }),
   cancelDictation: (token: string) => handler.postMessage({ action: 'cancelDictation', token }),
   opened: () => handler.postMessage({ action: 'opened' }),
+  appearance: (scheme: 'light' | 'dark' | 'auto') => handler.postMessage({ action: 'appearance', scheme }),
   connection: () => handler.postMessage({ action: 'connection' }),
   companionVersion: () => handler.postMessage({ action: 'companionVersion' }),
   openAppStore: () => handler.postMessage({ action: 'openAppStore' }),

@@ -13,8 +13,9 @@ export function Menu({ x, y, name, items, onClose, align = 'left' }: { x: number
       // The anchor and viewport are in screen coordinates, the menu uses the app's text scale.
       const zoom = Number(document.documentElement.style.getPropertyValue('--zoom')) || 1;
       const left = x / zoom - (align === 'right' ? e.offsetWidth : 0);
-      e.style.left = `${Math.max(8, Math.min(left, innerWidth / zoom - e.offsetWidth - 8))}px`;
-      e.style.top = `${Math.max(8, Math.min(y / zoom, innerHeight / zoom - e.offsetHeight - 8))}px`;
+      // The menu lives outside the workspace padding. Keep it clear of the camera and home indicator.
+      e.style.left = `clamp(calc(8px + var(--safe-left, 0px)), ${left}px, calc(${innerWidth / zoom - e.offsetWidth - 8}px - var(--safe-right, 0px)))`;
+      e.style.top = `clamp(calc(8px + var(--safe-top, 0px)), ${y / zoom}px, calc(${innerHeight / zoom - e.offsetHeight - 8}px - var(--safe-bottom, 0px)))`;
     };
     position();
     const first = e.querySelector<HTMLElement>('input, button:enabled'); first?.focus({ preventScroll: true }); if (first instanceof HTMLInputElement) first.select();

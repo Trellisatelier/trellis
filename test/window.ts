@@ -52,6 +52,14 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
     click: (label: string) => run(`const b=[...document.querySelectorAll('button,summary,label')].filter(b=>(b.getAttribute('aria-label')||b.innerText).trim().startsWith(${JSON.stringify(label)})&&b.getClientRects().length&&!b.disabled)[0];if(!b)throw new Error('No button: '+${JSON.stringify(label)});b.click()`),
     // sets a value the way typing does, so React notices
     type: (selector: string, text: string) => run(`const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw new Error('No box: '+${JSON.stringify(selector)});e.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))`),
+    enableTouch: () => send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }),
+    async pinch(selector: string, from: number, to: number) {
+      const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
+      const points = (gap: number) => [0, 1].map((id) => ({ id, x: x + (id - 0.5) * gap, y }));
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(from) });
+      for (const t of [0.25, 0.5, 0.75, 1]) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(from + t * (to - from)) });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    },
     async hover(selector: string) {
       const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });

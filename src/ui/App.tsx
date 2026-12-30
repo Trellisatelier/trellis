@@ -242,6 +242,7 @@ export function App() {
   const next = plan ? outcome(view!, plan.plan!.changes).steps : null, isNew = !!id && !!next?.some((s) => s.id === id) && !p!.steps.some((s) => s.id === id), proposed = !open || open.kind === 'talk' || isNew ? next : null,
     shape: ProjectView | null = view && next && proposed ? { ...view, project: previewProject(view.project, next), states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
   const previewPlaces = proposed ? plan?.plan?.places : undefined;
+  const workflowLoops = !ios || !!start.workflowLoops;
   const canConnect = !preview && viewMode === 'weave' && (shape?.project.steps.length ?? 0) > 1;
   const connecting = canConnect && !!connection;
   const source = connecting && shape?.project.steps.find((s) => s.id === connection.from);
@@ -344,7 +345,7 @@ export function App() {
     return next;
   });
   const sheet = view && open && (id && !shape!.project.steps.some((s) => s.id === id) ? null
-    : open.kind === 'step' ? <Sheet key={id} roundDrafts={roundDrafts} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
+    : open.kind === 'step' ? <Sheet key={id} roundDrafts={workflowLoops ? roundDrafts : undefined} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
     : open.kind === 'notices' ? <Notices view={view} onOpen={openFromNotices} onClose={close} />
     : open.kind === 'activity' ? <ActivityLog view={view} onClose={close} />
     : open.kind === 'pilot' ? <Pilot view={view} by={agreed} act={act} onOpen={openStep} onClose={close} />
@@ -445,7 +446,7 @@ export function App() {
           </div>
         </div>}
         {listView ? !phone && listView
-          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave graphPosition={graphPosition} key={JSON.stringify([view.folder, proposed && plan?.id])} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu}
+          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave workflowLoops={workflowLoops} graphPosition={graphPosition} key={JSON.stringify([view.folder, proposed && plan?.id])} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu}
             onConnect={sheet || preview ? undefined : (c) => applyAndRefresh(() => proposed ? app.amend(plan!.id, [c]) : app.change([c]))}
             connectMode={connecting && !sheet ? { from: source ? source.id : undefined, pick: (from) => setConnection({ from }) } : undefined}
             onMove={phone || sheet || preview || connecting ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={shape!.project.versions} attempts={shape!.project.attempts} tries={shape!.project.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}

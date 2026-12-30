@@ -10,6 +10,7 @@ export type ConnectMode = { from?: string; pick: (id?: string) => void };
 type Props = {
   steps: Step[];
   layout: Weave;
+  workflowLoops: boolean;
   versions: Project['versions'];
   save?: (change: Change) => Promise<void>;
   mode?: ConnectMode;
@@ -20,13 +21,15 @@ const point = (node: Node): Point => ({ x: node.left, y: node.top });
 const position = (p: Point) => ({ left: `${p.x}%`, top: `${p.y}%` });
 
 /** Preview the same change for a highlighted destination and for the confirmation dialog. */
-function preview(steps: Step[], versions: Project['versions'], from: Step, to: Step, n: number) {
+function preview(steps: Step[], versions: Project['versions'], from: Step, to: Step, n: number, workflowLoops: boolean) {
   const live = to.needs.includes(from.id), pin = to.feedback?.[from.id];
   const loop = pin !== undefined || builtOn(steps, to.id).has(from.id);
   const remove = live || n === -1;
   let change: Change | undefined, error = '', after: Step[] | undefined;
   if (to.kind === 'you' && !live && (!to.goal || versions[to.id]?.length)) {
     error = 'This is a provided input. Drag from it to a step that uses it.';
+  } else if (loop && !workflowLoops) {
+    error = 'Update Trellis on your Mac to use feedback and round notes.';
   } else if (live && to.kind === 'agent' && to.needs.length === 1) {
     error = `Connect another input to ${to.name} before disconnecting this one.`;
   } else {
@@ -40,7 +43,7 @@ function preview(steps: Step[], versions: Project['versions'], from: Step, to: S
 }
 
 /** Both direct manipulation and two-step selection use the same confirmation. */
-export function useConnections({ steps, layout, versions, save, mode }: Props) {
+export function useConnections({ steps, layout, workflowLoops, versions, save, mode }: Props) {
   const [edit, setEdit] = useState<Pair | null>(null);
   const [line, setLine] = useState<(Point & Pair) | null>(null);
   const start = useRef<(Point & { pointer: number; moved: boolean }) | null>(null);
@@ -98,8 +101,8 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
     const from = source && steps.find((s) => s.id === source);
     if (!from) return new Set<string>();
     const latest = versions[from.id]?.length ?? 0;
-    return new Set(steps.filter((to) => to !== from && !preview(steps, versions, from, to, latest).error).map((to) => to.id));
-  }, [steps, versions, source]);
+    return new Set(steps.filter((to) => to !== from && !preview(steps, versions, from, to, latest, workflowLoops).error).map((to) => to.id));
+  }, [steps, versions, source, workflowLoops]);
   const port = (node: Node, step: Step) => save && !mode && steps.some((s) => s.id === step.id) &&
     <button data-port={step.id} className="step-port" style={position(point(node))} title="Drag to another step or click to manage connections" aria-label={`Connect from ${step.name}`} {...handles(step.id)}>
       <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
@@ -128,12 +131,12 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
       <span className={targets.has(line.to) ? 'drop-ring snap' : 'drop-ring'} style={position(line)} />
     </>}
     {edit && save && steps.some((s) => s.id === edit.from) &&
-      createPortal(<ConnectionDialog {...{ steps, versions, save }} pair={edit} close={() => setEdit(null)} />, document.body)}
+      createPortal(<ConnectionDialog {...{ steps, versions, save, workflowLoops }} pair={edit} close={() => setEdit(null)} />, document.body)}
   </>;
   return { port, overlay, source, targets, open, pick };
 }
 
-function ConnectionDialog({ pair, steps, versions, save, close }: Pick<Props, 'steps' | 'versions'> & { pair: Pair; save: NonNullable<Props['save']>; close: () => void }) {
+function ConnectionDialog({ pair, steps, versions, save, workflowLoops, close }: Pick<Props, 'steps' | 'versions' | 'workflowLoops'> & { pair: Pair; save: NonNullable<Props['save']>; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const box = dialog.current!; box.showModal(); return () => box.close(); }, []);
   const [id, setId] = useState(pair.to);
@@ -142,7 +145,7 @@ function ConnectionDialog({ pair, steps, versions, save, close }: Pick<Props, 's
   const from = steps.find((s) => s.id === pair.from)!, to = steps.find((s) => s.id === id);
   const history = versions[from.id] ?? [], latest = history.length;
   const n = choice;
-  const { change, error, after, loop, remove, pin } = to ? preview(steps, versions, from, to, n) : {};
+  const { change, error, after, loop, remove, pin } = to ? preview(steps, versions, from, to, n, workflowLoops) : {};
   const affected = after ? redone(steps, after, (x) => !!versions[x]?.length).map((s) => s.name) : [];
   return <dialog ref={dialog} className="connection-dialog" aria-labelledby="connection-title" onCancel={(e) => saving ? e.preventDefault() : close()}>
     <h2 id="connection-title">Connect from {from.name}</h2>
@@ -150,7 +153,7 @@ function ConnectionDialog({ pair, steps, versions, save, close }: Pick<Props, 's
       <option value="">Choose a step</option>
       {steps.filter((s) => s !== from).map((s) => <option key={s.id} value={s.id}>{s.name}{s.needs.includes(from.id) ? ' ✓' : s.feedback?.[from.id] !== undefined ? ' ↶' : ''}</option>)}
     </select>
-    {loop && to?.kind === 'agent' && <select className="inp" aria-label="Feedback version" disabled={saving} value={n} onChange={(e) => { setFailure(''); setChoice(Number(e.target.value)); }}>
+    {workflowLoops && loop && to?.kind === 'agent' && <select className="inp" aria-label="Feedback version" disabled={saving} value={n} onChange={(e) => { setFailure(''); setChoice(Number(e.target.value)); }}>
       {/* Isolate the date so its first number cannot join the version in RTL text. */}
       {history.toReversed().map((v) => <option key={v.n} value={v.n}>v{v.n} · {`\u2068${new Date(v.at).toLocaleString(dates())}\u2069`}{pin === v.n ? ' ✓' : ''}</option>)}
       <option value={0}>First pass without feedback</option>
