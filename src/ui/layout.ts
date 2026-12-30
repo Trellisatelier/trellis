@@ -132,3 +132,25 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
   }
   return { width: WIDTH, height, gap: (gapX / WIDTH) * 100, strands, nodes };
 }
+
+/** Spread return labels along both margins. The map reserves at least 116px
+ * per column, so nearby midpoints need room for about one column per label. */
+export function feedbackRoutes(steps: Step[], nodes: Node[], gap: number) {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const used: { x: number; y: number }[] = [];
+  const width = Math.min(32, gap * 0.8);
+  return steps.flatMap((step) => Object.entries(step.feedback ?? {}).map(([from, n]) => {
+    const a = byId.get(from)!, b = byId.get(step.id)!;
+    const mid = Math.max(width / 2, Math.min(100 - width / 2, (a.left + b.left) / 2));
+    const top = a.top + b.top >= 100;
+    const choices = [mid];
+    for (let i = 1; i * width < 100; i++) choices.push(mid + i * width, mid - i * width);
+    const slots = choices.filter((x) => x >= width / 2 && x <= 100 - width / 2);
+    const rows = top ? [5, 95, 21, 79] : [95, 5, 79, 21];
+    const label = rows.flatMap((y) => slots.map((x) => ({ x, y })))
+      .find(({ x, y }) => used.every((p) => y !== p.y || Math.abs(x - p.x) >= width - 0.01))
+      ?? { x: mid, y: 5 + 90 * (used.length / (used.length + 1)) };
+    used.push(label);
+    return { from, to: step.id, n, a, b, ...label };
+  }));
+}

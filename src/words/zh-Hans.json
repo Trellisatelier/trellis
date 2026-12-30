@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "已暂停访问。在 Mac 的「设备」中恢复访问，然后重新加载此页面。",
  "This device was removed. Add it again on the Mac to reconnect.": "这台设备已移除。要重新连接，请在 Mac 上重新添加。",
  "This device was removed.": "这台设备已移除。",
- "Enter a name for this device.": "请输入设备名称。"
+ "Enter a name for this device.": "请输入设备名称。",
+ "The text is unchanged.": "文本没有变化。",
+ "Preview limited to 3,000 lines per version.": "每个版本最多预览 3,000 行。",
+ "Undecided": "待定",
+ "Stop here": "到此为止",
+ "What did you learn?": "这一轮有什么收获？",
+ "What would you test next, and why?": "下一步想验证什么？为什么？",
+ "Saving a decision does not start or stop work.": "保存决定不会启动或停止任务。",
+ "Compare rounds": "比较轮次",
+ "Round notes": "本轮笔记",
+ "Earlier version": "较早版本",
+ "Review the remaining issues before deciding.": "请先查看剩余问题，再做决定。",
+ "The result repeated. What new evidence would change it?": "结果与之前相同。哪些新证据可能改变结果？",
+ "Check the project, version and note.": "请检查项目、版本和笔记。",
+ "This note changed elsewhere. Reopen History.": "笔记已在其他地方修改，请重新打开历史记录。"
 }

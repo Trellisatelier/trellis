@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Step } from '../src/shared/types.ts';
-import { both, scatter, spots, weave } from '../src/ui/layout.ts';
+import { both, feedbackRoutes, scatter, spots, weave } from '../src/ui/layout.ts';
 
 const step = (id: string, ...needs: string[]): Step => ({ id, name: id, file: `${id}.md`, kind: 'you', needs });
 const study = [step('question'), step('data'), step('sources', 'question'), step('plan', 'question', 'data', 'sources'), step('code', 'plan'), step('results', 'code', 'data'), step('findings', 'plan', 'results'), step('paper', 'sources', 'plan', 'findings'), step('slides', 'sources', 'plan', 'findings')];
@@ -70,5 +70,17 @@ test('deep workflows keep their column spacing and bend forward when moved', () 
       const xs = level(casing).flatMap(([a, b]) => [a, b]);
       assert.deepEqual(xs, xs.toSorted((a, b) => a - b), casing);
     }
+  }
+});
+
+test('nested return labels with the same midpoint do not cover one another', () => {
+  const steps = Array.from({ length: 12 }, (_, i) => step('s' + i, ...(i ? ['s' + (i - 1)] : [])));
+  for (let i = 0; i < 6; i++) steps[i]!.feedback = { ['s' + (11 - i)]: 1 };
+  const { nodes, gap } = weave(steps);
+  const labels = feedbackRoutes(steps, nodes, gap);
+  assert.equal(labels.length, 6);
+  for (const a of labels) {
+    assert.ok(a.x > 0 && a.x < 100 && a.y > 0 && a.y < 100);
+    for (const b of labels) if (a !== b && a.y === b.y) assert.ok(Math.abs(a.x - b.x) >= gap * 0.79);
   }
 });

@@ -204,8 +204,8 @@ export function connectedSteps(steps: readonly Step[], id: string | null | undef
   const target = steps.find((s) => s.id === id);
   if (!target) return related;
   related.add(target.id);
-  for (const n of target.needs) related.add(n);
-  for (const s of steps) if (s.needs.includes(target.id)) related.add(s.id);
+  for (const n of [...target.needs, ...Object.keys(target.feedback ?? {})]) related.add(n);
+  for (const s of steps) if (s.needs.includes(target.id) || Object.hasOwn(s.feedback ?? {}, target.id)) related.add(s.id);
   return related;
 }
 

@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "الوصول متوقف مؤقتًا. استأنف الوصول من قسم الأجهزة على جهاز Mac ثم أعد تحميل هذه الصفحة.",
  "This device was removed. Add it again on the Mac to reconnect.": "تمت إزالة هذا الجهاز. أضفه مجددًا على جهاز Mac لإعادة الاتصال.",
  "This device was removed.": "تمت إزالة هذا الجهاز.",
- "Enter a name for this device.": "أدخل اسمًا لهذا الجهاز."
+ "Enter a name for this device.": "أدخل اسمًا لهذا الجهاز.",
+ "The text is unchanged.": "لم يتغير النص.",
+ "Preview limited to 3,000 lines per version.": "تقتصر المعاينة على ٣٠٠٠ سطر لكل إصدار.",
+ "Undecided": "لم يُحسم بعد",
+ "Stop here": "التوقف هنا",
+ "What did you learn?": "ماذا تعلمت؟",
+ "What would you test next, and why?": "ما الذي تود اختباره لاحقًا ولماذا؟",
+ "Saving a decision does not start or stop work.": "حفظ القرار لا يبدأ العمل ولا يوقفه.",
+ "Compare rounds": "مقارنة الجولات",
+ "Round notes": "ملاحظات الجولة",
+ "Earlier version": "إصدار سابق",
+ "Review the remaining issues before deciding.": "راجع المشكلات المتبقية قبل اتخاذ القرار.",
+ "The result repeated. What new evidence would change it?": "تكررت النتيجة. ما الأدلة الجديدة التي قد تغيرها؟",
+ "Check the project, version and note.": "تحقق من المشروع والإصدار والملاحظة.",
+ "This note changed elsewhere. Reopen History.": "تغيرت هذه الملاحظة في مكان آخر. أعد فتح السجل."
 }

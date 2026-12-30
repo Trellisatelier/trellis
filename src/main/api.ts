@@ -53,7 +53,7 @@ const readSettings = (): Kept => { try { return JSON.parse(readFileSync(settings
 const keep = (x: Kept) => { const all = { ...readSettings(), ...x }; mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(settingsFile(), JSON.stringify(all)); };
 const remember = ({ folder, project: { id, name } }: Store, away: boolean) => keep({ ...(away ? {} : { last: folder }), recent: [{ id, folder, name }, ...(readSettings().recent ?? []).filter((r) => r.folder !== folder && (r.id !== id || existsSync(r.folder)))] }); // a project that moved is listed once, a copy twice
 const homeFolder = () => readSettings().home ?? process.env.TRELLIS_HOME ?? join(homedir(), 'Documents', 'Trellis');
-const SIZES = [1, 1.12, 1.25], QUIET = new Set(['read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
+const SIZES = [1, 1.12, 1.25], QUIET = new Set(['saveRoundNote', 'read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 const installMethodOf = () => {
   let resolved = process.execPath;
   try { resolved = realpathSync(process.execPath); } catch { /* ignore */ }
@@ -285,6 +285,7 @@ export function answer(window: () => BrowserWindow | undefined) {
       if (s.thinking) throw new Plain('The coordinator is still answering. Wait for it, or stop it first.'); s.reopen(id); say(s, words, id);
     },
     async putBack(id) { need().putBack(id); },
+    async saveRoundNote(project, note, previous) { need().saveRoundNote(project, note, previous); },
     async restore(id, n) { need().restore(id, n); },
     async read(id, which) { const s = need(); return which === 'newer' ? projects.peek(s, id) : which === 'draft' ? s.draft(id) : which === 'folder' ? ((f) => f.text ?? f.data.toString('utf8'))(provided(s.at(s.step(id)))) : s.read(id, which); },
     async pages(id, which) { return need().pages(id, which); },

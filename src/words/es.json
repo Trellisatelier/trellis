@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "Acceso en pausa. Reanuda el acceso en Dispositivos en la Mac y vuelve a cargar esta página.",
  "This device was removed. Add it again on the Mac to reconnect.": "Se eliminó este dispositivo. Para volver a conectarte, agrégalo de nuevo en la Mac.",
  "This device was removed.": "Se eliminó este dispositivo.",
- "Enter a name for this device.": "Ingresa un nombre para este dispositivo."
+ "Enter a name for this device.": "Ingresa un nombre para este dispositivo.",
+ "The text is unchanged.": "El texto no ha cambiado.",
+ "Preview limited to 3,000 lines per version.": "La vista previa muestra hasta 3000 líneas por versión.",
+ "Undecided": "Sin decidir",
+ "Stop here": "Terminar aquí",
+ "What did you learn?": "¿Qué aprendiste?",
+ "What would you test next, and why?": "¿Qué probarías después y por qué?",
+ "Saving a decision does not start or stop work.": "Guardar una decisión no inicia ni detiene el trabajo.",
+ "Compare rounds": "Comparar rondas",
+ "Round notes": "Notas de la ronda",
+ "Earlier version": "Versión anterior",
+ "Review the remaining issues before deciding.": "Revisa los problemas pendientes antes de decidir.",
+ "The result repeated. What new evidence would change it?": "El resultado se repitió. ¿Qué nuevas pruebas lo cambiarían?",
+ "Check the project, version and note.": "Revisa el proyecto, la versión y la nota.",
+ "This note changed elsewhere. Reopen History.": "Esta nota cambió en otro lugar. Vuelve a abrir el historial."
 }

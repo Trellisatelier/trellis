@@ -81,3 +81,37 @@ path.fl { stroke: var(--spark); stroke-width: 2.6; stroke-linecap: round; stroke
 .menu { position: fixed; z-index: 30; min-width: 230px; padding: 5px; border-radius: 10px; font: 14px/1.5 var(--ui); background: var(--card); color: var(--ink); border: 1px solid var(--line); box-shadow: 0 14px 40px -10px var(--shade); }
 .menu [role=menuitem] { display: block; width: 100%; padding: 7px 11px; border-radius: 6px; text-align: start; font-weight: 500; } .menu [role=menuitem]:is(:hover, :focus-visible):enabled { background: var(--hov); outline: none; } .menu [role=menuitem]:disabled { color: var(--low); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 5px 11px; } .menu form { display: grid; gap: 9px; padding: 6px; } .menu .row { justify-content: flex-end; }
+
+/* A separate handle leaves the node's hit area available for moving and opening it. */
+.step-port, .feedback-pin, .drop-ring {
+  position: absolute; transform: translate(-50%, -50%); border-radius: 99px;
+  background: var(--bg); border: 1px solid var(--ring); color: var(--ac);
+}
+.step-port {
+  z-index: 2; margin-left: 26px; width: 20px; height: 20px; padding: 0;
+  font-size: 17px; line-height: 1; text-align: center; font-weight: 600;
+  touch-action: none; cursor: crosshair; user-select: none;
+}
+.step-port:hover, .step-port:focus-visible, .feedback-pin:hover:enabled {
+  color: var(--onac); background: var(--ac); border-color: var(--ac);
+}
+.return-link, .return-link svg, .wv > svg.drawing-link {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
+  pointer-events: none; fill: none; animation: none;
+}
+.return-link path, .drawing-link path { vector-effect: non-scaling-stroke; stroke: var(--ac); stroke-width: 2; }
+.return-link path { stroke-dasharray: 5 5; opacity: .8; }
+.feedback-pin {
+  pointer-events: auto; z-index: 1; font-size: 12px; font-weight: 600;
+  padding: 2px 8px; white-space: nowrap; border-color: var(--ac);
+}
+.drop-ring { width: 10px; height: 10px; pointer-events: none; background: var(--ac); }
+.drop-ring.snap { width: 38px; height: 38px; background: none; border: 3px solid var(--ac); }
+.connection-dialog {
+  width: min(400px, 92vw); padding: 22px; border: 1px solid var(--line);
+  border-radius: 16px; background: var(--bg); color: var(--ink); overflow-wrap: anywhere;
+  box-shadow: 0 15px 70px #0003;
+}
+.connection-dialog[open] { display: grid; gap: 14px; }
+.connection-dialog::backdrop { background: #100f203e; }
+.connection-dialog .row { justify-content: flex-end; }

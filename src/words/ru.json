@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "Доступ приостановлен. Возобновите доступ в разделе «Устройства» на Mac, затем обновите страницу.",
  "This device was removed. Add it again on the Mac to reconnect.": "Устройство удалено. Чтобы подключиться снова, добавьте его на Mac ещё раз.",
  "This device was removed.": "Устройство удалено.",
- "Enter a name for this device.": "Введите имя устройства."
+ "Enter a name for this device.": "Введите имя устройства.",
+ "The text is unchanged.": "Текст не изменился.",
+ "Preview limited to 3,000 lines per version.": "Предпросмотр ограничен 3000 строками на версию.",
+ "Undecided": "Решение не принято",
+ "Stop here": "Остановиться здесь",
+ "What did you learn?": "Что удалось узнать?",
+ "What would you test next, and why?": "Что стоит проверить дальше и почему?",
+ "Saving a decision does not start or stop work.": "Сохранение решения не запускает и не останавливает работу.",
+ "Compare rounds": "Сравнить раунды",
+ "Round notes": "Заметки раунда",
+ "Earlier version": "Более ранняя версия",
+ "Review the remaining issues before deciding.": "Прежде чем принять решение, изучите оставшиеся проблемы.",
+ "The result repeated. What new evidence would change it?": "Результат повторился. Какие новые данные могли бы его изменить?",
+ "Check the project, version and note.": "Проверьте проект, версию и заметку.",
+ "This note changed elsewhere. Reopen History.": "Заметку изменили в другом месте. Снова откройте историю."
 }

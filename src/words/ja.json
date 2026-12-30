@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "アクセス一時停止中。Mac の「デバイス」でアクセスを再開してから、このページを再読み込みしてください。",
  "This device was removed. Add it again on the Mac to reconnect.": "このデバイスは削除されました。再接続するには Mac で追加し直してください。",
  "This device was removed.": "このデバイスは削除されました。",
- "Enter a name for this device.": "デバイス名を入力してください。"
+ "Enter a name for this device.": "デバイス名を入力してください。",
+ "The text is unchanged.": "テキストに変更はありません。",
+ "Preview limited to 3,000 lines per version.": "プレビューは各バージョンにつき最大 3,000 行です。",
+ "Undecided": "未定",
+ "Stop here": "ここで終了",
+ "What did you learn?": "何がわかりましたか？",
+ "What would you test next, and why?": "次に何を検証しますか？その理由は？",
+ "Saving a decision does not start or stop work.": "決定を保存しても作業は開始も停止もしません。",
+ "Compare rounds": "ラウンドを比較",
+ "Round notes": "ラウンドのメモ",
+ "Earlier version": "以前のバージョン",
+ "Review the remaining issues before deciding.": "決定する前に残りの問題を確認してください。",
+ "The result repeated. What new evidence would change it?": "結果は同じでした。どんな新しい証拠があれば結果が変わりますか？",
+ "Check the project, version and note.": "プロジェクト、バージョン、メモを確認してください。",
+ "This note changed elsewhere. Reopen History.": "このメモは別の場所で変更されました。履歴を開き直してください。"
 }

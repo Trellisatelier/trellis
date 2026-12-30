@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "已暫停存取。在 Mac 的「裝置」中恢復存取，然後重新載入此頁面。",
  "This device was removed. Add it again on the Mac to reconnect.": "已移除此裝置。若要重新連接，請在 Mac 上重新新增。",
  "This device was removed.": "已移除此裝置。",
- "Enter a name for this device.": "請輸入裝置名稱。"
+ "Enter a name for this device.": "請輸入裝置名稱。",
+ "The text is unchanged.": "文字沒有變更。",
+ "Preview limited to 3,000 lines per version.": "每個版本最多預覽 3,000 行。",
+ "Undecided": "待定",
+ "Stop here": "到此為止",
+ "What did you learn?": "這一輪有什麼收穫？",
+ "What would you test next, and why?": "接下來想驗證什麼？為什麼？",
+ "Saving a decision does not start or stop work.": "儲存決定不會啟動或停止工作。",
+ "Compare rounds": "比較輪次",
+ "Round notes": "本輪筆記",
+ "Earlier version": "較早版本",
+ "Review the remaining issues before deciding.": "請先查看剩餘問題，再做決定。",
+ "The result repeated. What new evidence would change it?": "結果與之前相同。哪些新證據可能改變結果？",
+ "Check the project, version and note.": "請檢查專案、版本和筆記。",
+ "This note changed elsewhere. Reopen History.": "筆記已在其他地方修改，請重新開啟歷程記錄。"
 }

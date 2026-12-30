@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "접근 일시 정지됨. Mac의 기기에서 접근을 재개한 다음 이 페이지를 새로 고치세요.",
  "This device was removed. Add it again on the Mac to reconnect.": "이 기기가 삭제되었습니다. 다시 연결하려면 Mac에서 다시 추가하세요.",
  "This device was removed.": "이 기기가 삭제되었습니다.",
- "Enter a name for this device.": "기기 이름을 입력하세요."
+ "Enter a name for this device.": "기기 이름을 입력하세요.",
+ "The text is unchanged.": "텍스트가 변경되지 않았습니다.",
+ "Preview limited to 3,000 lines per version.": "미리보기는 버전당 최대 3,000줄입니다.",
+ "Undecided": "미정",
+ "Stop here": "여기서 종료",
+ "What did you learn?": "무엇을 알게 되었나요?",
+ "What would you test next, and why?": "다음에 무엇을 검증하고 싶나요? 그 이유는 무엇인가요?",
+ "Saving a decision does not start or stop work.": "결정을 저장해도 작업이 시작되거나 중지되지 않습니다.",
+ "Compare rounds": "회차 비교",
+ "Round notes": "회차 메모",
+ "Earlier version": "이전 버전",
+ "Review the remaining issues before deciding.": "결정하기 전에 남은 문제를 검토하세요.",
+ "The result repeated. What new evidence would change it?": "결과가 반복되었습니다. 어떤 새로운 근거가 있으면 결과가 달라질까요?",
+ "Check the project, version and note.": "프로젝트, 버전 및 메모를 확인하세요.",
+ "This note changed elsewhere. Reopen History.": "다른 곳에서 이 메모가 변경되었습니다. 기록을 다시 여세요."
 }

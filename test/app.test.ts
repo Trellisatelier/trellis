@@ -776,3 +776,60 @@ test('devices: a phone is added with a code, works in its own project, and loses
   } finally { await phone?.close(); await w.close(); }
 });
 });
+
+test('dragging between ports changes inputs without moving steps, and a return line can wait for the first result', { timeout: 35_000 }, async () => {
+  const f = fakes({ turns: [] }), folder = join(folderFor('links'), 'Study'), data = folderFor('data'), s = make(folder);
+  s.change([{ do: 'add', id: 'review', set: step({ name: 'Review', needs: ['report'] }) }]);
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ last: folder }));
+  const w = await launch({ ...f.env, TRELLIS_DATA: data });
+  const link = async (from: string, to: string) => {
+    await w.settle();
+    const src = `[data-port="${from}"]`, dst = `[data-node-id="${to}"]`;
+    const [dx, dy] = await w.run(`const rect=s=>document.querySelector(s).getBoundingClientRect(),a=rect('${src}'),b=rect('${dst}');return [b.x+b.width/2-a.x-a.width/2,b.y+b.height/2-a.y-a.height/2]`);
+    await w.drag(src, dx, dy);
+    await w.until(`document.querySelector('.connection-dialog[open] select')?.value === '${to}'`);
+  };
+  try {
+    await w.project();
+    await link('question', 'review'); await w.click('Connect steps');
+    await w.until(`document.querySelector('.st[data-from="question"][data-to="review"]')`);
+    await link('question', 'review'); await w.click('Disconnect');
+    await w.until(`!document.querySelector('.st[data-from="question"][data-to="review"]')`);
+    await link('review', 'report'); await w.click('Save feedback');
+    await w.until(`document.querySelector('.feedback-pin')`);
+    const saved = JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8'));
+    assert.equal(saved.places, undefined);
+    assert.deepEqual(saved.steps[1].feedback, { review: 0 });
+    assert.deepEqual(saved.steps[2].needs, ['report']);
+    assert.deepEqual(w.problems, []);
+  } finally { await w.close(); }
+});
+
+test('History compares saved results and keeps a decision when the step is reopened', { timeout: 35_000 }, async () => {
+  const f = fakes({ turns: [] }), folder = join(folderFor('rounds'), 'Study'), data = folderFor('data'), s = make(folder);
+  for (const text of ['A short trial.', 'A longer trial.']) {
+    const a = s.begin('report');
+    writeFileSync(join(s.attemptDir(a), s.step('report').file), text);
+    s.update(a, { state: 'ready', sha: sha(text) });
+    s.approve('report', a.sha!);
+  }
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ last: folder }));
+  const w = await launch({ ...f.env, TRELLIS_DATA: data });
+  const compare = async () => {
+    await w.until(`document.querySelector('.nd[data-node-id="report"]') && !document.querySelector('.sheet')`);
+    await w.click('Open Report'); await w.until(`document.querySelector('.sheet')`);
+    await w.click('History'); await w.until(`document.querySelector('.round-toggle')`);
+    await w.click('Compare rounds'); await w.until(`document.querySelector('.rounds .diff ins')?.textContent.includes('longer')`);
+  };
+  try {
+    await w.project(); await compare();
+    await w.type('.reflection textarea', 'Try a second sample.');
+    await w.run(`const e=document.querySelector('.reflection select');e.value='continue';e.dispatchEvent(new Event('change',{bubbles:true}))`);
+    await w.run(`document.querySelector('.reflection button.k').click()`);
+    await w.until(`document.querySelector('.reflection button.k')?.innerText === 'Saved'`);
+    await w.click('Close'); await compare();
+    assert.equal(await w.run(`return document.querySelector('.reflection textarea').value`), 'Try a second sample.');
+    assert.equal(await w.run(`return document.querySelector('.reflection select').value`), 'continue');
+    assert.deepEqual(w.problems, []);
+  } finally { await w.close(); }
+});

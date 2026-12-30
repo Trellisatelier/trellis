@@ -276,3 +276,68 @@ test('preview positions follow the final id when a removed step reserved the nam
   assert.equal(s.project.steps.at(-1)?.id, 'report-2');
   assert.deepEqual(s.project.places?.at, { 'report-2': point });
 });
+
+test('feedback snapshots advance explicitly, survive reopening, and keep the first pass runnable', () => {
+  let s = make();
+  s.change([{ do: 'add', id: 'a', set: step({ name: 'Review', needs: ['report'] }) }]);
+  const pin = (n: number) => s.change([{ do: 'change', id: 'report', set: { feedback: { review: n } } }]);
+  const approve = (id: string, text: string) => s.approve(id, drafted(s, text, [], id));
+  assert.throws(() => pin(1), /saved version/);
+  assert.throws(() => s.change([{ do: 'change', id: 'report', set: { needs: ['question', 'review'] } }]), /circle/);
+  pin(0);
+  approve('report', 'First report');
+  assert.deepEqual(s.current('report')!.from, { question: 1 });
+  approve('review', 'Check attendance.');
+  assert.equal(s.state('report'), 'accepted');
+  pin(1);
+  assert.equal(s.state('report'), 'out-of-date');
+  assert.equal(s.state('review'), 'out-of-date');
+  const draft = drafted(s, 'Second report');
+  const a = s.project.attempts.report!;
+  assert.match(s.told(a).goal!, /Review.md \(version 1\)/);
+  assert.equal(readFileSync(join(s.attemptDir(a), 'Review.md'), 'utf8'), 'Check attendance.');
+  s.approve('report', draft);
+  approve('review', 'Check the time period.');
+  s = Store.open(s.folder);
+  assert.equal(s.state('report'), 'accepted');
+  assert.equal(s.state('review'), 'accepted');
+  assert.deepEqual(s.current('report')!.feedback, ['review']);
+  assert.equal(s.current('report')!.from.review, 1);
+  assert.deepEqual(s.inputs(s.step('report')), { question: 1, review: 1 });
+  pin(2);
+  approve('report', 'Third report');
+  assert.equal(s.current('report')!.from.review, 2);
+  assert.equal(s.versions('report')[1]!.from.review, 1);
+  assert.equal(s.read('review', 1), 'Check attendance.');
+  assert.equal(s.state('review'), 'out-of-date');
+  s.change([{ do: 'remove', id: 'review' }]);
+  assert.equal(s.step('report').feedback, undefined);
+  assert.equal(Store.open(s.folder).current('report')!.from.review, 2);
+});
+
+test('feedback rejects self, duplicate, missing and invalid versions without changing the plan', () => {
+  const s = make(), before = structuredClone(s.project.steps);
+  for (const [id, n] of Object.entries({ report: 0, question: 1, unknown: 0 })) {
+    const feedback = { [id]: n };
+    assert.throws(() => s.change([{ do: 'change', id: 'report', set: { feedback } }]), /another source/);
+  }
+  assert.deepEqual(s.project.steps, before);
+  s.change([{ do: 'add', id: 'a', set: step({ name: 'Review', needs: ['report'] }) }]);
+  for (const review of [-1, 0.2, 2]) assert.throws(() => s.change([{ do: 'change', id: 'report', set: { feedback: { review } } }]), /saved version/);
+  s.begin('report');
+  assert.throws(() => s.change([{ do: 'change', id: 'report', set: { feedback: { review: 0 } } }]), /running/);
+});
+
+test('feedback drawn on a proposal follows new ids through rename and approval', () => {
+  const s = make();
+  const m = s.tell({ who: 'coordinator', text: 'Review it', plan: { state: 'open', changes: [
+    { do: 'add', id: 'a', set: step({ name: 'Explore', needs: ['report'] }) },
+    { do: 'add', id: 'b', set: step({ name: 'Review', needs: ['a'] }) },
+  ] } });
+  s.amend(m.id, [{ do: 'change', id: 'explore', set: { feedback: { review: 0 } } }]);
+  s.amend(m.id, [{ do: 'change', id: 'review', set: { name: 'Assess' } }]);
+  assert.equal(s.project.steps.length, 2);
+  s.decide(m.id, true);
+  assert.deepEqual(s.step('explore').feedback, { assess: 0 });
+  assert.deepEqual(s.step('assess').needs, ['explore']);
+});

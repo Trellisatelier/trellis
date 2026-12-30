@@ -2253,5 +2253,19 @@
  "Access paused. Resume access in Devices on the Mac, then reload this page.": "Đã tạm dừng truy cập. Cho phép truy cập lại trong mục Thiết bị trên máy Mac rồi tải lại trang này.",
  "This device was removed. Add it again on the Mac to reconnect.": "Thiết bị này đã bị xóa. Hãy thêm lại trên máy Mac để kết nối lại.",
  "This device was removed.": "Thiết bị này đã bị xóa.",
- "Enter a name for this device.": "Nhập tên cho thiết bị này."
+ "Enter a name for this device.": "Nhập tên cho thiết bị này.",
+ "The text is unchanged.": "Văn bản không thay đổi.",
+ "Preview limited to 3,000 lines per version.": "Bản xem trước giới hạn 3.000 dòng mỗi phiên bản.",
+ "Undecided": "Chưa quyết định",
+ "Stop here": "Dừng tại đây",
+ "What did you learn?": "Bạn đã học được gì?",
+ "What would you test next, and why?": "Tiếp theo bạn sẽ kiểm tra gì và vì sao?",
+ "Saving a decision does not start or stop work.": "Lưu quyết định không bắt đầu hay dừng công việc.",
+ "Compare rounds": "So sánh các vòng",
+ "Round notes": "Ghi chú của vòng",
+ "Earlier version": "Phiên bản trước",
+ "Review the remaining issues before deciding.": "Hãy xem xét các vấn đề còn lại trước khi quyết định.",
+ "The result repeated. What new evidence would change it?": "Kết quả lặp lại. Bằng chứng mới nào sẽ thay đổi kết quả?",
+ "Check the project, version and note.": "Kiểm tra dự án, phiên bản và ghi chú.",
+ "This note changed elsewhere. Reopen History.": "Ghi chú này đã thay đổi ở nơi khác. Hãy mở lại lịch sử."
 }

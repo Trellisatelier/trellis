@@ -1,0 +1,23 @@
+.rounds { margin-bottom: 18px; border-block: 1px solid var(--line); overflow-wrap: anywhere; }
+.round-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; font-weight: 650; padding: 11px 0; color: var(--ac); }
+.round-toggle:focus-visible { outline-offset: -2px; }
+.round-body, .reflection { display: grid; gap: 12px; padding-bottom: 16px; }
+.round-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 10px; align-items: center; }
+.round-pair select.inp, .reflection select.inp { font-size: 14px; }
+.round-inputs .b { white-space: normal; max-width: 100%; }
+.round-inputs .b[aria-pressed=true] { color: var(--ac); border-color: var(--ac); background: var(--tint); }
+.round-inputs .b:disabled { opacity: .85; color: var(--mut); }
+.round-inputs .b span { font-weight: 400; margin-inline-start: 4px; }
+.round-checks { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr)); gap: 16px; }
+.round-checks section { font-size: 13.5px; }
+.round-checks p { margin: 4px 0; }
+.round-issue { color: var(--warn); border-inline-start: 2px solid currentColor; padding-inline-start: 8px; }
+.round-body .diff { margin: 0; max-height: 36vh; overflow: auto; }
+.round-add { color: var(--ok); }
+.round-remove { color: var(--bad); }
+.reflection { padding: 12px 0 0; border-top: 1px solid var(--line); gap: 8px; }
+.reflection textarea.inp { resize: vertical; display: block; margin-top: 6px; font: inherit; }
+.reflection .row > label { margin-inline-end: auto; }
+.reflection select.inp { width: auto; }
+.reflection .g { font-size: 13px; }
+.round-past { white-space: pre-wrap; font-size: 13.5px; }

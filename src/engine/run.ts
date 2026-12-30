@@ -1,7 +1,7 @@
 // Runs steps: the worker writes, code and the checker check, and then it waits for the person.
 // What the person started continues from step to step, and stops wherever a decision is needed.
 import { randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentOf, form, type Agent, type Agents, type Job } from '../agents/agent.ts';
 import { isPdf, isPicture, isSlideDeck, isTex, type Attempt, type Choice, type Given, type Provider, type Result, type RevisionTarget, type Section, type Step } from '../shared/types.ts';
@@ -73,7 +73,7 @@ Correct these problems${asText ? '' : ' in the file'}. Keep what was right. This
 }
 
 /** What a step was given. An analysis also brings its numbers and figures. */
-export const given = (store: Store, s: Step, from: Record<string, number>): Source[] => s.needs.filter((n) => from[n]).map((n) => {
+export const given = (store: Store, s: Step, from: Record<string, number>): Source[] => [...new Set([...s.needs, ...Object.keys(s.feedback ?? {})])].filter((n) => from[n]).map((n) => {
   const x = store.step(n), files = x.runs ? store.made(n, from[n]!) : {}, r = files['results.json'] && JSON.parse(files['results.json'].toString('utf8')) as Results;
   const deck = isSlideDeck(s.file);
   return { file: x.file, text: store.read(n, from[n]), ...(isPicture(x.file) ? { figures: [{ file: `figures/${n}-${from[n]}${x.file.slice(x.file.lastIndexOf('.')).toLowerCase()}`, was: `${n}${x.file.slice(x.file.lastIndexOf('.')).toLowerCase()}`, caption: `the picture “${x.name}”, which the person provided. You cannot see it, so say only what the files say about it`, data: store.pages(n, from[n]!)! }] } : {}), ...(x.finds ? { list: true } : {}), ...(r ? { values: r.values, figures: r.figures.map((f) => ({ file: deck ? `${f.name}.png` : `figures/${n}-${from[n]}-${f.name}.pdf`, was: deck ? `${n}-${f.name}.png` : `${n}-${f.name}.pdf`, caption: f.caption, data: (deck ? files[`${f.name}.png`] ?? files[`${f.name}.pdf`] : files[`${f.name}.pdf`])! })).filter((f) => !!f.data) } : {}) };
@@ -83,14 +83,14 @@ export const given = (store: Store, s: Step, from: Record<string, number>): Sour
 export const renewed = (tex: string, from: Record<string, number>) => Object.entries(from).sort(([a], [b]) => b.length - a.length).reduce((t, [n, v]) => t.replace(new RegExp(`(?<=\\\\includegraphics\\s*(?:\\[[^\\]]*\\]\\s*)?\\{\\s*)(?:figures/)?${n}(?:-\\d+)?(?=-[a-z]|\\.(?:png|jpe?g)\\s*\\})`, 'gi'), `figures/${n}-${v}`), tex);
 
 /** The files a program can open, under the names it sees. */
-const raw = (store: Store, from: Record<string, number>) => Object.entries(from).flatMap(([n, v]) => { const x = store.step(n); return x.codes ? [] : [{ name: textName(x.file), data: readFileSync(isPdf(x.file) || isPicture(x.file) ? store.textPath(x, v) : store.versionPath(x, v)) }]; });
+const raw = (store: Store, from: Record<string, number>) => Object.entries(from).flatMap(([n, v]) => { const x = store.step(n); return x.codes ? [] : [{ name: textName(x.file), data: store.inputData(n, v, isPdf(x.file) || isPicture(x.file)) }]; });
 /** What an approved program was written from belongs to it wherever it runs, also what the step that runs it does not open itself. */
 const withCode = (store: Store, s: Step, from: Record<string, number>) => { const c = store.codeOf(s), v = c && store.versions(c.id)[(from[c.id] ?? 0) - 1]; return { code: v && c, from: { ...Object.fromEntries(Object.entries(v?.from ?? {}).filter(([n]) => store.project.steps.some((x) => x.id === n))), ...from } }; };
 
 /** The approved program of a step, the files it opens, and the order that says exactly what is to be run. */
 function toRun(store: Store, id: string) {
   const x = store.step(id), user = x.codes ? store.project.steps.find((y) => y.runs && y.needs.includes(id) && y.needs.every((n) => store.current(n))) : undefined, s = user ?? x, c = x.codes ? x : store.codeOf(s); if (!c || !store.ready(c.id)) throw new Plain('Approve the program first.');
-  const files = raw(store, s === c ? store.current(c.id)!.from : withCode(store, s, Object.fromEntries(s.needs.map((n) => [n, store.current(n)!.n]))).from), text = store.read(c.id), program = readCode(text);
+  const files = raw(store, s === c ? store.current(c.id)!.from : withCode(store, s, store.inputs(s)).from), text = store.read(c.id), program = readCode(text);
   return { step: s, code: c, files, text, ...program, order: orderOf(s.id, { file: c.file, text }, files, program.hands) };
 }
 /** Everything the approved program needs on another computer, by file name. It runs there without Trellis. */

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Connections } from './Connections.tsx';
 import { Menu, type Entry } from './Menu.tsx';
-import { origin, type Places, type Project, type ProjectView, type Step, type StepState } from '../shared/types.ts';
+import { origin, type Change, type Places, type Project, type ProjectView, type Step, type StepState } from '../shared/types.ts';
 import { draftHistory, modelsOf, notices } from '../shared/plan.ts';
 import { both, scatter, weave } from './layout.ts';
 import { connectedSteps, LOOK, nodeBadge, phoneSteps, WORDS } from './review.ts';
@@ -28,6 +29,7 @@ type Props = {
   band?: boolean;
   onOpen?: (id: string) => void;
   /** Where the person put the steps. */ places?: Places | undefined;
+  onConnect?: (change: Change) => Promise<void>;
   /** Steps can be dragged. Resolves once the new places are in the project. */ onMove?: ((places: Places | null) => Promise<unknown>) | undefined;
   /** What a right click offers, on a step or beside them (null). */ menu?: ((id: string | null, home?: Home) => Entry[]) | undefined;
 };
@@ -36,7 +38,7 @@ export type Home = { one?: (() => void) | undefined; all?: (() => void) | undefi
 /** Everywhere on the map, but never so near its side that the name is lost. */
 const spot = (x: number, y: number) => ({ x: Math.min(0.97, Math.max(0.03, x)), y: Math.min(1, Math.max(0, y)) });
 
-export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, menu }: Props) {
+export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, onConnect, menu }: Props) {
   const [asked, setAsked] = useState<{ x: number; y: number; id: string | null; items: Entry[] } | null>(null), shut = useCallback(() => setAsked(null), []);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [trial, setTrial] = useState<Places | null>(null), drag = useRef<{ x: number; y: number; from: Places; wide: number; tall: number; to?: Places } | null>(null), dragged = useRef(false), wvRef = useRef<HTMLDivElement>(null), kept = trial ?? places;
@@ -142,6 +144,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
             </g>
           ))}
         </svg>
+        {!band && <Connections key={JSON.stringify(after.map((s) => [s.id, s.name, s.needs, s.feedback]))} steps={after} nodes={w.nodes} gap={w.gap} versions={versions ?? {}} save={onConnect} />}
         {w.nodes.map((n) => {
           const s = step(n.id), st = states[n.id]!;
           const hist = versions && attempts ? draftHistory({ versions, attempts, tries }, n.id) : null;
@@ -165,7 +168,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
       </div>
       {!band && legendModels.size > 0 && <div className="weave-legend" aria-label="Graph legend">
         <div className="row">{[...legendModels.values()].map((m) => <span key={m.name} className="leg-item"><i className="dot" style={{ background: m.color }} />{m.name}</span>)}</div>
-        <span className="g leg-note">Taller bars connect more inputs</span>
+        <span className="g leg-note">{onConnect && after.length > 1 ? 'Drag + to connect steps' : 'Taller bars connect more inputs'}</span>
       </div>}
     </div>
   );
@@ -191,7 +194,7 @@ export function StepList({ phone, view, onOpen }: { phone?: boolean; view: Proje
               <tr key={s.id}>
                 <td><i className="dot" style={{ background: colorOf(s) }} /> <b>{s.name}</b>{ver && <small className="g"> v{ver.n}</small>}</td>
                 <td><span className={`st-badge ${badgeKind}`}>{hist ? hist.summary : label}</span>{warn && <small className="warn"> · {warn.says}</small>}</td>
-                {!phone && <><td className="g">{s.needs.length ? s.needs.map(stepName).join(', ') : s.kind === 'you' ? 'Provided input' : 'None'}</td>
+                {!phone && <><td className="g">{s.needs.length ? [...s.needs.map(stepName), ...Object.entries(s.feedback ?? {}).map(([x, n]) => `↶ ${stepName(x)} ${n ? 'v' + n : '—'}`)].join(', ') : s.kind === 'you' ? 'Provided input' : 'None'}</td>
                 <td className="g">{s.kind === 'you' ? 'You' : modelsOf(s).map((m) => m.name).join(' / ')}</td></>}
                 <td><button className="b sm" aria-label={`Open ${s.name}`} onClick={() => onOpen(s.id)}>Open</button></td>
               </tr>

@@ -1,5 +1,6 @@
-import { Activity, useCallback, useEffect, useState } from 'react';
-import { acceptedExceptions, flagBreakdown, forYou, leftToYou, modelsOf, need, notices, progress, usualOf, warningStepsText } from '../shared/plan.ts';
+import type { RoundDrafts } from './Rounds.tsx';
+import { Activity, useCallback, useEffect, useMemo, useState } from 'react';
+import { previewProject, acceptedExceptions, flagBreakdown, forYou, leftToYou, modelsOf, need, notices, progress, usualOf, warningStepsText } from '../shared/plan.ts';
 import type { AgentInfo, Card, Change, Choice, FlagCounts, ProjectView, Provider, Signing, Start, Step, StepSettings, Talk, Usual } from '../shared/types.ts';
 import { AllProjects, Bring, projectRowSummary } from './All.tsx';
 import { app, away as elsewhere, place, plain } from './bridge.ts';
@@ -73,6 +74,8 @@ export function App() {
   const phone = usePhone();
   const [was] = useState(back); // the page started again in another language
   const [start, setStart] = useState<Start | null>(null), [agents, setAgents] = useState<AgentInfo[]>([]), [view, setView] = useState<ProjectView | null>(null), [page, setPage] = useState<'project' | 'new' | 'settings' | 'all'>('new'), [all, setAll] = useState<Card[]>([]), [talks, setTalks] = useState<Talk>({ chat: [], thinking: null }), [question, setQuestion] = useState(was?.question ?? ''), [kept, setKept] = useState<Partial<Usual>>({}), [fresh0, setFresh0] = useState(0), [open, setOpen] = useState<Open>(null), [preview, setPreview] = useState<Step[] | null>(null), [ripple, setRipple] = useState<string | null>(null), [error, setError] = useState(''), [opening, setOpening] = useState(!was), [signing, setSigning] = useState<Signing | null>(null);
+  // Keep pending notes across sheet and tab changes, only in this open project.
+  const roundDrafts = useMemo<RoundDrafts>(() => new Map(), [view?.folder, view?.project.id]);
   const [drafts, setDrafts] = useState<Record<string, string>>(() => was?.drafts ?? {});
   const [beforeSettings, setBeforeSettings] = useState<'project' | 'new' | 'all'>('project');
   const [chosenView, setViewMode] = useState<'weave' | 'list'>();
@@ -107,7 +110,16 @@ export function App() {
   }, [begin]);
   // files may have been changed in another program while the window was in the background
   useEffect(() => { const look = () => void app.look().then((v) => v && setView(v)).catch((e) => setError(plain(e))); window.addEventListener('focus', look); return () => window.removeEventListener('focus', look); }, []);
-  const act = useCallback(async (f: () => Promise<unknown>) => { setError(''); try { await f(); const v = await app.look(); if (v) setView(v); return true; } catch (e) { setError(plain(e)); return false; } }, []);
+  const applyAndRefresh = useCallback(async (f: () => Promise<unknown>) => {
+    setError('');
+    await f();
+    const v = await app.look();
+    if (v) setView(v);
+  }, []);
+  const act = useCallback(async (f: () => Promise<unknown>) => {
+    try { await applyAndRefresh(f); return true; }
+    catch (e) { setError(plain(e)); return false; }
+  }, [applyAndRefresh]);
   const [more, setMore] = useState<{ x: number; y: number } | null>(null), shut = useCallback(() => setMore(null), []);
 
   const persistCurrent = useCallback((nextOpen: Open, folder?: string, steps?: Step[]) => {
@@ -223,7 +235,7 @@ export function App() {
     : plan && plan === last && (fresh || !p!.steps.some((s) => s.kind === 'agent')) ? { text: gaveBack ? `${gaveBack.by} left the plan to you. ${gaveBack.why}` : last.text, actions: [{ label: 'Not now', go: () => void act(() => app.decide(plan.id, 'no')) }, { label: 'See the details', go: talk }, { label: 'Approve and start', go: () => void act(() => app.decide(plan.id, 'start')), main: true }] }
     : { text: fresh ? last.who === 'app' ? said(last.text) : last.text : facts.text, actions: [...(plan ? [{ label: 'See the proposed plan', go: talk }] : []), ...(fresh && shown && !facts.actions.some((a) => a.is === 'read') ? [{ label: `Open ${shown.name}`, go: () => openStep(shown.id) }] : []), ...facts.actions] };
   const next = plan ? outcome(view!, plan.plan!.changes).steps : null, isNew = !!id && !!next?.some((s) => s.id === id) && !p!.steps.some((s) => s.id === id), proposed = !open || open.kind === 'talk' || isNew ? next : null,
-    shape: ProjectView | null = view && next && proposed ? { ...view, project: { ...view.project, steps: next }, states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
+    shape: ProjectView | null = view && next && proposed ? { ...view, project: previewProject(view.project, next), states: { ...Object.fromEntries(next.map((s) => [s.id, 'waiting' as const])), ...view.states } } : view, change = (c: Change[]) => (isNew ? app.amend(plan!.id, c) : app.change(c)), drawn = preview ?? proposed, asked = p?.chat.findLast((m) => m.who === 'you');
   const previewPlaces = proposed ? plan?.plan?.places : undefined;
   const adding: Entry[] = [{ label: 'Add a step', go: () => show({ kind: 'add' }) }, ...(all.length > 1 ? [{ label: 'Bring in a result', go: () => show({ kind: 'bring' }) }] : [])];
   const rest: Entry[] = [...(elsewhere ? adding : []), { label: 'Project folder', go: () => show({ kind: 'files' }) }, { label: 'Activity log', go: () => show({ kind: 'activity' }) }];
@@ -324,7 +336,7 @@ export function App() {
     return next;
   });
   const sheet = view && open && (id && !shape!.project.steps.some((s) => s.id === id) ? null
-    : open.kind === 'step' ? <Sheet key={id} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
+    : open.kind === 'step' ? <Sheet key={id} roundDrafts={roundDrafts} phone={phone} onTalk={() => show({ kind: 'talk', step: open.id })} at={open.tab} initialHow={open.how} initialSlide={open.slide} initialScroll={open.scroll} jumpToFlag={open.jumpToFlag} fromNotices={open.fromNotices} onBackToNotices={() => show({ kind: 'notices' })} onStateChange={onSheetState} remove={open.remove} view={shape!} agents={agents} change={change} proposed={isNew} id={id!} act={act} onPreview={setPreview} onRipple={setRipple} onOpen={openStep} onEdit={() => show({ kind: 'edit', id: id! })} onUse={() => show({ kind: 'add', using: id! })} onMakeEditableSlides={usual ? () => { const cur = shape!.project.steps.find((s) => s.id === id); if (cur) openSlideAlternative(cur, 'slides'); } : undefined} onClose={close} />
     : open.kind === 'notices' ? <Notices view={view} onOpen={openFromNotices} onClose={close} />
     : open.kind === 'activity' ? <ActivityLog view={view} onClose={close} />
     : open.kind === 'pilot' ? <Pilot view={view} by={agreed} act={act} onOpen={openStep} onClose={close} />
@@ -415,7 +427,9 @@ export function App() {
           </div>
         </div>}
         {listView ? !phone && listView
-          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave key={view.folder} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu} onMove={phone || sheet || preview ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={p.versions} attempts={p.attempts} tries={p.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
+          : (!sheet || (!phone && showMiniWeave)) && <div id={sheet ? 'mini-weave-panel' : undefined} className={sheet ? 'band-panel' : 'map-host'}><Weave key={JSON.stringify([view.folder, proposed && plan?.id])} places={previewPlaces === undefined ? p.places : previewPlaces ?? undefined} menu={preview ? undefined : menu}
+            onConnect={sheet || preview ? undefined : (c) => applyAndRefresh(() => proposed ? app.amend(plan!.id, [c]) : app.change([c]))}
+            onMove={phone || sheet || preview ? undefined : (x) => act(() => app.arrange(x, proposed ? plan!.id : undefined))} steps={drawn ?? p.steps} before={drawn ? p.steps : undefined} states={shape!.states} outside={view.outside} queued={view.queued} versions={shape!.project.versions} attempts={shape!.project.attempts} tries={shape!.project.tries} decided={p.steps.filter((s) => ['needs-you', 'your-turn'].includes(view.states[s.id]!) && !forYou(view, s.id)).map((s) => s.id)} busy={Object.fromEntries(Object.values(p.attempts).map((a) => [a.step, active(a).map((d) => d.name).join(', ')]))} offers={view.offers} ripple={ripple} selected={id} band={!!sheet} onOpen={(x) => show(x === id ? null : { kind: 'step', id: x })} /></div>}
         {sheet}
         {phone && sheet && (dock || !conversation) ? (error && <p className="err lost" role="alert">{error}</p>) :
         <footer className={sheet ? 'foot solo' : 'foot'}>
