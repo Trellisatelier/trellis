@@ -73,12 +73,31 @@ test('deep workflows keep their column spacing and bend forward when moved', () 
   }
 });
 
+test('feedback follows the five threads around both bends, with the label on the horizontal return', () => {
+  const steps = [step('q'), { ...step('a', 'q'), feedback: { b: 0 } }, step('b', 'a')];
+  const moved = (x: number) => scatter(steps, { h: 300, at: { q: { x: 0.1, y: 0.3 }, a: { x, y: 0.5 }, b: { x: 0.03, y: 0.8 } } });
+  for (const w of [weave(steps), moved(0.97), moved(0.03)]) {
+    const route = feedbackRoutes(steps, w)[0]!;
+    assert.equal(route.threads.length, w.strands[0]!.threads.length);
+    assert.equal(route.casing, route.threads[2]);
+    for (const d of route.threads) {
+      const runs = level(d);
+      assert.equal(runs.length, 3);
+      assert.deepEqual(runs.map(([a, b]) => Math.sign(b - a)), [route.dir, -route.dir, route.dir]);
+    }
+    const [a, b, y] = level(route.casing)[1]!;
+    assert.ok(Math.abs(y - route.y * w.height / 100) <= 0.051);
+    assert.ok(Math.min(a, b) <= route.x * w.width / 100 && route.x * w.width / 100 <= Math.max(a, b));
+  }
+});
+
 test('nested return labels with the same midpoint do not cover one another', () => {
   const steps = Array.from({ length: 12 }, (_, i) => step('s' + i, ...(i ? ['s' + (i - 1)] : [])));
   for (let i = 0; i < 6; i++) steps[i]!.feedback = { ['s' + (11 - i)]: 1 };
-  const { nodes, gap } = weave(steps);
-  const labels = feedbackRoutes(steps, nodes, gap);
+  const w = weave(steps), { gap } = w;
+  const labels = feedbackRoutes(steps, w);
   assert.equal(labels.length, 6);
+  assert.equal(new Set(labels.map((p) => p.y)).size, 6);
   for (const a of labels) {
     assert.ok(a.x > 0 && a.x < 100 && a.y > 0 && a.y < 100);
     for (const b of labels) if (a !== b && a.y === b.y) assert.ok(Math.abs(a.x - b.x) >= gap * 0.79);

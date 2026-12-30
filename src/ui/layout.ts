@@ -6,12 +6,35 @@ export type Strand = { from: string; to: string; threads: string[]; casing: stri
 export type Node = { id: string; left: number; top: number; stretch: number; delay: number; /** Room for its name, in percent, where the person put it. */ room?: number };
 export type Weave = { width: number; height: number; /** Room for one column, in percent. */ gap: number; strands: Strand[]; nodes: Node[] };
 
-const WIDTH = 1400, ROW = 125, PORT = 17, BEND = 190;
+const WIDTH = 1400, ROW = 125, PORT = 17, BEND = 190, THREAD_GAP = 3.1;
 const columnWidth = (cols: number) => cols ? Math.min(1220 / cols, 560) : WIDTH;
 /** Leave room for a bend even when the workflow has many narrow columns. */
 function bend(a: number, b: number): [number, number] {
   const inset = (b - a) * 0.3;
   return [Math.max(a + Math.min(50, inset), b - 52 - BEND), b - Math.min(52, inset)];
+}
+
+function bundle(thread: (offset: number) => string) {
+  const threads = [-2, -1, 0, 1, 2].map((j) => thread(j * THREAD_GAP));
+  return { threads, casing: threads[2]! };
+}
+
+type Point = { x: number; y: number };
+/** Reverse the thread order on the horizontal return so the strands stay parallel around both turns. */
+function returnThread(a: Point, b: Point, lane: number, offset: number, dir = 1, spread = 1, labelX = (a.x + b.x) / 2) {
+  const n = (v: number) => v.toFixed(1);
+  const start = a.y + offset, mid = lane - offset, end = b.y + offset;
+  const r = a.x + dir * Math.max(24, (labelX - a.x) * dir);
+  const l = b.x - dir * Math.max(24, (b.x - labelX) * dir);
+  // Cap the center bend first so even at the edge the outer threads have room.
+  // A symmetric cubic reaches 75% of its control-point distance at the turn.
+  const turn = (y: number, room: number) => {
+    const radius = Math.min(82, Math.abs(y - lane) * spread / 2, room - 2 * THREAD_GAP);
+    return Math.max(0, radius + Math.sign(y - lane) * offset) / 0.75;
+  };
+  const p = r + dir * turn(a.y, dir > 0 ? WIDTH - r : r);
+  const q = l - dir * turn(b.y, dir > 0 ? l : WIDTH - l);
+  return `M${n(a.x)} ${n(start)}H${n(r)}C${n(p)} ${n(start)} ${n(p)} ${n(mid)} ${n(r)} ${n(mid)}H${n(l)}C${n(q)} ${n(mid)} ${n(q)} ${n(end)} ${n(l)} ${n(end)}H${n(b.x)}`;
 }
 
 /** Columns that several projects share, so that their items line up. */
@@ -72,7 +95,7 @@ export function weave(steps: Step[], below = false, grid?: Grid): Weave {
         for (const [c, to] of bends) { const [p, q] = gap(c), m = ((p + q) / 2).toFixed(0), n = to === y ? t : -t; d += `H${p.toFixed(0)}C${m} ${(y + t).toFixed(1)} ${m} ${(to + n).toFixed(1)} ${q.toFixed(0)} ${(to + n).toFixed(1)}`; y = to; t = n; }
         return `${d}H${X(me.col).toFixed(0)}`;
       };
-      strands.push({ from: w.from, to: s.id, threads: [-2, -1, 0, 1, 2].map((j) => thread(j * 3.1)), casing: thread(0), length: Math.round((X(me.col) - x0 + Math.abs(Y(me.lane) - y0) + w.turns.length * ROW) * 1.9) });
+      strands.push({ from: w.from, to: s.id, ...bundle(thread), length: Math.round((X(me.col) - x0 + Math.abs(Y(me.lane) - y0) + w.turns.length * ROW) * 1.9) });
     });
     nodes.push({ id: s.id, left: (X(me.col) / WIDTH) * 100, top: (Y(me.lane) / height) * 100, stretch: (Math.max(0, ways.length - 1) * PORT / height) * 100, delay: me.col * 0.16 });
   }
@@ -116,16 +139,14 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
   }).sort((m, n) => m.y - n.y || m.a.x - n.a.x) }));
   for (const { s, me, ways } of routes) {
     ways.forEach((w, i) => {
-      const to = me.y + (i - (ways.length - 1) / 2) * PORT, turn = (a: number, b: number) => Math.min(110, Math.abs(a - b) * 0.67), n = (v: number) => v.toFixed(1);
+      const to = me.y + (i - (ways.length - 1) / 2) * PORT, n = (v: number) => v.toFixed(1);
       const thread = (o: number) => {
+        if (!w.ahead) return returnThread(w.a, { x: me.x, y: to }, w.back, o);
         let y = w.a.y, t = o, d = `M${n(w.a.x)} ${n(y + t)}`;
-        if (!w.ahead) { // it turns around, runs back between the steps, and turns again, with its threads side by side
-          const r = w.a.x + 24, l = me.x - 24, m = w.back - t, e = to + t, p = turn(y + t, m), q = turn(m, e); return `${d}H${n(r)}C${n(r + p)} ${n(y + t)} ${n(r + p)} ${n(m)} ${n(r)} ${n(m)}H${n(l)}C${n(l - q)} ${n(m)} ${n(l - q)} ${n(e)} ${n(l)} ${n(e)}H${n(me.x)}`;
-        }
         for (const b of [...w.bends, { after: w.after, x: me.x, y: to }]) { const [p, q] = bend(b.after, b.x), m = (p + q) / 2, u = Math.abs(b.y - y) < 0.05 ? t : -t; d += `H${n(p)}C${n(m)} ${n(y + t)} ${n(m)} ${n(b.y + u)} ${n(q)} ${n(b.y + u)}`; y = b.y; t = u; }
         return `${d}H${n(me.x)}`;
       };
-      strands.push({ from: w.from, to: s.id, threads: [-2, -1, 0, 1, 2].map((j) => thread(j * 3.1)), casing: thread(0), length: Math.round((Math.abs(me.x - w.a.x) + Math.abs(to - w.a.y) + 300 + (w.ahead ? 0 : 2 * Math.abs(w.back - w.a.y)) + w.bends.length * 2 * ROW) * 2.4) });
+      strands.push({ from: w.from, to: s.id, ...bundle(thread), length: Math.round((Math.abs(me.x - w.a.x) + Math.abs(to - w.a.y) + 300 + (w.ahead ? 0 : 2 * Math.abs(w.back - w.a.y)) + w.bends.length * 2 * ROW) * 2.4) });
     });
     const left = (me.x / WIDTH) * 100, beside = dots.filter((p) => p !== me && Math.abs(p.y - me.y) < height * (below ? 0.25 : 0.09)).map((p) => (Math.abs(p.x - me.x) / WIDTH) * 100);
     nodes.push({ id: s.id, left, top: (me.y / height) * 100, stretch: ((2 * me.half) / height) * 100, delay: left / 60, room: Math.max(7, Math.min(40, 2 * Math.min(left, 100 - left) + 4, ...beside)) });
@@ -133,24 +154,35 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
   return { width: WIDTH, height, gap: (gapX / WIDTH) * 100, strands, nodes };
 }
 
-/** Spread return labels along both margins. The map reserves at least 116px
- * per column, so nearby midpoints need room for about one column per label. */
-export function feedbackRoutes(steps: Step[], nodes: Node[], gap: number) {
+/** Keep overlapping feedback paths in separate lanes, with their labels on the straight section. */
+export function feedbackRoutes(steps: Step[], { nodes, gap, height }: Weave) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const used: { x: number; y: number }[] = [];
+  const used: { left: number; right: number; x: number; y: number }[] = [];
   const width = Math.min(32, gap * 0.8);
+  const point = (p: Node) => ({ x: p.left * WIDTH / 100, y: p.top * height / 100 });
+  // Leave more room around step names when a short graph stretches across the window.
+  const spread = Math.max(1, Math.min(2, gap / 14, 2 * ROW / height));
   return steps.flatMap((step) => Object.entries(step.feedback ?? {}).map(([from, n]) => {
     const a = byId.get(from)!, b = byId.get(step.id)!;
     const mid = Math.max(width / 2, Math.min(100 - width / 2, (a.left + b.left) / 2));
-    const top = a.top + b.top >= 100;
+    const left = Math.min(a.left, b.left, mid - width / 2), right = Math.max(a.left, b.left, mid + width / 2);
+    const nearby = nodes.filter((p) => p.left >= left && p.left <= right);
+    const rows = [5, 95, 18, 82, 31, 69, 44, 56].map((y) => a.top + b.top >= 100 ? y : 100 - y);
+    const clearance = (y: number) => Math.min(...nearby.map((p) => Math.abs(y - p.top) - p.stretch / 2));
+    const free = (y: number) => used.every((p) => y !== p.y || left >= p.right || right <= p.left);
+    const lane = rows.find((y) => free(y) && clearance(y) >= 18);
+    // On crowded maps share a lane only after trying separate rows.
     const choices = [mid];
     for (let i = 1; i * width < 100; i++) choices.push(mid + i * width, mid - i * width);
-    const slots = choices.filter((x) => x >= width / 2 && x <= 100 - width / 2);
-    const rows = top ? [5, 95, 21, 79] : [95, 5, 79, 21];
-    const label = rows.flatMap((y) => slots.map((x) => ({ x, y })))
+    const slots = choices.filter((x) => x >= left + width / 2 && x <= right - width / 2);
+    const label = lane !== undefined ? { x: mid, y: lane } : rows.sort((a, b) => clearance(b) - clearance(a))
+      .flatMap((y) => slots.map((x) => ({ x, y })))
       .find(({ x, y }) => used.every((p) => y !== p.y || Math.abs(x - p.x) >= width - 0.01))
       ?? { x: mid, y: 5 + 90 * (used.length / (used.length + 1)) };
-    used.push(label);
-    return { from, to: step.id, n, a, b, ...label };
+    used.push({ left, right, ...label });
+    const dir = a.left >= b.left ? 1 : -1;
+    const start = point(a), end = point(b);
+    const paths = bundle((o) => returnThread(start, end, label.y * height / 100, o, dir, spread, label.x * WIDTH / 100));
+    return { from, to: step.id, n, dir, ...paths, ...label };
   }));
 }

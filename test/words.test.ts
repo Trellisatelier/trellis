@@ -25,6 +25,16 @@ test('every language has the words of the window, with every gap in its place', 
   }
 });
 
+test('all connection, feedback and graph zoom controls are available in every language', () => {
+  const files = ['Connections', 'GraphZoom'].map((name) => join(import.meta.dirname, '../src/ui', name + '.tsx'));
+  const keys = new Set(files.flatMap((file) => translate(readFileSync(file, 'utf8'), file).keys));
+  for (const key of texts()) if (/feedback|^Choose a (source step|destination for)|^(Connect|Done)$/i.test(key)) keys.add(key);
+  for (const tag of Object.keys(LANGUAGES)) if (tag !== 'en') {
+    const words = load(tag);
+    assert.deepEqual([...keys].filter((key) => !words[key]), [], tag);
+  }
+});
+
 test('JSX HTML entities such as &amp; are decoded into plain characters during translation', () => {
   const { code, keys } = translate('const a = <h1 title="Approved by &amp; reason">Warnings &amp; exceptions</h1>;', 'a.tsx');
   assert.deepEqual(keys, ['Approved by & reason', 'Warnings & exceptions']);

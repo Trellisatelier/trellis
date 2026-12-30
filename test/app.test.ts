@@ -740,6 +740,10 @@ test('devices: a phone is added with a code, works in its own project, and loses
     await p.project(); await fits('144-phone-project'); assert.ok(!(await p.run(`return [...document.querySelectorAll('button')].filter(b=>b.checkVisibility()).map(b=>b.innerText+b.ariaLabel).join()`)).match(/Open a project|Speak/));
     // work started on the phone is seen at the computer, and approved on the phone
     assert.equal(await p.run(`return document.querySelector('.view-toggle [aria-pressed=true]').innerText`), 'List');
+    await p.click('Weave'); await p.click('Connect'); await fits('144-phone-connect');
+    await p.click('Report'); await p.click('Question');
+    await p.until(`document.querySelector('.connection-dialog[open] .err')`);
+    await p.click('Cancel'); await p.click('Done'); await p.click('List');
     await p.click('Generate draft');
     await p.until(`document.querySelector('.step-list tr:first-child .st-badge.ask')`, 15000);
     await w.click('Did attendance'); await w.until(`document.querySelector('.nd.ask')`);
@@ -785,9 +789,17 @@ test('dragging between ports changes inputs without moving steps, and a return l
   const link = async (from: string, to: string) => {
     await w.settle();
     const src = `[data-port="${from}"]`, dst = `[data-node-id="${to}"]`;
+    await w.hover(`[data-node-id="${from}"]`);
+    await w.hover(src);
+    await w.until(`getComputedStyle(document.querySelector('${src}')).opacity === '1'`);
     const [dx, dy] = await w.run(`const rect=s=>document.querySelector(s).getBoundingClientRect(),a=rect('${src}'),b=rect('${dst}');return [b.x+b.width/2-a.x-a.width/2,b.y+b.height/2-a.y-a.height/2]`);
     await w.drag(src, dx, dy);
     await w.until(`document.querySelector('.connection-dialog[open] select')?.value === '${to}'`);
+  };
+  const select = async (label: string, value: string) => {
+    const selector = `.connection-dialog[open] select[aria-label="${label}"]`;
+    await w.until(`document.querySelector('${selector}')`);
+    await w.run(`const s=document.querySelector('${selector}');s.value='${value}';s.dispatchEvent(new Event('change',{bubbles:true}))`);
   };
   try {
     await w.project();
@@ -800,6 +812,78 @@ test('dragging between ports changes inputs without moving steps, and a return l
     const saved = JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8'));
     assert.equal(saved.places, undefined);
     assert.deepEqual(saved.steps[1].feedback, { review: 0 });
+    assert.deepEqual(saved.steps[2].needs, ['report']);
+    await link('report', 'review');
+    assert.match(await w.run(`return document.querySelector('.connection-dialog .err').innerText`), /Connect another input to Review/);
+    assert.equal(await w.run(`return document.querySelector('.connection-dialog .k').disabled`), true);
+    await w.click('Cancel');
+    await w.clickThread('.return-link .link-hit', 0.3);
+    await w.until(`document.querySelector('.connection-dialog[open] select[aria-label="Feedback version"]')`);
+    await w.click('Cancel');
+    await w.run(`document.querySelector('.feedback-pin').click()`);
+    await select('Feedback version', '-1');
+    await w.click('Disconnect');
+    await w.until(`!document.querySelector('.feedback-pin')`);
+    const disconnected = JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8'));
+    assert.equal(disconnected.steps[1].feedback, undefined);
+    assert.deepEqual(disconnected.steps[2].needs, ['report']);
+
+    // Give Review another input, then disconnect the two agent steps via the list.
+    await w.click('Connect from Question');
+    await select('Destination step', 'review');
+    await w.click('Connect steps');
+    await w.until(`document.querySelector('.st[data-from="question"][data-to="review"]')`);
+    await w.click('Connect from Report');
+    await select('Destination step', 'review');
+    await w.click('Disconnect');
+    await w.until(`!document.querySelector('.st[data-from="report"][data-to="review"]')`);
+    const changed = JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8'));
+    assert.deepEqual(changed.steps[2].needs, ['question']);
+    assert.deepEqual(changed.steps[1].needs, ['question']);
+    assert.deepEqual(w.problems, []);
+  } finally { await w.close(); }
+});
+
+test('Weave reveals a centered handle, supports two-step selection and confirms thread removal', { timeout: 35_000 }, async () => {
+  const f = fakes({ turns: [] }), folder = join(folderFor('connect'), 'Study'), data = folderFor('data');
+  const s = make(folder, [], {}, 'Do later school start times improve attendance?');
+  s.change([{ do: 'add', id: 'review', set: step({ name: 'Review', needs: ['report'] }) }]);
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ last: folder }));
+  const w = await launch({ ...f.env, TRELLIS_DATA: data });
+  const node = (id: string) => `[data-node-id="${id}"]`;
+  const tap = (sel: string) => w.drag(sel, 0, 0);
+  const thread = '.link-hit[data-from="question"][data-to="review"]';
+  try {
+    await w.project();
+    await w.hover('.goalrow h1'); await w.settle();
+    assert.ok(await w.run(`return [...document.querySelectorAll('.step-port')].every(b=>getComputedStyle(b).opacity==='0' && getComputedStyle(b).pointerEvents==='none')`));
+    for (const scale of [1, 1.25, 2]) {
+      await w.resize(850, 760, scale); await w.settle();
+      assert.ok(await w.run(`return document.querySelector('.ttl .ib').getBoundingClientRect().right < document.querySelector('.view-toggle').getBoundingClientRect().left`));
+      await w.hover(node('report')); await w.settle();
+      assert.ok(await w.run(`const b=document.querySelector('[data-port=report]'),center=e=>{const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]};const [x,y]=center(b);return getComputedStyle(b).opacity==='1' && ['path','circle'].every(s=>{const [a,c]=center(b.querySelector(s));return Math.hypot(x-a,y-c)<.01})`));
+    }
+    await w.hover('.goalrow h1');
+    await w.run(`document.querySelector('[data-node-id=report]').focus()`);
+    await w.key('Tab'); await w.settle();
+    assert.equal(await w.run(`return document.activeElement.dataset.port`), 'report');
+    await w.key('Enter'); await w.until(`document.querySelector('.connection-dialog[open]')`);
+    await w.click('Cancel');
+    await tap('.connect-mode'); await tap(node('question'));
+    await w.until(`document.querySelector('[data-node-id=review][data-link=target]')`);
+    assert.equal(await w.run(`return document.querySelector('[data-node-id=report]').dataset.link`), undefined);
+    await tap(node('review')); await w.click('Connect steps');
+    await w.until(`document.querySelector('${thread}')`);
+    await tap(node('report')); await w.key('Escape');
+    await w.until(`document.querySelector('.connect-mode[aria-pressed=false]')`);
+    await w.settle(); await w.clickThread(thread);
+    await w.until(`document.querySelector('.connection-dialog[open] .k')?.innerText==='Disconnect'`);
+    await w.click('Cancel');
+    assert.ok(await w.run(`return !!document.querySelector('${thread}')`));
+    await w.clickThread(thread); await w.click('Disconnect');
+    await w.until(`!document.querySelector('${thread}')`);
+    const saved = JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8'));
+    assert.equal(saved.places, undefined);
     assert.deepEqual(saved.steps[2].needs, ['report']);
     assert.deepEqual(w.problems, []);
   } finally { await w.close(); }
@@ -830,6 +914,82 @@ test('History compares saved results and keeps a decision when the step is reope
     await w.click('Close'); await compare();
     assert.equal(await w.run(`return document.querySelector('.reflection textarea').value`), 'Try a second sample.');
     assert.equal(await w.run(`return document.querySelector('.reflection select').value`), 'continue');
+    assert.deepEqual(w.problems, []);
+  } finally { await w.close(); }
+});
+
+test('graph zoom keeps the workflow editable, anchors the pointer, and leaves the toolbar at normal size', { timeout: 35_000 }, async () => {
+  const f = fakes({ turns: [] }), folder = join(folderFor('zoom'), 'Study'), data = folderFor('data'), s = make(folder);
+  s.change([{ do: 'add', id: 'review', set: step({ name: 'Review', needs: ['report'] }) },
+    { do: 'change', id: 'report', set: { feedback: { review: 0 } } }]);
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ last: folder }));
+  const w = await launch({ ...f.env, TRELLIS_DATA: data });
+  const at = async () => w.run(`const box=s=>document.querySelector(s).getBoundingClientRect(),r=box('[data-node-id=report]');
+    return { x:r.x+r.width/2,y:r.y+r.height/2,node:r.width,toolbar:box('.graph-zoom').width,level:document.querySelector('.zoom-level').innerText }`);
+  const shortcut = (key: string) => w.run(`const e=document.querySelector('.zoom-level');e.focus();e.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(key)},bubbles:true}))`);
+  try {
+    await w.project(); await w.settle();
+    const start = await at();
+    await w.click('Zoom out');
+    assert.ok((await at()).node < start.node);
+    await shortcut('0');
+    assert.equal((await at()).level, '100%');
+    await w.click('Zoom in'); await w.click('Zoom in'); await shortcut('+');
+    const large = await at();
+    assert.equal(large.level, '150%');
+    assert.equal(large.toolbar, start.toolbar);
+    assert.equal(large.node, start.node * 1.5);
+    assert.ok(Math.abs(large.x - start.x) <= 2);
+    await w.run(`document.querySelector('.wv').dispatchEvent(new WheelEvent('wheel',{bubbles:true,cancelable:true,ctrlKey:true,deltaY:-100,clientX:${large.x},clientY:${large.y}}))`);
+    const wheel = await at();
+    assert.ok(wheel.node > large.node);
+    assert.ok(Math.hypot(wheel.x - large.x, wheel.y - large.y) < 2);
+    await w.run(`document.querySelector('.map').scrollTop=75`);
+    await w.drag('.map', -65, -45);
+    const panned = await at();
+    assert.ok(Math.abs(panned.x - wheel.x + 65) < 2);
+    await w.settle();
+    await w.click('Open Report'); await w.until(`document.querySelector('.sheet')`);
+    await w.key('Escape'); await w.until(`document.querySelector('.zoom-level')`); await w.settle();
+    const restored = await at();
+    assert.equal(restored.level, panned.level);
+    assert.ok(Math.hypot(restored.x - panned.x, restored.y - panned.y) < 2);
+    await w.click('List'); await w.until(`document.querySelector('.step-list')`);
+    await w.click('Weave'); await w.until(`document.querySelector('.zoom-level')`); await w.settle();
+    assert.equal((await at()).level, panned.level);
+    await w.click('Fit graph to view');
+    assert.equal((await at()).level, '100%');
+    assert.equal(JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8')).places, undefined);
+    await w.click('Zoom in'); await w.click('Zoom in');
+    await w.clickThread('.return-link .link-hit', 0.3);
+    await w.until(`document.querySelector('.connection-dialog[open]')`);
+    assert.equal(await w.run(`return document.querySelector('.connection-dialog').getBoundingClientRect().width`), 400);
+    await w.click('Cancel');
+    const before = await at();
+    await w.drag('[data-node-id=report]', -65, 45); await w.until(`!document.querySelector('.map.moving')`); await w.settle();
+    const moved = await at();
+    assert.ok(Math.hypot(moved.x - before.x + 65, moved.y - before.y - 45) < 2);
+    await w.click('Reset zoom');
+    assert.equal((await at()).node, start.node);
+    assert.deepEqual(w.problems, []);
+  } finally { await w.close(); }
+});
+
+test('fit graph brings a long workflow into view without changing the project', { timeout: 25_000 }, async () => {
+  const f = fakes({ turns: [] }), folder = join(folderFor('wide'), 'Study'), data = folderFor('data'), s = make(folder);
+  s.change(Array.from({ length: 13 }, (_, i) => ({ do: 'add', id: 'n' + i, set: step({ name: 'Step ' + i, needs: [i ? 'n' + (i - 1) : 'report'] }) })));
+  writeFileSync(join(data, 'settings.json'), JSON.stringify({ last: folder }));
+  const w = await launch({ ...f.env, TRELLIS_DATA: data });
+  const overflow = `const m=document.querySelector('.map');return m.scrollWidth-m.clientWidth`;
+  try {
+    await w.project(); await w.settle();
+    assert.ok(await w.run(overflow) > 0);
+    await w.click('Fit graph to view');
+    assert.equal(await w.run(overflow), 0);
+    assert.ok(await w.run(`return [...document.querySelectorAll('.nd')].every(e=>{const r=e.getBoundingClientRect();return r.left>=0 && r.right<=innerWidth})`));
+    await w.click('Reset zoom');
+    assert.ok(await w.run(overflow) > 0);
+    assert.equal(JSON.parse(readFileSync(join(folder, '.trellis/project.json'), 'utf8')).places, undefined);
     assert.deepEqual(w.problems, []);
   } finally { await w.close(); }
 });

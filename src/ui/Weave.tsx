@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Connections } from './Connections.tsx';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useGraphZoom, type GraphPosition } from './GraphZoom.tsx';
+import { useConnections, type ConnectMode } from './Connections.tsx';
 import { Menu, type Entry } from './Menu.tsx';
 import { origin, type Change, type Places, type Project, type ProjectView, type Step, type StepState } from '../shared/types.ts';
 import { draftHistory, modelsOf, notices } from '../shared/plan.ts';
@@ -29,6 +30,8 @@ type Props = {
   band?: boolean;
   onOpen?: (id: string) => void;
   /** Where the person put the steps. */ places?: Places | undefined;
+  graphPosition?: React.RefObject<GraphPosition | null>;
+  connectMode?: ConnectMode;
   onConnect?: (change: Change) => Promise<void>;
   /** Steps can be dragged. Resolves once the new places are in the project. */ onMove?: ((places: Places | null) => Promise<unknown>) | undefined;
   /** What a right click offers, on a step or beside them (null). */ menu?: ((id: string | null, home?: Home) => Entry[]) | undefined;
@@ -38,7 +41,7 @@ export type Home = { one?: (() => void) | undefined; all?: (() => void) | undefi
 /** Everywhere on the map, but never so near its side that the name is lost. */
 const spot = (x: number, y: number) => ({ x: Math.min(0.97, Math.max(0.03, x)), y: Math.min(1, Math.max(0, y)) });
 
-export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, onConnect, menu }: Props) {
+export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, onConnect, graphPosition, connectMode, menu }: Props) {
   const [asked, setAsked] = useState<{ x: number; y: number; id: string | null; items: Entry[] } | null>(null), shut = useCallback(() => setAsked(null), []);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [trial, setTrial] = useState<Places | null>(null), drag = useRef<{ x: number; y: number; from: Places; wide: number; tall: number; to?: Places } | null>(null), dragged = useRef(false), wvRef = useRef<HTMLDivElement>(null), kept = trial ?? places;
@@ -50,8 +53,13 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   const spread = new Set(ripple ? [ripple] : []); if (ripple) for (const s of steps) if (s.kind === 'agent' && s.needs.some((n) => spread.has(n))) spread.add(s.id);
   const many = kept ? !!kept.many : w.height > 400, whole = !band && !before && steps.length > 1 && steps.every((s) => states[s.id] === 'accepted');
 
+  const zoomable = !band && !!onOpen;
+  const zoom = useGraphZoom(zoomable, graphPosition);
+  const editable = !band && !!onConnect && after.length > 1;
+  const links = useConnections({ steps: after, layout: w, versions: versions ?? {}, save: editable ? onConnect : undefined, mode: connectMode });
+
   // Highlight focused, hovered, or selected path while gently de-emphasizing unrelated strands/nodes.
-  const activeId = selected ?? focusId;
+  const activeId = links.source || connectMode ? null : selected ?? focusId;
   const related = connectedSteps(steps, activeId);
   const strandHi = (from: string, to: string) => !!activeId && (from === activeId || to === activeId);
   const strandDim = (from: string, to: string) => !!activeId && related.size > 0 && !strandHi(from, to);
@@ -88,17 +96,16 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   const put = (to: Places | null) => { setTrial(to); void onMove!(to).then(() => setTrial(null)); }, stop = () => { drag.current = null; setTrial(null); };
   /** Where everything stands in the window now, so that nothing else moves when the first step is moved. */
   const measure = (node: HTMLElement) => {
-    const wv = node.parentElement!, map = wv.parentElement!, css = getComputedStyle(map), box = map.getBoundingClientRect(), r = wv.getBoundingClientRect(), top = box.top + parseFloat(css.paddingTop);
+    const wv = node.parentElement!, map = wv.parentElement!, css = getComputedStyle(map), box = map.getBoundingClientRect(), r = wv.getBoundingClientRect(), scale = box.height / map.offsetHeight, top = box.top + parseFloat(css.paddingTop) * scale;
     if (kept) return { wide: r.width, tall: r.height, from: { ...kept, at: Object.fromEntries(w.nodes.map((n) => [n.id, spot(n.left / 100, n.top / 100)])) } };
-    // The legend and horizontal scrollbar take space outside the drawing area.
-    const tall = map.clientHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom) - (wv.nextElementSibling?.getBoundingClientRect().height ?? 0);
+    const tall = box.height - (parseFloat(css.paddingTop) + parseFloat(css.paddingBottom)) * scale;
     return { wide: r.width, tall, from: { h: Math.min(10_000, Math.max(50, (tall * w.height) / r.height)), ...(many ? { many: true as const } : {}), at: Object.fromEntries(w.nodes.map((n) => [n.id, spot(n.left / 100, (r.top + (n.top / 100) * r.height - top) / tall)])) } };
   };
   const shift = (from: Places, id: string, dx: number, dy: number): Places => { const p = from.at[id]!; return { ...from, at: { ...from.at, [id]: spot(p.x + dx, p.y + dy) } }; };
   /** The place Trellis would give a step, in the same measure. Once every step is there, nothing is kept. */
   const home = (node: HTMLElement | null, id: string): Home => {
     if (!kept) return {}; const all = () => put(null); if (!node) return { all };
-    const { from, tall } = measure(node), own = weave(steps), high = Math.min(tall, (own.height / 125) * 280), usual = Object.fromEntries(own.nodes.map((n) => [n.id, spot(n.left / 100, ((tall - high) / 2 + (n.top / 100) * high) / tall)])), there = (x: string) => Math.hypot(from.at[x]!.x - usual[x]!.x, from.at[x]!.y - usual[x]!.y) < 0.004;
+    const { from, tall } = measure(node), own = weave(steps), high = Math.min(tall, (own.height / 125) * 280 * zoom.scale), usual = Object.fromEntries(own.nodes.map((n) => [n.id, spot(n.left / 100, ((tall - high) / 2 + (n.top / 100) * high) / tall)])), there = (x: string) => Math.hypot(from.at[x]!.x - usual[x]!.x, from.at[x]!.y - usual[x]!.y) < 0.004;
     return { all, one: there(id) ? undefined : () => put(steps.every((s) => s.id === id || there(s.id)) ? null : { ...from, at: { ...from.at, [id]: usual[id]! } }) };
   };
   const ask = (e: React.SyntheticEvent<HTMLElement>, x: number, y: number, id: string | null) => { e.preventDefault(); e.stopPropagation(); if (drag.current) stop(); setAsked({ x, y, id, items: menu!(id, onMove && home(id ? e.currentTarget : null, id ?? '')) }); };
@@ -126,10 +133,13 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
       onPointerUp: () => { const to = drag.current?.to; drag.current = null; if (to) put(to); }, onPointerCancel: stop,
     }),
   });
-  return (
-    <div className={`map${trial ? ' moving' : ''}${band ? ' band' : ''}${many ? ' many' : ''}${whole ? ' whole' : ''}`} role="region" aria-label="Project pipeline graph" onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, null))}>
-      {asked && <Menu x={asked.x} y={asked.y} name={asked.id ? step(asked.id).name : 'Steps'} items={asked.items} onClose={shut} />}
-      <div ref={wvRef} className="wv" style={{ '--g': w.gap, '--lanes': w.height / 125, ...(band || kept ? {} : { maxHeight: (w.height / 125) * 280 }) } as React.CSSProperties}>
+  const legend = !band && (zoomable || legendModels.size > 0) && <div className="weave-legend" aria-label="Graph legend">
+    <div className="row">{[...legendModels.values()].map((m) => <span key={m.name} className="leg-item"><i className="dot" style={{ background: m.color }} />{m.name}</span>)}</div>
+    {!editable && <span className="g leg-note">Taller bars connect more inputs</span>}
+    {zoom.controls}
+  </div>;
+  const drawing = (
+      <div ref={wvRef} className="wv" data-editable={editable || undefined} data-connecting={!!connectMode || undefined} style={{ '--g': w.gap, '--lanes': w.height / 125, ...(band || kept ? {} : { maxHeight: (w.height / 125) * 280 }) } as React.CSSProperties}>
         <svg viewBox={`0 0 ${w.width} ${w.height}`} preserveAspectRatio="none" fill="none" aria-hidden="true">
           {bySource.map(([fromId, group]) => (
             <g key={fromId} className="src-grp">
@@ -143,8 +153,12 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
               ))}
             </g>
           ))}
+          {editable && w.strands.map(({ from, to, casing }) => used(after, from, to) &&
+            <path key={from + ':' + to} className="link-hit" data-from={from} data-to={to} d={casing} onClick={() => links.open({ from, to })}>
+              <title>{step(from).name} → {step(to).name}</title>
+            </path>)}
         </svg>
-        {!band && <Connections key={JSON.stringify(after.map((s) => [s.id, s.name, s.needs, s.feedback]))} steps={after} nodes={w.nodes} gap={w.gap} versions={versions ?? {}} save={onConnect} />}
+        {!band && links.overlay}
         {w.nodes.map((n) => {
           const s = step(n.id), st = states[n.id]!;
           const hist = versions && attempts ? draftHistory({ versions, attempts, tries }, n.id) : null;
@@ -158,19 +172,45 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
             : s.ideas || (s.reviewers?.length ?? 0) > 1 ? `${modelsOf(s).length} models`
             : multiForProvider ? s.worker!.name : '';
           return (
-            <button key={n.id} data-node-id={n.id} className={`nd ${look}${selected === n.id ? ' sel' : ''}${nodeHi(n.id) ? ' hi' : ''}${nodeDim(n.id) ? ' dim' : ''}${turned(n.id)}`} {...hold(n.id)} onMouseEnter={() => setFocusId(n.id)} onMouseLeave={() => setFocusId((cur) => (cur === n.id ? null : cur))} onFocus={() => setFocusId(n.id)} onBlur={() => setFocusId((cur) => (cur === n.id ? null : cur))} onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, n.id))} onClick={() => { if (!dragged.current) onOpen?.(n.id); dragged.current = false; }} disabled={!onOpen || !known[n.id]} aria-label={`Open ${s.name} (${sub ? `${label}, ${sub}` : label})`} aria-keyshortcuts={onMove ? 'ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+F10' : 'ArrowLeft ArrowRight Home End'}
-              style={{ left: `${n.left}%`, top: `${n.top}%`, '--s': `${n.stretch}%`, '--d': `${n.delay}s`, ...(n.room ? { '--g': n.room } : {}), '--e': Math.min(n.left, 100 - n.left), '--c': colorOf(s) } as React.CSSProperties}>
-              <i /><b>{s.name}</b>
-              <span><em className={`st-badge ${badgeKind}`}>{label}</em>{sub && <small>{sub}</small>}</span>
-            </button>
+            <Fragment key={n.id}>
+              <button data-node-id={n.id}
+                data-link={links.source === n.id ? 'source' : links.targets.has(n.id) ? 'target' : undefined}
+                aria-pressed={connectMode ? links.source === n.id : undefined}
+                className={`nd ${look}${selected === n.id ? ' sel' : ''}${nodeHi(n.id) ? ' hi' : ''}${nodeDim(n.id) ? ' dim' : ''}${turned(n.id)}`} {...hold(n.id)}
+                onMouseEnter={() => setFocusId(n.id)} onMouseLeave={() => setFocusId((cur) => (cur === n.id ? null : cur))}
+                onFocus={() => setFocusId(n.id)} onBlur={() => setFocusId((cur) => (cur === n.id ? null : cur))}
+                onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, n.id))}
+                onClick={() => {
+                  if (connectMode) links.pick(n.id);
+                  else if (!dragged.current) onOpen?.(n.id);
+                  dragged.current = false;
+                }}
+                disabled={!onOpen || !known[n.id] || (!!connectMode && !after.some((x) => x.id === n.id))}
+                aria-label={connectMode ? s.name : `Open ${s.name} (${sub ? `${label}, ${sub}` : label})`}
+                aria-keyshortcuts={onMove ? 'ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+F10' : 'ArrowLeft ArrowRight Home End'}
+                style={{ left: `${n.left}%`, top: `${n.top}%`, '--s': `${n.stretch}%`, '--d': `${n.delay}s`, ...(n.room ? { '--g': n.room } : {}), '--e': Math.min(n.left, 100 - n.left), '--c': colorOf(s) } as React.CSSProperties}>
+                <i /><b>{s.name}</b>
+                <span><em className={`st-badge ${badgeKind}`}>{label}</em>{sub && <small>{sub}</small>}</span>
+              </button>
+              {links.port(n, s)}
+            </Fragment>
           );
         })}
       </div>
-      {!band && legendModels.size > 0 && <div className="weave-legend" aria-label="Graph legend">
-        <div className="row">{[...legendModels.values()].map((m) => <span key={m.name} className="leg-item"><i className="dot" style={{ background: m.color }} />{m.name}</span>)}</div>
-        <span className="g leg-note">{onConnect && after.length > 1 ? 'Drag + to connect steps' : 'Taller bars connect more inputs'}</span>
-      </div>}
-    </div>
+  );
+  return (
+    <>
+      <div ref={zoom.viewport} onKeyDown={zoom.key} className={`map${zoomable ? ' zoomable' : ''}${trial ? ' moving' : ''}${band ? ' band' : ''}${many ? ' many' : ''}${whole ? ' whole' : ''}`} role="region" aria-label="Project pipeline graph" onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, null))}>
+        {asked && <Menu x={asked.x} y={asked.y} name={asked.id ? step(asked.id).name : 'Steps'} items={asked.items} onClose={shut} />}
+        {zoomable ? (
+          <div ref={zoom.canvas} {...zoom.background} className="map-canvas" data-enlarged={zoom.scale > 1 || undefined} data-editable={editable || undefined} style={{ '--g': w.gap, zoom: zoom.scale } as React.CSSProperties}>
+            {drawing}
+          </div>
+        ) : drawing}
+        {!zoomable && legend}
+      </div>
+      {zoomable && legend}
+    </>
   );
 }
 

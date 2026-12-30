@@ -61,7 +61,13 @@ To try the workflow first, [open the browser demo](https://trellisatelier.com/#w
 
 Switch between **Weave** and **List**. Each thread in the Weave shows which result a step can use. Change an input and Trellis marks the work that needs another pass. Reuse results across projects, inspect previous versions, and search **All projects** or **Settings** with **⌘K** or **/**.
 
-In **Weave**, drag **+** beside a step to another step, then confirm which result it should use. You can also click **+** and choose the destination from a list. Choose an existing connection to disconnect it. Drag the step itself to move it.
+Use **−** and **+** beside the graph legend to zoom out and in. Click the percentage to reset to 100% or **Fit graph to view** to see the whole workflow. You can also hold **⌘** or **Ctrl** and scroll over a step to zoom around it. Scroll or drag the background to pan. With the graph or its controls focused, press **−**, **+**, or **0** to zoom out, zoom in, or reset.
+
+In **Weave**, hover over a step or focus it with the keyboard to reveal **+**. Drag **+** to another step or click it to choose a destination from a list. Drag the step itself to move it.
+
+For touch or keyboard use, choose **Connect** beside **Weave** and **List**. Select the source step, then a highlighted destination and confirm. Select the source again to clear it. Choose **Done** or press **Escape** to leave Connect mode.
+
+To remove a connection, click the thread between the steps, then confirm with **Disconnect**. You can also click **+** on the source and choose the destination marked **✓**. If this is an agent step’s only input, connect another input first. For a dashed feedback line, click its label, choose **Disconnect** in the version list, then confirm.
 
 For a research loop such as **Explore → Test → Review**, drag **+** from Review back to Explore. This creates a dashed feedback line. Choose an approved Review version, or leave feedback empty for the first pass. Run the plan as usual. Each round stops after one pass, even with automatic approval. Click the dashed line’s label to choose another version. An upward arrow means a newer version is available. **History** shows the exact input versions behind each result, with ↶ marking feedback. If those inputs have changed, run the step again to make a new draft. Retrying a review preserves the original inputs.
 
