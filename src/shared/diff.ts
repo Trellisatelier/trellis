@@ -14,3 +14,34 @@ export function changes(lines: Line[]): (Line | null)[] {
   const near = lines.map((_, i) => lines.slice(Math.max(0, i - 1), i + 2).some((l) => l.is !== 'same')); let gap = false;
   return lines.flatMap((l, i): (Line | null)[] => { if (near[i]) { gap = false; return [l]; } if (gap) return []; gap = true; return [null]; });
 }
+
+/** What was asked for, point by point. A request that is a list already has its points: their sentences stay together. */
+export const revisionPoints = (request: string) => {
+  const listed = request.split(/\n+(?=\s*(?:[-*•]|\d+[.)])\s)|(?:^|\s)(?=\d+[.)]\s+\p{L})/u).map((p) => p.trim()).filter(Boolean), list = listed.filter((p) => /^(?:[-*•]|\d+[.)])\s/.test(p)).length >= 3;
+  return (list ? listed.map((p) => p.replace(/^(?:[-*•]|\d+[.)])\s+/, '')) : request.split(/\n+|;\s*|(?<=[.!?])\s+(?=[A-Z])|(?:^|\s)\d+[.)]\s+/)).map((p) => p.trim()).filter((p) => p && !/^[^.!?]{0,80}:$/.test(p));
+};
+
+// Highlight changed passages only. A shared word is weak evidence unless
+// accompanied by a figure. An explicitly quoted phrase is a direct match.
+export function possibleReturns(requests: string[], text: string, before = '') {
+  const old = new Set(before.split('\n').map((line) => line.trim()));
+  const cues = requests.flatMap(revisionPoints).filter((point) =>
+    /\b(?:remove|drop|omit|avoid|exclude|delete|do not|don't|never|without)\b/i.test(point)
+  ).map((point) => {
+    const quote = /[“"](.+?)[”"]/.exec(point)?.[1]?.toLowerCase();
+    const terms = words(point).filter((w) => !/^(?:remove|exclude|avoid|never|delete|without|stale|statistic|statistics|claim|figure|dated|outdated|about|reference|again|mention|include|using|state|please|reintroduce|should|report|number|section|draft|previous|earlier|estimate)$/.test(w));
+    return { quote, terms };
+  });
+  function words(line: string) { return line.toLowerCase().match(/[\p{L}]{5,}|\d+(?:\.\d+)?%?/gu) ?? []; }
+  if (!cues.length) return [];
+  return text.split('\n').filter((line) => {
+    if (old.has(line.trim())) return false;
+    const tokens = new Set(words(line));
+    return cues.some(({ quote, terms }) => {
+      if (quote) return line.toLowerCase().includes(quote);
+      if (/\b(?:no|not|never|unconfirmed|unknown|unavailable|pending|without)\b/i.test(line)) return false;
+      const hits = new Set(terms.filter((w) => tokens.has(w)));
+      return hits.size >= 2 || (hits.size === 1 && /\d/.test(line));
+    });
+  });
+}

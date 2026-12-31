@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Step } from '../src/shared/types.ts';
-import { both, feedbackRoutes, scatter, spots, weave } from '../src/ui/layout.ts';
+import { both, feedbackRoutes, implied, scatter, spots, weave } from '../src/ui/layout.ts';
 
 const step = (id: string, ...needs: string[]): Step => ({ id, name: id, file: `${id}.md`, kind: 'you', needs });
 const study = [step('question'), step('data'), step('sources', 'question'), step('plan', 'question', 'data', 'sources'), step('code', 'plan'), step('results', 'code', 'data'), step('findings', 'plan', 'results'), step('paper', 'sources', 'plan', 'findings'), step('slides', 'sources', 'plan', 'findings')];
@@ -21,7 +21,16 @@ const chain = [step('question'), step('sources', 'question'), step('method', 'qu
 const plans = [study, chain, [step('a'), step('b', 'a'), step('c', 'b'), step('d', 'a', 'c')], [step('a'), step('b', 'a'), step('c', 'a', 'b'), step('d', 'a', 'b', 'c'), step('e', 'a', 'b', 'c', 'd')], [1, 2, 3, 4, 5, 6].map((i) => step(`f${i}`)).concat(step('r', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6')),
   [step('q'), step('call'), step('req', 'q', 'call'), step('way', 'q', 'req'), step('outline', 'q', 'req', 'way'), step('draft', 'q', 'req', 'outline'), step('review', 'req', 'draft'), step('proposal', 'q', 'req', 'draft', 'review'), step('summary', 'req', 'proposal')]];
 /** The level stretches of a strand: from x, to x, height. */
-const level = (d: string) => { const p = d.match(/-?[\d.]+/g)!.map(Number), flat: [number, number, number][] = []; let [x, y] = [p[0]!, p[1]!]; for (const m of d.matchAll(/H([\d.]+)|C[\d.-]+ [\d.-]+ [\d.-]+ [\d.-]+ ([\d.-]+) ([\d.-]+)/g)) if (m[1]) { flat.push([x, +m[1], y]); x = +m[1]; } else { x = +m[2]!; y = +m[3]!; } return flat; };
+const level = (d: string) => {
+  const flat: [number, number, number][] = [];
+  let x = 0, y = 0;
+  for (const [, command, args] of d.matchAll(/([MHCA])([^MHCA]+)/g)) {
+    const coords = args!.trim().split(/\s+/).map(Number);
+    if (command === 'H') { flat.push([x, coords[0]!, y]); x = coords[0]!; }
+    else { x = coords.at(-2)!; y = coords.at(-1)!; }
+  }
+  return flat;
+};
 
 test('strands from different items never run on top of each other', () => {
   for (const steps of plans) for (const below of [false, true]) {
@@ -89,6 +98,39 @@ test('feedback follows the five threads around both bends, with the label on the
     assert.ok(Math.abs(y - route.y * w.height / 100) <= 0.051);
     assert.ok(Math.min(a, b) <= route.x * w.width / 100 && route.x * w.width / 100 <= Math.max(a, b));
   }
+});
+
+test('feedback arcs share a center and keep equal radial spacing when the canvas stretches', () => {
+  const steps = [step('q'), { ...step('a', 'q'), feedback: { b: 0 } }, step('b', 'a')];
+  const w = weave(steps);
+  for (const aspect of [0.12, 0.25, 0.65]) {
+    const route = feedbackRoutes(steps, w, aspect)[0]!;
+    const scale = aspect * w.width / w.height;
+    for (const side of [0, 1]) {
+      const bends = route.threads.map((d) => {
+        const runs = level(d);
+        const [, x, y] = runs[side]!, [endX, , endY] = runs[side + 1]!;
+        const [rx, ry] = d.split('A')[side + 1]!.split(' ').map(Number);
+        assert.equal(x, endX);
+        assert.ok(Math.abs(ry! * 2 - Math.abs(y - endY)) < 1e-6);
+        assert.ok(rx! > 0 && x - rx! >= 0 && x + rx! <= w.width + 1e-6);
+        if (aspect < 0.3 || side === 1) assert.ok(Math.abs(rx! - ry! * scale) < 1e-6, 'circular on screen when there is room');
+        return { x, cy: (y + endY) / 2, rx: rx! };
+      });
+      const delta = bends[1]!.rx - bends[0]!.rx;
+      assert.ok(delta > 0);
+      bends.forEach(({ x, cy, rx }, i) => {
+        assert.equal(x, bends[0]!.x);
+        assert.ok(Math.abs(cy - bends[0]!.cy) < 1e-6);
+        assert.ok(Math.abs(rx - bends[0]!.rx - i * delta) < 1e-6);
+      });
+    }
+  }
+});
+
+test('a connection is spare only if a longer path already shows it', () => {
+  const steps = [step('a'), step('b', 'a'), step('c', 'a', 'b'), step('d', 'a', 'c'), step('e', 'a')];
+  assert.deepEqual([...implied(steps)], ['a>c', 'a>d']);
 });
 
 test('nested return labels with the same midpoint do not cover one another', () => {

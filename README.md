@@ -13,11 +13,11 @@ Plan a project, assign work to different models, and decide which results need y
 ![macOS 14 or newer on Apple silicon](https://img.shields.io/badge/macOS-14%2B%20%7C%20Apple%20silicon-1f1b33?logo=apple)
 ![13 languages](https://img.shields.io/badge/languages-13-b8893b)
 
-**[Download Trellis 0.2.8 for Mac](https://github.com/Trellisatelier/trellis/releases/download/v0.2.8/Trellis-0.2.8-arm64.dmg)** · [Release notes](docs/releases/v0.2.8.md) · [Website](https://trellisatelier.com/) · [Interactive demo](https://trellisatelier.com/#workflows) · [Product tour](https://trellisatelier.com/#tour)
+**[Download Trellis 0.3.0 for Mac](https://github.com/Trellisatelier/trellis/releases/download/v0.3.0/Trellis-0.3.0-arm64.dmg)** · [Release notes](docs/releases/v0.3.0.md) · [Website](https://trellisatelier.com/) · [Interactive demo](https://trellisatelier.com/#workflows) · [Product tour](https://trellisatelier.com/#tour)
 
 [Get started](#get-started) · [Features](#features) · [Devices](#devices) · [Agents](#agents-and-services) · [Privacy](#privacy) · [Development](#development)
 
-<img src="docs/images/0.2.8/project.png" alt="School start times and attendance in Weave view. Three steps are approved and Next step needs approval." width="900">
+<img src="docs/images/0.3.0/project.png" alt="School start times and attendance in Weave view. Three steps are approved and Next step needs approval." width="900">
 
 </div>
 
@@ -25,13 +25,13 @@ Trellis runs on your Mac. Describe a goal, add your files, and edit the plan the
 
 For example, ask one model to draft a launch email from a brief and another to flag unsupported promises. If the draft says a shared folder includes future uploads, you can check the brief, request a change, and approve the revised copy before the next step uses it.
 
-**New in 0.2.8** — [Connect steps in Weave](#plan-and-follow-the-work), zoom and pan across a workflow, and send an approved review back to an earlier step. Compare rounds and record your decision to continue or stop.
+**New in 0.3.0** — [Revise a passage directly in a PDF](#write-revise-and-export), check numbers against the data behind them, and reuse approved work when inputs change. [See all changes](docs/releases/v0.3.0.md).
 
 ## Get started
 
 You need an **Apple silicon Mac with macOS 14 Sonoma or later**. Choose one installation method.
 
-- **Disk image.** [Download the signed, Apple-notarized Mac app](https://github.com/Trellisatelier/trellis/releases/download/v0.2.8/Trellis-0.2.8-arm64.dmg), open the disk image, and drag Trellis into Applications. Open it from there.
+- **Disk image.** [Download the signed, Apple-notarized Mac app](https://github.com/Trellisatelier/trellis/releases/download/v0.3.0/Trellis-0.3.0-arm64.dmg), open the disk image, and drag Trellis into Applications. Open it from there.
 - **Homebrew.** Install from the [Trellis tap](https://github.com/Trellisatelier/homebrew-trellis) with this command.
 
 ```sh
@@ -40,9 +40,9 @@ brew install --cask trellisatelier/trellis/trellis
 
 ### Start your first project
 
-1. Open **Settings → Agents and models**. Connect models from **two different companies** so one can check the other’s work. Signed-in [Claude Code](https://claude.com/claude-code) and [Codex](https://github.com/openai/codex) are one combination. You can also [connect other services](#agents-and-services).
-2. Describe what you want to make and attach any relevant files. Ask the coordinator to plan it, or choose **Research Paper** or **Grant Proposal**.
-3. Review the proposed steps. Check which files each step can read, choose the worker and optional checker, and approve the plan. By default, Trellis waits for you. **Let AI make every decision** delegates plan approval and later decisions.
+1. Open **Settings → Agents and models**. One coordinator such as [Claude Code](https://claude.com/claude-code) or [Codex](https://github.com/openai/codex) can write a **Quick draft**. For multi-step plans and independent review, connect models from two different companies. You can also [connect other services](#agents-and-services).
+2. Describe what you want to make and attach the relevant files. For a multi-step project, ask the coordinator to plan it or choose **Research Paper** or **Grant Proposal** and a [review level](docs/workflows.md#choose-how-much-review-to-use).
+3. Review the proposed steps. Check which files each step can read, choose the worker and optional checker, and approve the plan. Quick drafts start with manual approval. Multi-step plans start with **Ask me at key decisions**. Choose **Ask me at every step** to approve everything yourself, or **Let AI make every decision** to delegate plan approval and later decisions. See [when Trellis stops for you](docs/workflows.md#choose-when-trellis-stops-for-you).
 4. Open a draft to read its checks and evidence. Approve it, ask for a change, or stop work. Other steps can use an approved result.
 
 See the [workflow guide](docs/workflows.md) for sample starting prompts, suggested attachments and review points for both templates.
@@ -59,7 +59,7 @@ To try the workflow first, [open the browser demo](https://trellisatelier.com/#w
 
 ### Plan and follow the work
 
-Switch between **Weave** and **List**. Each thread in the Weave shows which result a step can use. Change an input and Trellis marks the work that needs another pass. Reuse results across projects, inspect previous versions, and search **All projects** or **Settings** with **⌘K** or **/**.
+Switch between **Weave** and **List**. Each thread in the Weave shows which result a step can use. Change an input and Trellis marks the work that needs another pass. Saving a revision that changes the content of grant Requirements queues a fresh Direction when it is available. From **All projects**, choose **⋯ → Rename** to rename the project and its folder together. To bring an older folder name up to date, submit the current project name again. Reuse results across projects, inspect previous versions, and search **All projects** or **Settings** with **⌘K** or **/**.
 
 Use **−** and **+** beside the graph legend to zoom out and in. Click the percentage to reset to 100% or **Fit graph to view** to see the whole workflow. You can also hold **⌘** or **Ctrl** and scroll over a step to zoom around it. Scroll or drag the background to pan. With the graph or its controls focused, press **−**, **+**, or **0** to zoom out, zoom in, or reset.
 
@@ -78,7 +78,7 @@ Use **Round notes** on the first result or the note below a comparison to record
 <details>
 <summary>See the same project in List view</summary>
 
-<img src="docs/images/0.2.8/list.png" alt="List view shows the status, inputs, and models for each step of the attendance study." width="900">
+<img src="docs/images/0.3.0/list.png" alt="List view shows the status, inputs, and models for each step of the attendance study." width="900">
 
 </details>
 
@@ -86,20 +86,20 @@ Use **Round notes** on the first result or the note below a comparison to record
 
 Open **Checks** to see how the draft met its requirements. **Evidence** lets you trace a statement to a source, calculation, or model review and find claims that still need verification. When a reviewer lacks necessary context, **Retry review** can check the existing draft again. Two models can miss the same mistake, so verify important claims against the original material.
 
-<img src="docs/images/0.2.8/results.png" alt="Findings links the 1.6 percentage-point gap to two calculations, with a chart comparing attendance gains." width="900">
+<img src="docs/images/0.3.0/results.png" alt="Findings links the 1.6 percentage-point gap to two calculations, with a chart comparing attendance gains." width="900">
 
 ### Compare independent calculations
 
-Two agents can write separate programs for the same analysis. Trellis runs them and compares their numbers side by side. Keep the code, data, figures, and report together. For work that needs other hardware, send an approved program to your own computer over SSH, with optional Slurm scheduling.
+Choose **Standard** or **Rigorous** in the paper template to have a second model write an independent program for a local experiment. **Basic** repeats the approved program to check reproducibility. Open **Checks → Independent calculation** to see what actually ran. For work that needs other hardware, send an approved program to your own computer over SSH, with optional Slurm scheduling.
 
-<img src="docs/images/0.2.8/experiment.png" alt="Analysis shows the Python code and matching results from both programs, a gain of 2 points and a gap of 1.6 points." width="900">
+<img src="docs/images/0.3.0/experiment.png" alt="Analysis shows matching results from two programs and a chart of gains at schools with later and unchanged start times." width="900">
 
 ### Make decisions or delegate them
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/0.2.8/choice.png" alt="Choose whether to share a brief, add schools, or track other changes."></td>
-<td width="50%"><img src="docs/images/0.2.8/decisions.png" alt="Approval mode shows earlier AI decisions and their stated reasons after switching back to manual approval."></td>
+<td width="50%"><img src="docs/images/0.3.0/choice.png" alt="Choose whether to share a brief, add schools, or track other changes."></td>
+<td width="50%"><img src="docs/images/0.3.0/decisions.png" alt="Approval mode shows earlier AI decisions and their stated reasons after switching back to manual approval."></td>
 </tr>
 <tr>
 <td valign="top"><b>You decide.</b> Compare the options and their trade-offs. Choose one or request changes.</td>
@@ -111,9 +111,18 @@ Two agents can write separate programs for the same analysis. Trellis runs them 
 
 - Find literature with OpenAlex, Crossref, and web searches. Keep available copies of papers alongside your work.
 - Ask several models to brainstorm independently or review a proposal as a panel.
-- Create papers and presentations with LaTeX, or edit structured slides directly in Trellis. Mark a passage or slide region for a focused revision. The approved version remains available while you review the new draft.
+- Create papers and presentations with LaTeX, or edit structured slides directly in Trellis. Select text directly in Pages and choose **Revise selected passage**, or mark a passage in Evidence or a region on a slide. The approved version remains available while you review the new draft.
 - Export paper and slide sources, figures, and related files as a ZIP on the Mac. Trellis reports any missing files.
+- Open **History → Show version in Finder** for [editable version folders](docs/workflows.md#version-folders-and-external-edits). Compare external edits, save a new version or restore the approved files.
 - Add skills from GitHub or a folder, dictate instructions on your Mac, and choose from 13 interface languages, themes, and fonts.
+
+### What runs locally
+
+Trellis uses Tectonic to compile LaTeX on your Mac and PDFKit to count pages and check text boundaries. Opening a PDF, zooming, inspecting Evidence, exporting files and compiling your own edits use no model tokens. Tectonic may download missing packages.
+
+For ordinary content reviews, the checker receives text and local measurements. To request page images, add a check such as **Review the visual layout for clipping and readability**. LaTeX slides also receive visual review when the checker supports images. Text bounds alone cannot establish visual quality.
+
+When a local check already requires another writing attempt, Trellis sends the problem back to the writer before spending tokens on review. The last readable draft still gets the requested review. For long revisions, the checker gets the full current document and the changed portion of the earlier version with context.
 
 ## Devices
 
@@ -143,11 +152,15 @@ Model providers may charge for usage or require a subscription. You choose which
 
 | Optional tool | When you need it |
 | --- | --- |
+| qpdf · `brew install qpdf` (optional) | Preserve typeset page content when splitting PDF exports. Trellis checks the standard Homebrew locations and falls back to macOS PDFKit. |
 | [Tectonic](https://tectonic-typesetting.github.io/) · `brew install tectonic` | Compile LaTeX documents and slides to PDF. |
 | [uv](https://docs.astral.sh/uv/) · `brew install uv` | Run local Python analyses. The first run sets up a separate Python environment. |
 
+New steps have no fixed time limit by default. Set a per-try limit in **Edit step** if needed. After eight minutes without progress, a service failure or a quota error, Trellis can retry the affected request with up to two other available models. Completed responses stay in place. Stop cancels the request and its retries.
+
 ## Privacy
 
+- **Automatic retries** can send the same inputs to another connected built-in agent when using a built-in agent. For a custom service, retries stay within that service.
 - **Project files** live in the folder you choose. Agents can receive instructions and material from the inputs you allow. Check the provider and the selected inputs before running a step with sensitive data.
 - **External services** receive queries for literature and web searches. Remote execution sends the program and its inputs to the computer you select. Local analysis programs run without network access.
 - **Scans and speech** are processed on the Mac. Speech recognition requires a one-time model download. Text you submit can become part of the instructions sent to a model.
@@ -165,4 +178,4 @@ Trellis is available under the [MIT License](LICENSE).
 
 The four bundled skills retain [their own licenses](skills/licenses). They are [Human writing](https://github.com/Artlands/human-writing), [Anti-defensive writing](https://github.com/Adkid-Zephyr/anti-defensive-writing-Skill), [Best-paper writing](https://github.com/gulucaptain/Best-Paper-Writing-Skill), and [Scientific figure making](https://github.com/ChenLiu-1996/figures4papers). The scientific figure skill may not be used commercially.
 
-<sub>The project tour uses Trellis for Mac 0.2.8 with sample data and simulated agents. The device map shows example connections in 0.2.4.</sub>
+<sub>The project tour uses Trellis for Mac 0.3.0 with sample data and simulated agents. The device map shows example connections in 0.2.4.</sub>

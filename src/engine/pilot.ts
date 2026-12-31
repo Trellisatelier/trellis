@@ -4,8 +4,8 @@ import { randomUUID } from 'node:crypto';
 import { agentOf, form, type Agents } from '../agents/agent.ts';
 import { readCode } from '../shared/code.ts';
 import { letter, readChoice } from '../shared/choice.ts';
-import { ALLOWED, apply, lacking, leftToYou, NUMBERS, ofStages, PDF_MADE, QUOTES, RAN, READS, RECOMPUTED, REFERENCES, settingsOf, SOURCES, verdict, VERDICTS } from '../shared/plan.ts';
-import { parse } from '../shared/sources.ts';
+import { ALLOWED, ARITHMETIC, MEANT, apply, partialIdeas, leftToYou, NUMBERS, ofStages, PDF_MADE, QUOTES, RAN, READS, RECOMPUTED, REFERENCES, settingsOf, SOURCES, verdict, VERDICTS } from '../shared/plan.ts';
+import { hasTitle, parse } from '../shared/sources.ts';
 import { maker } from '../shared/who.ts';
 import { Plain, type Attempt, type Choice, type Decision, type Step } from '../shared/types.ts';
 import { RULES } from './analysis.ts';
@@ -17,7 +17,7 @@ import { given, plansProgram, type Runner } from './run.ts';
 /** How often it may send one draft or plan back before it has to take it or leave it to the person, and how often a step that failed is started again. */
 const CHANGES = 2, AGAIN = 2, ROUNDS = 2, MINUTES = 10, /** How much of each file it sees when it reads a plan. */ SHOWN = 12_000;
 /** What an AI may not accept when it did not pass. A program found it, and only the person can say that it does not matter. */
-const HARD = new Set([QUOTES, REFERENCES, SOURCES, NUMBERS, RAN, RECOMPUTED, READS, PDF_MADE, ALLOWED]);
+const HARD = new Set([ARITHMETIC, MEANT, QUOTES, REFERENCES, SOURCES, NUMBERS, RAN, RECOMPUTED, READS, PDF_MADE, ALLOWED]);
 const text = { type: 'string' }, some = { type: 'array', items: text };
 const DRAFT = form({ judged: { type: 'array', items: form({ id: text, pass: { type: 'boolean' }, reason: text, quote: text }) }, misleads: { type: 'boolean' }, decision: text, option: text, keep: some, change: text, why: text }), PLAN = form({ decision: text, change: text, why: text }), GIVE = form({ decision: text, assumed: text, why: text });
 type Answer = { decision: string; why: string; change?: string; option?: string; keep?: string[]; judged?: Judgment[]; misleads?: boolean; assumed?: string };
@@ -92,7 +92,7 @@ export class Pilot {
     const outside = store.outside();
     for (const s of p.steps) {
       const state = store.state(s.id), a = p.attempts[s.id]; if (outside[s.id]) continue; // the person changed the file, so they choose
-      if (state === 'needs-you' && free(a!.id)) { const j = job(a!.id, s, s.worker, (by, signal, x) => this.draft(store, s, a!, by, signal, x)); if (j) return j; }
+      if (state === 'needs-you' && !a?.manual && free(a!.id)) { const j = job(a!.id, s, s.worker, (by, signal, x) => this.draft(store, s, a!, by, signal, x)); if (j) return j; }
       if (state === 'your-turn' && s.kind === 'you' && free(s.id)) { const j = job(s.id, s, undefined, (by, signal, x) => this.give(store, s, by, signal, x)); if (j) return j; }
       if (state === 'failed' && this.since(store, s.id, 'again') < AGAIN) return { key: a!.id, step: s, by: null, run: async () => this.again(store, s, a!) };
     }
@@ -110,7 +110,10 @@ export class Pilot {
 
   private async draft(store: Store, step: Step, a: Attempt, by: Choice, signal: AbortSignal, job: Job) {
     const id = step.id, s = store.told(a), doc = store.draft(id), planning = plansProgram(s, store.project.steps), mine = a.results.some((r) => r.by !== 'program') ? [] : [...(s.checks ?? []), ...(planning ? [ALLOWED] : []), ...ofStages(s, store.project.steps)];
-    const found = s.finds ? parse(doc).list.map((f) => f.key) : [], options = s.picks ? (readChoice(doc)?.options ?? []).map((_, i) => letter(i)) : [], away = !!s.codes && !!readCode(doc).apart, hard = a.results.filter((r) => !r.pass && HARD.has(r.check)).map((r) => r.check), back = this.since(store, id, 'change') < CHANGES;
+    const found = s.finds ? parse(doc).list.filter(hasTitle).map((f) => f.key) : [], options = s.picks ? (readChoice(doc)?.options ?? []).map((_, i) => letter(i)) : [], away = !!s.codes && !!readCode(doc).apart, hard = a.results.filter((r) => !r.pass && HARD.has(r.check)).map((r) => r.check), back = this.since(store, id, 'change') < CHANGES;
+    const flags = store.draftFlags(a);
+    if (flags.unavailable) hard.push('Evidence unavailable');
+    else if (flags.conflicts) hard.push('Evidence conflicts');
     const files = s.runs ? store.made(id, 'draft') : {}, mark = newMark(), question = store.project.steps.find((x) => x.file.endsWith('Question.md') && store.current(x.id));
     const can = [
       ...(away || hard.length ? [] : [s.picks ? '- approve: one option is taken, and later steps follow it. option is its letter. Do not only repeat what the models would choose: weigh the options yourself.' : s.finds ? '- approve: the sources you name in keep may be used by later steps, and no others. Leave out what does not fit the task, what you cannot tell the content of, and what looks unreliable. why says what you left out.' : s.codes ? '- approve: the program runs exactly as it is, in a closed box on this computer, without internet. Read every line first.' : '- approve: it becomes the finished result, and later steps build on it. If a check did not pass, approve only if the problem does not matter for the project, and say in why exactly what did not pass and why it is accepted.']),
@@ -186,7 +189,7 @@ ${block(mark, [...(question ? [{ file: 'The question of the project', text: stor
 
 The work needs something that only the person was to provide: ${s.name}
 They were asked: ${s.goal}
-${s.starts ? `\nThe app offers this answer, which is true for this computer:\n${s.starts}\n` : ''}
+${s.starts ? `\nThe app offers this answer, which claims nothing that is not known:\n${s.starts}\n` : ''}
 YOUR DECISION, one of these words
 - assume: the work goes on with a cautious assumption, which you write in assumed. This is only for a preference, a scope, or the means that are there. Take the answer of the app if there is one. The app marks it as assumed.
 - leave: the work stops here until the person comes back. Use it whenever the answer would be data, measurements, results, a document, what somebody said, or a fact about the person or their work that the material does not give. Never make up any of these.
@@ -204,9 +207,9 @@ ${block(mark, [...(question ? [{ file: 'The question of the project', text: stor
   /** A step that failed. What helps is a rule, so no model is asked. */
   private again(store: Store, s: Step, a: Attempt) {
     if (store.project.attempts[s.id] !== a || a.state !== 'failed') return;
-    const base = { on: a.id, step: s.id, name: s.name, by: 'Trellis', provider: 'app' as const, do: 'again' as const }, code = store.codeOf(s), ideas = s.ideas ? lacking(a) : null;
+    const base = { on: a.id, step: s.id, name: s.name, by: 'Trellis', provider: 'app' as const, do: 'again' as const }, code = store.codeOf(s), ideas = partialIdeas(s, a, store.reusable(s).map((c) => c.provider + '/' + c.model));
     if (code && a.results.some((r) => r.check === RAN && !r.pass)) this.record(store, { ...base, what: `${code.name} is corrected first`, why: a.note }, () => this.runner.correct(store, s.id));
-    else if (ideas?.short.length && ideas.there > 1) this.record(store, { ...base, what: `It goes on with ${ideas.there} ideas`, why: a.note }, () => this.runner.enough(store, s.id));
+    else if (ideas?.canVote) this.record(store, { ...base, what: `It goes on with ${ideas.there} ideas`, why: a.note }, () => this.runner.enough(store, s.id));
     else this.record(store, { ...base, why: a.note }, () => this.runner.go(store, [s.id]));
   }
 }

@@ -1,7 +1,7 @@
 // The project folder: every file, what it is, and where it came from.
 import { Fragment } from 'react';
 import { dash, filesOf, GROUPS, homeOf, isPdf, isTex, origin, type Group, type ProjectView, type Step, type Version } from '../shared/types.ts';
-import { app, list, place } from './bridge.ts';
+import { app, away as device, list, place } from './bridge.ts';
 import { colorOf } from './Weave.tsx';
 
 export const Folder = () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round" aria-hidden="true"><path d="M3 18.5v-13h6l2.2 2.7H21v10.3z" /></svg>;
@@ -11,7 +11,7 @@ export function Files({ view, act, onOpen, onClose, onLeave }: { onLeave: () => 
   const p = view.project, there = p.steps.filter((s) => p.versions[s.id]?.length), name = (id: string) => p.steps.find((s) => s.id === id)?.name ?? id, stem = (s: Step) => dash(s.file.replace(/\.[^.]+$/, ''));
   /** The folders beside the file that belong to it, too. */
   const more = (s: Step, v: Version) => (!v.files ? [] : !p.grouped ? [filesOf(s.file)] : s.runs ? [`results/${stem(s)}`, `code/${stem(s)}`] : []);
-  const row = (s: Step) => { const v = p.versions[s.id]!.at(-1)!, from = Object.keys(v.from), beside = more(s, v); return <tr key={s.id}><td><button className="lk" onClick={() => onOpen(s.id)}><i className="dot" style={{ background: colorOf(s) }} /> {s.file}</button>{v.pdf && <><br /><small className="g">and {s.file.replace(/tex$/i, 'pdf')}</small></>}{beside.length > 0 && <><br /><small className="g">{beside.length > 1 ? `and the folders ${list(beside)}` : `and the folder ${beside[0]}`}</small></>}</td><td>{kind(s)}{view.outside[s.id] && <><br /><small className="err">{view.outside[s.id] === 'edited' ? 'Changed outside Trellis' : 'No longer in the folder'}</small></>}</td><td>{v.n}</td>
+  const row = (s: Step) => { const v = p.versions[s.id]!.at(-1)!, from = Object.keys(v.from), beside = more(s, v); return <tr key={s.id}><td><button className="lk" onClick={() => onOpen(s.id)}><i className="dot" style={{ background: colorOf(s) }} /> {s.file}</button>{v.pdf && <><br /><small className="g">and {s.file.replace(/tex$/i, 'pdf')}</small></>}{beside.length > 0 && <><br /><small className="g">{beside.length > 1 ? `and the folders ${list(beside)}` : `and the folder ${beside[0]}`}</small></>}</td><td>{kind(s)}{view.outside[s.id] && <><br /><small className="err">{view.outside[s.id] === 'edited' ? 'Changed outside Trellis' : 'No longer in the folder'}</small></>}</td><td>{device ? v.n : <button className="lk" title="Show version in Finder" onClick={() => void act(() => app.show(s.id, v.n))}>v{v.n}</button>}{!device && view.folderEdits?.[s.id] && <small className="err">Version files changed</small>}</td>
     <td className="g">{s.link ? `${origin(s)}, version ${v.origin}` : v.by === 'you' ? (v.n > 1 && s.kind === 'agent' ? 'Edited by you' : 'Added by you') : `Made by ${v.model}${from.length ? ` from ${list(from.map(name))}` : ''}`}</td></tr>; };
   const copies = (p.papers ?? []).filter((x) => !p.steps.some((s) => s.file === x.file)), ran = there.some((s) => s.runs && p.versions[s.id]!.at(-1)!.files);
   const copy = (x: { file: string }) => <tr key={x.file}><td>{x.file}</td><td>Paper</td><td /><td className="g">A copy that Trellis kept. No agent has read it.</td></tr>;

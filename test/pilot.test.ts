@@ -93,3 +93,12 @@ test('a step that failed is started again, twice and not more', async () => {
   const t = setup(() => ({ decision: 'approve' })), { s } = t; let n = 0; (t.runner as unknown as { agents: { claude: { work: () => Promise<void> } } }).agents.claude.work = async () => { n++; }; // it writes nothing
   s.setPilot([codex]); t.runner.go(s); await t.idle(); assert.deepEqual([s.state('report'), n, s.project.decisions!.map((d) => [d.do, d.by])], ['failed', 6, [['again', 'Trellis'], ['again', 'Trellis']]]);
 });
+
+test('an AI cannot override an explicit arithmetic contradiction in a text-only draft', async () => {
+  const t = setup(() => ({ decision: 'approve' }), { tries: 1 }, 'Budget: 3 × 100 = 350.');
+  t.s.setPilot([codex]); t.runner.go(t.s); await t.idle();
+  assert.equal(t.s.state('report'), 'needs-you');
+  assert.equal(t.s.versions('report').length, 0);
+  assert.match(t.asked[0]!.prompt, /Displayed arithmetic/);
+  assert.doesNotMatch(t.asked[0]!.prompt, /- approve:/);
+});

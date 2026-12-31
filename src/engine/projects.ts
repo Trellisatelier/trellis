@@ -28,6 +28,23 @@ export class Projects {
     this.all.set(real(s.folder), s); s.onChange = () => { this.onChange(s); this.later(); };
     this.later(); return s;
   }
+  rename(s: Store, name: string, remember: (folder: string) => void) {
+    const old = s.folder, key = real(old);
+    s.rename(name, remember);
+    this.all.delete(key);
+    this.add(s);
+    // Match the old path as well as the id, since copies can share an id.
+    for (const other of this.stores) {
+      if (other === s) continue;
+      const links = [...other.project.steps, ...other.project.removed].map((x) => x.link)
+        .filter((l): l is Link => !!l && l.project === s.project.id && l.folder === old);
+      if (!links.length) continue;
+      for (const link of links) { link.folder = s.folder; link.name = name; }
+      // A read-only consumer can still resolve the source by id when reopened.
+      try { other.save(); } catch (error) { console.error(error); this.onChange(other); }
+    }
+    this.onChange(s);
+  }
   close(folder: string) { this.all.delete(real(folder)); }
 
   /** After the change that caused it is completely saved. */

@@ -5,6 +5,20 @@ export type GraphPosition = { percent: number; left: number; top: number };
 const levels = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250];
 const min = levels[0]!, max = levels.at(-1)!;
 
+/** Shared by Weave and the PDF reader. Each viewer owns its scale and scroll position. */
+export function ZoomButtons({ percent, change }: { percent: number; change: (n: number) => void }) {
+  const smaller = levels.findLast((n) => n < percent), larger = levels.find((n) => n > percent);
+  return <>
+    <button aria-label="Zoom out" title="Zoom out" disabled={!smaller} onClick={() => change(smaller!)}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
+    </button>
+    <button className="zoom-level" aria-label="Reset zoom" title="Reset zoom" onClick={() => change(100)}><span aria-live="polite">{percent}%</span></button>
+    <button aria-label="Zoom in" title="Zoom in" disabled={!larger} onClick={() => change(larger!)}>
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
+    </button>
+  </>;
+}
+
 /** Only the drawing scales. Keep the same point under the pointer, or at the center for the toolbar. */
 export function useGraphZoom(enabled: boolean, position?: React.RefObject<GraphPosition | null>) {
   const viewport = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null);
@@ -84,14 +98,8 @@ export function useGraphZoom(enabled: boolean, position?: React.RefObject<GraphP
     },
     onLostPointerCapture() { pan.current = null; },
   } : {};
-  const controls = enabled && <div className="graph-zoom" role="group" aria-label="Graph zoom" dir="ltr" onKeyDown={key}>
-    <button aria-label="Zoom out" title="Zoom out" disabled={!smaller} onClick={() => change(smaller!)}>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12" /></svg>
-    </button>
-    <button className="zoom-level" aria-label="Reset zoom" title="Reset zoom" onClick={() => change(100)}><span aria-live="polite">{percent}%</span></button>
-    <button aria-label="Zoom in" title="Zoom in" disabled={!larger} onClick={() => change(larger!)}>
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12M10 4v12" /></svg>
-    </button>
+  const controls = enabled && <div className="graph-zoom zoom-controls" role="group" aria-label="Graph zoom" dir="ltr" onKeyDown={key}>
+    <ZoomButtons percent={percent} change={change} />
     <button aria-label="Fit graph to view" title="Fit graph to view" onClick={fit}>
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8V4h4m6 0h4v4m0 4v4h-4m-6 0H3v-4" /></svg>
     </button>

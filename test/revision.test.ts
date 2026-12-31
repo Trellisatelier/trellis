@@ -20,6 +20,31 @@ const fresh = (tag: string) => { const d = mkdtempSync(join(tmpdir(), `trellis-r
 after(() => { for (const d of dirs) rmSync(d, { recursive: true, force: true }); });
 
 describe('Targeted (marked) revision: resolution, boundary enforcement, and approval preservation', () => {
+  test('maps PDF line breaks, ligatures and formatting without guessing between identical rendered phrases', () => {
+    const source = String.raw`\begin{document}
+A \emph{difficult} evaluation compares school-based schedules.
+We compare schedules. We \textbf{compare} schedules.
+The trial ran in 2020--2022~\cite{b}.
+\begin{thebibliography}{9}
+\bibitem{a} First.
+\bibitem{b} Second.
+\end{thebibliography}
+\end{document}`;
+    const locate = (quote: string) => resolveTargetSpan(source, { kind: 'passage', quote, page: 1, version: 1 }, 'paper');
+    const match = locate('A diﬃcult evalu-\nation compares');
+    assert.ok(match.ok);
+    assert.equal(match.matched, 'A \\emph{difficult} evaluation compares');
+    const real = locate('school-\nbased schedules.');
+    assert.ok(real.ok);
+    assert.equal(real.matched, 'school-based schedules.');
+    const cited = locate('The trial ran in 2020–2022 [2].');
+    assert.ok(cited.ok);
+    assert.equal(cited.matched, 'The trial ran in 2020--2022~\\cite{b}.');
+    assert.equal(locate('The trial ran in 2020–2022 [1].').ok, false);
+    const repeated = locate('We compare schedules.');
+    assert.ok(!repeated.ok && repeated.code === 'ambiguous');
+  });
+
   test('resolves unique passages and slide regions while honestly rejecting ambiguous, missing, or unsupported targets', () => {
     const paper = '# Paper\n\nIntro paragraph mentioning baseline once.\n\nResults paragraph with unique finding alpha-42.\n\nDiscussion mentioning baseline again.\n';
 
@@ -128,6 +153,7 @@ describe('Targeted (marked) revision: resolution, boundary enforcement, and appr
     const runner = new Runner(agents);
 
     assert.throws(() => runner.revise(store, paperId, 'Edit it', { kind: 'passage', quote: 'stays untouched', version: 1 }), /2 times/);
+    assert.throws(() => runner.revise(store, paperId, 'Edit it', { kind: 'passage', quote: 'Results paragraph', version: 'draft' }), /document has changed/);
     assert.equal(modelCalls, 0);
     assert.equal(store.project.attempts[paperId], undefined);
 
@@ -227,7 +253,7 @@ describe('Targeted (marked) revision: resolution, boundary enforcement, and appr
     // End-to-end Runner.revise on editable slide deck: flags stale number & title mismatch,
     // does NOT auto-retry or alter unselected slides, and preserves approved v1 until user decides
     const dir = fresh('consistency');
-    const store = Store.create({ folder: join(dir, 'P'), name: 'Rev-Consistency', question: 'Q', files: [], coordinator: CLAUDE });
+    const store = Store.create({ folder: join(dir, 'P'), name: 'Rev-Consistency', question: 'Show the measured baseline of 142.5 J.', files: [], coordinator: CLAUDE });
     const qId = store.project.steps[0]!.id;
     store.change([{ do: 'add', id: 's', set: { name: 'Deck', goal: 'Design slides.', needs: [qId], checks: ['Clear'], worker: CLAUDE, checker: CODEX, minutes: 10, tries: 3, auto: true, format: 'slides' } }]);
     const stepId = store.project.steps.find((s) => s.name === 'Deck')!.id;

@@ -3,9 +3,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 /** Null is a line between two groups. text: it is asked for first, and this is what stands there. */
-export type Entry = { label: string; go: (text: string) => unknown; off?: boolean; text?: string } | null;
+export type Entry = { label: string; go: (text: string) => unknown; off?: boolean; text?: string; hint?: string } | null;
 
-export function Menu({ x, y, name, items, onClose, align = 'left' }: { x: number; y: number; /** What it is about. */ name: string; items: Entry[]; onClose: () => void; /** Align menu's right edge to x instead of its left edge. */ align?: 'left' | 'right' }) {
+export function Menu({ x, y, name, items, onClose, className, align = 'left' }: { className?: string; x: number; y: number; /** What it is about. */ name: string; items: Entry[]; onClose: () => void; /** Align menu's right edge to x instead of its left edge. */ align?: 'left' | 'right' }) {
   const was = useRef(document.activeElement), box = useRef<HTMLDivElement>(null), [asking, setAsking] = useState<Entry>(null), [text, setText] = useState('');
   useLayoutEffect(() => {
     const e = box.current!;
@@ -33,8 +33,8 @@ export function Menu({ x, y, name, items, onClose, align = 'left' }: { x: number
     e.preventDefault(); const all = [...box.current!.querySelectorAll<HTMLElement>('button:enabled')]; all[(all.indexOf(document.activeElement as HTMLElement) + step + all.length) % all.length]?.focus();
   };
   const run = (i: Entry, said = '') => { onClose(); void i!.go(said); };
-  return createPortal(<div ref={box} className="menu" role={asking ? 'dialog' : 'menu'} aria-label={name} onKeyDown={key} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
-    {asking ? <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) run(asking, text.trim()); }}><input className="inp" aria-label="New name" maxLength={60} value={text} onChange={(e) => setText(e.target.value)} /><div className="row"><button type="button" className="b sm" onClick={onClose}>Cancel</button><button className="b k sm" disabled={!text.trim()}>{asking.label}</button></div></form>
-      : items.map((i, n) => (i ? <button key={i.label} type="button" role="menuitem" disabled={i.off} onClick={() => { if (i.text === undefined) run(i); else { setText(i.text); setAsking(i); } }}>{i.label}</button> : <hr key={n} />))}
+  return createPortal(<div ref={box} className={className ? `menu ${className}` : 'menu'} role={asking ? 'dialog' : 'menu'} aria-label={name} onKeyDown={key} onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}>
+    {asking ? <form onSubmit={(e) => { e.preventDefault(); if (text.trim()) run(asking, text.trim()); }}>{asking.hint && <small className="g">{asking.hint}</small>}<input className="inp" aria-label="New name" maxLength={60} value={text} onChange={(e) => setText(e.target.value)} /><div className="row"><button type="button" className="b sm" onClick={onClose}>Cancel</button><button className="b k sm" disabled={!text.trim()}>{asking.label}</button></div></form>
+      : items.map((i, n) => (i ? <button key={n} type="button" role="menuitem" disabled={i.off} onClick={() => { if (i.text === undefined) run(i); else { setText(i.text); setAsking(i); } }}>{i.label}</button> : <hr key={n} />))}
   </div>, document.body);
 }

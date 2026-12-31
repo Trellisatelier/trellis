@@ -20,21 +20,25 @@ function bundle(thread: (offset: number) => string) {
 }
 
 type Point = { x: number; y: number };
-/** Reverse the thread order on the horizontal return so the strands stay parallel around both turns. */
-function returnThread(a: Point, b: Point, lane: number, offset: number, dir = 1, spread = 1, labelX = (a.x + b.x) / 2) {
-  const n = (v: number) => v.toFixed(1);
-  const start = a.y + offset, mid = lane - offset, end = b.y + offset;
+/** The two ends of each half-turn move equally in opposite directions, so
+ * every thread shares the same center. Compensate for the SVG's x/y stretch. */
+function returnThread(a: Point, b: Point, lane: number, offset: number, dir = 1, scale = 1, labelX = (a.x + b.x) / 2) {
   const r = a.x + dir * Math.max(24, (labelX - a.x) * dir);
   const l = b.x - dir * Math.max(24, (b.x - labelX) * dir);
-  // Cap the center bend first so even at the edge the outer threads have room.
-  // A symmetric cubic reaches 75% of its control-point distance at the turn.
-  const turn = (y: number, room: number) => {
-    const radius = Math.min(82, Math.abs(y - lane) * spread / 2, room - 2 * THREAD_GAP);
-    return Math.max(0, radius + Math.sign(y - lane) * offset) / 0.75;
+  const halfWidth = 2 * THREAD_GAP;
+  // Keep the inside thread from reversing in very tight lanes.
+  const gap = offset * Math.min(1, Math.abs(a.y - lane) / (2 * halfWidth + 1), Math.abs(b.y - lane) / (2 * halfWidth + 1));
+  const start = a.y + gap, mid = lane - gap, end = b.y + gap;
+  const turn = (x: number, side: number, from: number, to: number, y: number) => {
+    const radius = Math.abs(y - lane) / 2;
+    const ry = Math.abs(to - from) / 2;
+    // At the canvas edge, fit the entire family of concentric ellipses in the available space.
+    const room = Math.max(0, side > 0 ? WIDTH - x : x);
+    const rx = ry * Math.min(scale, room / (radius + halfWidth));
+    const sweep = side * (to - from) > 0 ? 1 : 0;
+    return `A${rx} ${ry} 0 0 ${sweep} ${x} ${to}`;
   };
-  const p = r + dir * turn(a.y, dir > 0 ? WIDTH - r : r);
-  const q = l - dir * turn(b.y, dir > 0 ? l : WIDTH - l);
-  return `M${n(a.x)} ${n(start)}H${n(r)}C${n(p)} ${n(start)} ${n(p)} ${n(mid)} ${n(r)} ${n(mid)}H${n(l)}C${n(q)} ${n(mid)} ${n(q)} ${n(end)} ${n(l)} ${n(end)}H${n(b.x)}`;
+  return `M${a.x} ${start}H${r}${turn(r, dir, start, mid, a.y)}H${l}${turn(l, -dir, mid, end, b.y)}H${b.x}`;
 }
 
 /** Columns that several projects share, so that their items line up. */
@@ -44,8 +48,38 @@ export type Grid = { col: (id: string) => number; cols: number };
 export function spots(steps: Step[], grid?: Grid): Record<string, Spot> {
   const col: Record<string, number> = {}, groups: string[][] = [];
   for (const s of steps) { const c = grid ? grid.col(s.id) : Math.max(-1, ...s.needs.map((n) => col[n]!)) + 1; col[s.id] = c; (groups[c] ??= []).push(s.id); }
-  const rows = Math.max(1, ...groups.filter(Boolean).map((g) => g.length - 1)), out: Record<string, Spot> = {};
-  groups.forEach((g, c) => g.forEach((id, i) => { out[id] = { col: c, lane: g.length === 1 ? rows / 2 : (i * rows) / (g.length - 1) }; }));
+  // Keep the longest dependency chain on a single horizontal line. Spread
+  // siblings in the remaining lanes without shifting later columns.
+  const branch = (c: number) => !grid && c > 0 && c < groups.length - 1;
+  const center = Math.max(0.5, ...groups.map((g, c) => branch(c) ? Math.floor(g.length / 2) : (g.length - 1) / 2).filter(Number.isFinite));
+  const out: Record<string, Spot> = {}, byId = new Map(steps.map((s) => [s.id, s]));
+  const path = new Set<string>();
+  let current = groups.at(-1)?.[0];
+  while (current && !path.has(current)) {
+    path.add(current);
+    current = byId.get(current)?.needs.toSorted((a, b) => col[b]! - col[a]!)[0];
+  }
+  groups.forEach((g, c) => {
+    if (!branch(c)) {
+      g.forEach((id, i) => { out[id] = { col: c, lane: g.length === 1 ? center : i * 2 * center / (g.length - 1) }; });
+      return;
+    }
+    const ordered = g.toSorted((a, b) => Number(path.has(b)) - Number(path.has(a)));
+    ordered.forEach((id, i) => {
+      const offset = Math.ceil(i / 2) * (i % 2 ? -1 : 1);
+      out[id] = { col: c, lane: center + offset };
+    });
+  });
+  return out;
+}
+
+/** Connections that another path already shows, such as A to C when A leads to B and B to C. As "from>to". */
+export function implied(steps: Step[]): Set<string> {
+  const above = new Map<string, Set<string>>(), out = new Set<string>(); // steps stand after what they use
+  for (const s of steps) {
+    above.set(s.id, new Set(s.needs.flatMap((n) => [n, ...(above.get(n) ?? [])])));
+    for (const n of s.needs) if (s.needs.some((m) => m !== n && above.get(m)?.has(n))) out.add(`${n}>${s.id}`);
+  }
   return out;
 }
 
@@ -103,7 +137,7 @@ export function weave(steps: Step[], below = false, grid?: Grid): Weave {
 }
 
 /** The same picture with every step where the person put it. Strands leave to the right and arrive from the left, and go around the steps between. In the narrow band (below) the steps fill its height, and if they would cover each other there, Trellis places them. */
-export function scatter(steps: Step[], places: Places, below = false): Weave {
+export function scatter(steps: Step[], places: Places, below = false, aspect?: number): Weave {
   type Dot = { x: number; y: number; half: number };
   const at: Record<string, Dot> = {}, half = (s: Step) => (Math.max(0, s.needs.length - 1) * PORT) / 2, near = (a: Dot, b: Dot, dx: number, dy: number) => Math.abs(a.x - b.x) < dx && Math.abs(a.y - b.y) < dy; let height = places.h;
   for (const s of steps) { const p = places.at[s.id]; if (p) at[s.id] = { x: p.x * WIDTH, y: p.y * height, half: half(s) }; }
@@ -141,7 +175,7 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
     ways.forEach((w, i) => {
       const to = me.y + (i - (ways.length - 1) / 2) * PORT, n = (v: number) => v.toFixed(1);
       const thread = (o: number) => {
-        if (!w.ahead) return returnThread(w.a, { x: me.x, y: to }, w.back, o);
+        if (!w.ahead) return returnThread(w.a, { x: me.x, y: to }, w.back, o, 1, aspect ? aspect * WIDTH / height : 1);
         let y = w.a.y, t = o, d = `M${n(w.a.x)} ${n(y + t)}`;
         for (const b of [...w.bends, { after: w.after, x: me.x, y: to }]) { const [p, q] = bend(b.after, b.x), m = (p + q) / 2, u = Math.abs(b.y - y) < 0.05 ? t : -t; d += `H${n(p)}C${n(m)} ${n(y + t)} ${n(m)} ${n(b.y + u)} ${n(q)} ${n(b.y + u)}`; y = b.y; t = u; }
         return `${d}H${n(me.x)}`;
@@ -155,13 +189,12 @@ export function scatter(steps: Step[], places: Places, below = false): Weave {
 }
 
 /** Keep overlapping feedback paths in separate lanes, with their labels on the straight section. */
-export function feedbackRoutes(steps: Step[], { nodes, gap, height }: Weave) {
+export function feedbackRoutes(steps: Step[], { nodes, gap, height }: Weave, aspect = height / WIDTH) {
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const used: { left: number; right: number; x: number; y: number }[] = [];
   const width = Math.min(32, gap * 0.8);
   const point = (p: Node) => ({ x: p.left * WIDTH / 100, y: p.top * height / 100 });
-  // Leave more room around step names when a short graph stretches across the window.
-  const spread = Math.max(1, Math.min(2, gap / 14, 2 * ROW / height));
+  const scale = aspect * WIDTH / height;
   return steps.flatMap((step) => Object.entries(step.feedback ?? {}).map(([from, n]) => {
     const a = byId.get(from)!, b = byId.get(step.id)!;
     const mid = Math.max(width / 2, Math.min(100 - width / 2, (a.left + b.left) / 2));
@@ -182,7 +215,7 @@ export function feedbackRoutes(steps: Step[], { nodes, gap, height }: Weave) {
     used.push({ left, right, ...label });
     const dir = a.left >= b.left ? 1 : -1;
     const start = point(a), end = point(b);
-    const paths = bundle((o) => returnThread(start, end, label.y * height / 100, o, dir, spread, label.x * WIDTH / 100));
+    const paths = bundle((o) => returnThread(start, end, label.y * height / 100, o, dir, scale, label.x * WIDTH / 100));
     return { from, to: step.id, n, dir, ...paths, ...label };
   }));
 }

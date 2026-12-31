@@ -39,6 +39,18 @@ function findMatches(slice: string, quote: string): { start: number; end: number
   return out;
 }
 
+/** Puts changes into a text. Each has to name a passage that is there exactly once. lost: those that do not. */
+export function applyEdits(text: string, edits: unknown): { text: string; lost: string[]; made: number } {
+  const lost: string[] = []; let out = text, made = 0;
+  for (const e of Array.isArray(edits) ? edits : []) {
+    if (typeof e?.old !== 'string' || typeof e.new !== 'string' || !e.old.trim()) { lost.push(String(e?.old ?? '')); continue; }
+    const whole = out.split(e.old); if (whole.length === 2) { out = whole.join(e.new); made++; continue; }
+    const at = whole.length > 2 ? [] : findMatches(out, e.old); if (at.length !== 1) { lost.push(e.old); continue; }
+    out = out.slice(0, at[0]!.start) + e.new.trim() + out.slice(at[0]!.end); made++;
+  }
+  return { text: out, lost, made };
+}
+
 const TEX_SYM_MAP: Record<string, string> = {
   times: '×', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
   approx: '≈', equiv: '≡', propto: '∝', sim: '~', cdot: '·', in: '∈',
@@ -108,7 +120,7 @@ type TexEnclosure = { outerStart: number; innerStart: number; innerEnd: number; 
  * Projects realistic LaTeX prose/tables into clean readable text while preserving exact
  * `[rawStart, rawEnd)` character offsets back into the original `.tex` source.
  */
-function projectTexWithSpans(source: string): { text: string; starts: number[]; ends: number[]; enclosures: TexEnclosure[] } {
+function projectTexWithSpans(source: string, pdf = false): { text: string; starts: number[]; ends: number[]; enclosures: TexEnclosure[] } {
   const chars: string[] = [], starts: number[] = [], ends: number[] = [], enclosures: TexEnclosure[] = [];
   const emit = (str: string, rawStart: number, rawEnd: number) => {
     for (const ch of str) { chars.push(ch); starts.push(rawStart); ends.push(rawEnd); }
@@ -119,6 +131,19 @@ function projectTexWithSpans(source: string): { text: string; starts: number[]; 
   const scanStart = docBegin ? docBegin.index + docBegin[0].length : 0;
   const bibOrEnd = /\\begin\{thebibliography\}|\\end\{document\}/.exec(source.slice(scanStart));
   const scanEnd = bibOrEnd ? scanStart + bibOrEnd.index : source.length;
+
+  // In a standard numbered bibliography the page shows [1], while
+  // Evidence uses [key]. Leave custom labels and cross-references alone.
+  const bibliography = pdf ? source.slice(scanEnd).replace(/(?<!\\)%.*$/gm, '') : '';
+  const numbers = new Map<string, number>();
+  if (bibliography.startsWith('\\begin{thebibliography}') && !/\\bibitem\s*\[/.test(bibliography)) {
+    for (const item of bibliography.matchAll(/\\bibitem\s*\{([^}]+)\}/g)) numbers.set(item[1]!.trim(), numbers.size + 1);
+  }
+  const citation = (m: RegExpExecArray) => {
+    const key = m[1]!.trim();
+    const ids = /^~?\\cite\{/.test(m[0]) && numbers.size ? key.split(',').map((k) => numbers.get(k.trim())) : [];
+    return ' [' + (ids.length && ids.every(Boolean) ? ids.join(', ') : key) + ']';
+  };
 
   const walk = (from: number, to: number, inMath = false) => {
     let i = from;
@@ -136,13 +161,21 @@ function projectTexWithSpans(source: string): { text: string; starts: number[]; 
         const cm = /^~\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]*)\}/.exec(rest)
           ?? /^~\\(?:eq|page|auto|c|C|name)?ref\*?\{([^}]*)\}/.exec(rest);
         if (cm) {
-          emit(` [${cm[1]!.trim()}]`, i, i + cm[0].length);
+          emit(citation(cm), i, i + cm[0].length);
           i += cm[0].length;
           continue;
         }
         emit(' ', i, i + 1);
         i++;
         continue;
+      }
+      if (pdf && !inMath && (ch === '-' || ch === "'" || ch === '`')) {
+        const punctuation = /^(?:---?|''|``)/.exec(source.slice(i, i + 3));
+        if (punctuation) {
+          emit(ch === '-' ? '-' : '"', i, i + punctuation[0].length);
+          i += punctuation[0].length;
+          continue;
+        }
       }
       // Inline math $...$
       if (ch === '$' && !inMath) {
@@ -209,7 +242,7 @@ function projectTexWithSpans(source: string): { text: string; starts: number[]; 
         const citeM = /^\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\])*\{([^}]*)\}/.exec(rest)
           ?? /^\\(?:eq|page|auto|c|C|name)?ref\*?\{([^}]*)\}/.exec(rest);
         if (citeM) {
-          emit(` [${citeM[1]!.trim()}]`, i, i + citeM[0].length);
+          emit(citation(citeM), i, i + citeM[0].length);
           i += citeM[0].length;
           continue;
         }
@@ -511,10 +544,10 @@ function isBalancedTexSlice(slice: string): boolean {
 }
 
 /** Maps a rendered Evidence passage or Markdown table back to exact raw LaTeX offsets, failing closed on ambiguity or unbalanced spans. */
-function findTexRenderedMatches(slice: string, quote: string): { hits: { start: number; end: number }[]; unbalanced?: boolean } {
+function findTexRenderedMatches(slice: string, quote: string, pdf = false): { hits: { start: number; end: number }[]; unbalanced?: boolean } {
   const { norm: needle } = normalizeWithMap(quote);
   if (needle.replace(/\s+/g, '').length < 3) return { hits: [] };
-  const proj = projectTexWithSpans(slice);
+  const proj = projectTexWithSpans(slice, pdf);
   const { norm: hay, mapStart, mapEnd } = normalizeWithMap(proj.text, proj.starts, proj.ends);
   const rawHits: { start: number; end: number }[] = [];
   let sawUnbalanced = false;
@@ -645,12 +678,30 @@ export function resolveTargetSpan(source: string, target: RevisionTarget, kind: 
       return { ok: false, code: 'ambiguous', reason: `That selection appears ${hits.length} times in the document. Mark a slightly longer, unique passage so only the intended part is changed.` };
     }
   }
+  // A PDF may split a word at the right margin. Check both discretionary
+  // and real hyphens, and reject multiple matches even when only one of
+  // them is literal in the source (the other might contain formatting).
+  if (!hits.length && kind === 'paper' && target.page && !target.rawQuote) {
+    const selected = quote.replace(/[\uFB00-\uFB06]/g, (x) => x.normalize('NFKC')).replace(/\u00ad/g, '');
+    const wrap = /(?<=\p{L})[-‐][ \t]*\r?\n\s*(?=\p{L})/gu;
+    const variants = new Set([selected.replace(wrap, ''), selected.replace(wrap, '-')]);
+    const seen = new Set<string>();
+    for (const phrase of variants) {
+      const projected = findTexRenderedMatches(searchSlice, phrase, true);
+      for (const hit of projected.hits) {
+        const key = `${hit.start}:${hit.end}`;
+        if (!seen.has(key)) hits.push(hit);
+        seen.add(key);
+      }
+      if (projected.unbalanced) unbalanced = true;
+    }
+  }
   // 2. Literal / whitespace-flexible match on quote
-  if (!hits.length) {
+  if (!hits.length && !unbalanced) {
     hits = findMatches(searchSlice, quote);
   }
   // 3. Realistic LaTeX-to-source mapping (citations, inline formatting, math, tables, escapes)
-  if (!hits.length && kind !== 'slides-deck') {
+  if (!hits.length && !unbalanced && kind !== 'slides-deck' && !(kind === 'paper' && target.page)) {
     const texRes = findTexRenderedMatches(searchSlice, quote);
     hits = texRes.hits;
     unbalanced = !!texRes.unbalanced;
@@ -667,7 +718,7 @@ export function resolveTargetSpan(source: string, target: RevisionTarget, kind: 
   const h = hits[0]!;
   const start = searchOffset + h.start, end = searchOffset + h.end;
   const where = [target.page ? `${kind === 'paper' ? 'Page' : 'Slide'} ${target.page}` : '', target.label ?? ''].filter(Boolean).join(' · ');
-  return { ok: true, start, end, matched: source.slice(start, end), scopeLabel: where || 'Marked passage', ...(target.page ? { slideIndex: target.page - 1 } : {}) };
+  return { ok: true, start, end, matched: source.slice(start, end), scopeLabel: where || 'Marked passage', ...(target.page && kind !== 'paper' ? { slideIndex: target.page - 1 } : {}) };
 }
 
 /**

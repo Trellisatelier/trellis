@@ -1,7 +1,7 @@
 // Talking to the coordinator: the box under the work, and the whole conversation as a sheet.
 import { dates, said } from '../shared/words.ts';
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { atMost, progress, settingsOf, sharing } from '../shared/plan.ts';
+import { atMost, goesOn, progress, settingsOf, sharing } from '../shared/plan.ts';
 import type { Card, Change, Message, ProjectView, StepSettings } from '../shared/types.ts';
 import { app, list } from './bridge.ts';
 import { again, outcome } from './Editor.tsx';
@@ -62,17 +62,23 @@ const STATE = { open: '', approved: 'You approved this plan.', declined: 'You tu
 export function PlanCard({ view, message, act, onDone, onOpen }: { view: ProjectView; message: Message; act: Act; onDone?: () => void; onOpen?: (id: string) => void }) {
   const { changes, state } = message.plan!, result = state === 'open' ? outcome(view, changes) : null, all = [...view.project.steps, ...view.project.removed];
   const name = (id: string) => { const add = changes.find((c) => c.do === 'add' && c.id === id); return all.find((s) => s.id === id)?.name ?? (add?.do === 'add' ? add.set.name : id); };
+  /** Whether the step will go on without the person. Unknown once the plan is no longer open and the project asks only at key decisions. */
+  const goes = (c: Change) => {
+    if (c.do === 'remove' || !view.project.keys || c.set.auto) return c.do !== 'remove' && !!c.set.auto;
+    const s = result?.steps?.find((x) => (c.do === 'add' ? x.name === c.set.name.replace(/\s+/g, ' ').trim() : x.id === c.id));
+    return s && goesOn({ steps: result!.steps!, keys: true }, s);
+  };
   const decide = (answer: 'approve' | 'start' | 'no') => void act(() => app.decide(message.id, answer)).then((ok) => ok && answer !== 'no' && onDone?.());
   return (
     <div className={`plan ${state}`}>
-      {changes.map((c, i) => <Row key={i} change={c} name={name} old={c.do === 'change' ? all.find((s) => s.id === c.id) : undefined} open={state === 'open'} onOpen={c.do === 'add' && result?.steps && onOpen ? () => { const s = result.steps!.find((x) => x.name === c.set.name.replace(/\s+/g, ' ').trim()); if (s) onOpen(s.id); } : undefined} />)}
+      {changes.map((c, i) => <Row key={i} change={c} goes={goes(c)} name={name} old={c.do === 'change' ? all.find((s) => s.id === c.id) : undefined} open={state === 'open'} onOpen={c.do === 'add' && result?.steps && onOpen ? () => { const s = result.steps!.find((x) => x.name === c.set.name.replace(/\s+/g, ' ').trim()); if (s) onOpen(s.id); } : undefined} />)}
       {result?.steps && <p className="g">{progress(view.project.steps, view.states, result.steps)}. Agents do the steps. The inputs come from you.</p>}
       {result ? <div className="pf"><p className={result.problem ? 'err' : 'g'}>{result.problem || again(result.again)}</p><button className="b" onClick={() => decide('no')}>Not now</button>{!result.problem && <><button className="b" onClick={() => decide('approve')}>Approve</button><button className="b k" onClick={() => decide('start')}>Approve and start</button></>}</div> : <p className="g">{message.plan!.by ? `${message.plan!.by} approved this plan in your place.` : STATE[state]}</p>}
     </div>
   );
 }
 
-function Row({ change: c, name, old, open, onOpen }: { onOpen?: () => void; change: Change; name: (id: string) => string; old?: ProjectView['project']['steps'][number]; open: boolean }) {
+function Row({ change: c, goes, name, old, open, onOpen }: { onOpen?: () => void; change: Change; goes: boolean | undefined; name: (id: string) => string; old?: ProjectView['project']['steps'][number]; open: boolean }) {
   if (c.do === 'remove') return <section><h3><em>Remove</em>{name(c.id)}</h3><p className="g">Its files stay, and it can be put back.</p></section>;
   // of a change, only what really differs is listed
   const was = old?.kind === 'agent' && open ? settingsOf(old) : undefined, s = Object.fromEntries(Object.entries(c.set).filter(([k, v]) => !was || JSON.stringify(v) !== JSON.stringify(was[k as keyof StepSettings]))) as Partial<StepSettings>, asked = c.set.format === 'you' || (old?.kind === 'you' && !!old.goal);
@@ -85,7 +91,7 @@ function Row({ change: c, name, old, open, onOpen }: { onOpen?: () => void; chan
         {!!s.reviewers?.length && <><dt>Reviewed by</dt><dd>{list(s.reviewers.map((x) => x.name))}</dd></>}{!asked && !s.reviewers && s.worker && <><dt>{s.format === 'ideas' ? 'Ideas from' : 'Done by'}</dt><dd><i className="dot" style={{ background: hue(s.worker.provider) }} /> {s.worker.name}</dd></>}{!asked && s.checker && <><dt>{s.format === 'ideas' ? 'And from' : 'Checked by'}</dt><dd><i className="dot" style={{ background: hue(s.checker.provider) }} /> {s.checker.name}</dd></>}{s.third && <><dt>And from</dt><dd><i className="dot" style={{ background: hue(s.third.provider) }} /> {s.third.name}</dd></>}{was?.checker && s.checker === null && <><dt>Checked by</dt><dd>Nobody</dd></>}{was?.third && s.third === null && <><dt>Third model</dt><dd>None</dd></>}
         {c.do === 'add' && s.format && s.format !== 'md' && <><dt>Makes</dt><dd>{{ tex: 'A typeset PDF, with LaTeX', src: 'A list of sources. It sends short search words to paper databases and the web, never your files', code: 'A program. You read it before anything runs', run: 'A report on what a program calculated. Programs run on this computer without internet, or you run them on your own hardware', pick: 'Two to four options. You choose', ideas: 'Three ideas from each model. You choose one', review: 'One review from each model, without seeing the others', deck: 'Slides for a talk, as a LaTeX PDF', slides: 'AI-designed editable slides, directly editable in Trellis', you: 'Nothing by itself. You provide it' }[s.format]}</dd></>}
         {(s.skill || (was?.skill && s.skill === null)) && <><dt>Skill</dt><dd>{s.skill?.name ?? 'None'}</dd></>}
-        {!asked && s.auto !== undefined && <><dt>When finished</dt><dd>{s.auto ? <b>Goes on without asking you, if every check passes</b> : s.format === 'pick' || s.format === 'ideas' ? 'Waits for your choice' : s.lock ? 'Waits for your approval, and is then locked' : 'Waits for your approval'}</dd></>}</dl></section>
+        {!asked && s.auto !== undefined && goes !== undefined && <><dt>When finished</dt><dd>{goes ? <b>Goes on without asking you, if every check passes</b> : s.format === 'pick' || s.format === 'ideas' ? 'Waits for your choice' : s.lock ? 'Waits for your approval, and is then locked' : 'Waits for your approval'}</dd></>}</dl></section>
   );
 }
 

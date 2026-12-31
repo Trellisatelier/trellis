@@ -8,6 +8,7 @@ import type { Agents } from '../src/agents/agent.ts';
 import { find } from '../src/agents/process.ts';
 import { compare, RULES } from '../src/engine/analysis.ts';
 import { evidence } from '../src/engine/evidence.ts';
+import { namesChanged } from '../src/engine/profile.ts';
 import { checkMeant, checkNumbers, checkStages } from '../src/engine/checks.ts';
 import { provided } from '../src/engine/files.ts';
 import { Plain, Store } from '../src/engine/project.ts';
@@ -15,7 +16,7 @@ import { orderOf, readBrought } from '../src/engine/handover.ts';
 import { helper, HELPER_API, lookAtProgram, python, runProgram, type Value } from '../src/engine/python.ts';
 import { kit, plansProgram, Runner } from '../src/engine/run.ts';
 import { opened, readCode, readResults, readStages, RESULTS, writeCode } from '../src/shared/code.ts';
-import { ALLOWED, COVERED, DESCRIBED, STAGED, tally, verdict } from '../src/shared/plan.ts';
+import { ALLOWED, COVERED, DESCRIBED, MEANT, NUMBERS, PAGE_BOUNDS, REPROGRAMMED, STAGED, tally, verdict } from '../src/shared/plan.ts';
 import type { Result } from '../src/shared/types.ts';
 import { claude, codex, DATA, FIRST, make, PYTHON, REPORT, SECOND, step } from './make.ts';
 
@@ -56,12 +57,12 @@ test('what is wrong with a program is said, and nothing it writes is taken on tr
 });
 
 /** Claude and Codex as stand-ins that answer every form an analysis uses. */
-function setup(say: { first?: string[]; second?: string; report?: string[]; paper?: string; code?: object[] } = {}) {
+function setup(say: { first?: string[]; second?: string; report?: string[]; paper?: string; code?: object[]; misses?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'trellis-run-')), csv = join(dir, 'attendance.csv'); writeFileSync(csv, DATA);
   const store = make(join(dir, 'P'), [csv], { name: 'Analysis', goal: 'Compare the change.', format: 'run' }), asked: { who: string; kind: string; prompt: string }[] = [], next = (list: string[], kind: string) => list[Math.min(asked.filter((a) => a.who === 'claude' && a.kind === kind).length - 1, list.length - 1)];
   const answer = (who: string) => async (j: { prompt: string; schema: object }) => {
     const shape = JSON.stringify(j.schema), kind = ['packages', 'program', 'report', 'document', 'checks'].find((k) => shape.includes(`"${k}"`))!; asked.push({ who, kind, prompt: j.prompt });
-    return kind === 'packages' ? { runs: 'in_trellis', packages: '', says: 'It compares both groups.', program: FIRST, ...say.code?.[Math.min(asked.filter((a) => a.kind === kind).length, say.code.length) - 1] } : kind === 'program' ? { program: who === 'codex' ? say.second ?? SECOND : next(say.first ?? [FIRST], kind) } : kind === 'report' ? { report: next(say.report ?? [REPORT], kind) } : kind === 'document' ? { document: say.paper } : { checks: [...j.prompt.matchAll(/^(check-\d+): /gm)].map(([, id]) => ({ id, pass: true, reason: 'ok', quote: '' })) };
+    return kind === 'packages' ? { runs: 'in_trellis', packages: '', says: 'It compares both groups.', program: FIRST, ...say.code?.[Math.min(asked.filter((a) => a.kind === kind).length, say.code.length) - 1] } : kind === 'program' ? { program: who === 'codex' ? say.second ?? SECOND : next(say.first ?? [FIRST], kind) } : kind === 'report' ? { report: next(say.report ?? [REPORT], kind), ...(shape.includes('"misses"') ? { misses: say.misses ?? '' } : {}) } : kind === 'document' ? { document: say.paper } : { checks: [...j.prompt.matchAll(/^(check-\d+): /gm)].map(([, id]) => ({ id, pass: true, reason: 'ok', quote: '' })) };
   };
   const same = { info: async () => { throw new Error('unused'); }, limits: async () => true }, agents: Agents = { claude: { ...same, ask: answer('claude') }, codex: { ...same, ask: answer('codex') } };
   const id = store.project.steps.at(-1)!.id; return { store, id, asked, runner: new Runner(agents), done: () => store.project.attempts[id]! };
@@ -72,12 +73,12 @@ test('an analysis is calculated twice, saved with its programs, and used in a pa
   assert.equal(t.done().state, 'ready', t.done().note); assert.deepEqual(t.done().results.map((r) => [r.pass, r.reason]).slice(0, 3), [[true, 'It calculated 2 numbers and made 1 figure, twice with the same result.'], [true, 'Codex Test 1 wrote its own program, without seeing the first one or its results. All 2 numbers agree within 0.1%.'], [true, 'All 2 numbers were found among the results or in the given texts.']]); assert.deepEqual(t.done().results.map(verdict), ['passed', 'passed', 'passed', 'partly', 'unchecked', 'passed']);
   const second = t.asked.find((a) => a.who === 'codex' && a.kind === 'program')!.prompt; assert.ok(!second.includes('groupby') && !/\b1\.6|2\.0\b/.test(second.replace(DATA, ''))); assert.match(second, /This holds for all of them: All rows of attendance\.csv[\s\S]*- difference: moved_change minus/);
   const text = t.store.draft(t.id); assert.match(text, /!\[Mean change in attendance by group\]\(\.\.\/results\/Analysis\/change\.png\)/); assert.match(text, /## Numbers from the program\n\nAll rows of/); assert.match(text, /\| moved_change \| 2 \|/);
-  t.store.approve(t.id, t.done().sha!); const at = join(t.store.folder, 'code', 'Analysis'); assert.deepEqual([at, join(t.store.folder, 'results', 'Analysis')].map((d) => readdirSync(d).sort()), [['program.py', 'second-program.py', 'trellis.py'], ['change.pdf', 'change.png', 'printed.txt', 'results.json', 'second-results.json']], 'programs lie with the code'); assert.deepEqual(t.store.others(), []); assert.equal(Store.open(t.store.folder).state(t.id), 'accepted');
+  t.store.approve(t.id, t.done().sha!); const at = join(t.store.folder, 'code', 'Analysis'); assert.deepEqual([at, join(t.store.folder, 'results', 'Analysis')].map((d) => readdirSync(d).sort()), [['program.py', 'second-program.py', 'trellis.py'], ['change.pdf', 'change.png', 'printed.txt', 'results.json', 'second-results.json', 'v1']], 'programs lie with the code'); assert.deepEqual(t.store.others(), []); assert.equal(Store.open(t.store.folder).state(t.id), 'accepted');
   assert.match(execFileSync(join(process.env.TRELLIS_PYTHON!, 'bin/python'), ['-B', join(at, 'second-program.py')], { cwd: join(t.store.folder, 'data') }).toString(), /difference = 1\.(6|59999)/); // it also runs without Trellis
 
   if (await find('tectonic')) {
     t.store.change([{ do: 'add', id: 'paper', set: step({ name: 'Paper', needs: [t.id], format: 'tex', worker: codex, checker: claude }) }]); await t.runner.start(t.store, 'paper'); const p = t.store.project.attempts.paper!;
-    assert.deepEqual(p.results.map((r) => r.pass), [true, true, true, true, true, true, true], JSON.stringify(p.results)); assert.match(p.results[3]!.reason, /^The number was found/); assert.match(t.asked.findLast((a) => a.kind === 'document')!.prompt, /- figures\/analysis-1-change\.pdf: Mean change in attendance by group/); t.store.approve('paper', p.sha!); assert.ok(existsSync(join(t.store.folder, 'documents/analysis-change.pdf')), 'also under the name the text calls it by');
+    assert.deepEqual(p.results.map((r) => r.pass), [true, true, true, true, true, true, true], JSON.stringify(p.results)); assert.equal(p.results[1]!.check, PAGE_BOUNDS); assert.match(p.results.find((r) => r.check === NUMBERS)!.reason, /^The number was found/); assert.match(t.asked.findLast((a) => a.kind === 'document')!.prompt, /- figures\/analysis-1-change\.pdf: Mean change in attendance by group/); t.store.approve('paper', p.sha!); assert.ok(existsSync(join(t.store.folder, 'documents/analysis-change.pdf')), 'also under the name the text calls it by');
   }
 
   // a changed figure is kept aside, and one that is no longer made goes
@@ -90,6 +91,56 @@ test('a wrong calculation or a wrong number in the report is found and goes back
     t.test('the report', async () => { const s = setup({ report: [REPORT.replace('1.6', '1.7'), REPORT] }); await s.runner.start(s.store, s.id); assert.equal(s.done().tryNo, 2); assert.ok(s.done().results.every((r) => r.pass)); assert.match(s.asked.filter((a) => a.kind === 'report')[1]!.prompt, /1\.7 is not among the calculated numbers/); assert.equal(s.asked.filter((a) => a.kind === 'program').length, 2, 'the confirmed programs were kept'); assert.ok(s.done().files!['second-program.py']); }),
     t.test('a program that never works', async () => { const s = setup({ first: ['boom'] }); await s.runner.start(s.store, s.id); assert.equal(s.done().state, 'failed'); assert.match(s.done().note, /stopped with an error, also after it was corrected\. The message was: NameError/); }),
   ]);
+});
+
+test('when only the data changed, the approved program runs again, and is changed only if it no longer fits', { skip, concurrency: true }, async (t) => {
+  /** Approves an analysis, gives it other data, and runs it again. */
+  const again = async (data: string, then: Parameters<typeof setup>[0]) => {
+    const say = {}, s = setup(say), csv = s.store.project.steps.find((x) => x.file === 'attendance.csv')!.id; await s.runner.start(s.store, s.id); s.store.approve(s.id, s.done().sha!); s.asked.length = 0; Object.assign(say, then);
+    writeFileSync(s.store.at(s.store.step(csv)), data); s.store.useMine(csv); await s.runner.start(s.store, s.id); assert.equal(s.done().state, 'ready', s.done().note); assert.ok(s.done().results.every((r) => r.pass), JSON.stringify(s.done().results));
+    return { ...s, csv, mine: (kind: string) => s.asked.filter((x) => x.who === 'claude' && x.kind === kind) };
+  }, NEW = DATA.replace('92.0', '95.0'), RIGHT = REPORT.replace('2.0', '3.0').replace('1.6', '2.6'), ALL = FIRST.replace("value('", "# all groups\nvalue('");
+  await Promise.all([
+    t.test('it fits', async () => {
+      const s = await again(NEW, { report: [RIGHT] }); assert.deepEqual(s.done().updates, [s.csv]); assert.equal(s.mine('program').length, 0, 'its author writes no program'); assert.equal(s.asked.filter((x) => x.who === 'codex' && x.kind === 'program').length, 1, 'the checker still writes its own, for the new data');
+      assert.equal(s.store.made(s.id, 'draft')['program.py']!.toString(), FIRST); assert.match(s.done().results[0]!.reason, /^The approved program ran again on the new data\. It calculated 2 numbers/); assert.match(s.store.draft(s.id), /\| moved_change \| 3 \|/);
+      const p = s.mine('report')[0]!.prompt; assert.match(p, /\+ Adams,moved,90\.0,95\.0[\s\S]*Your last report was:[\s\S]*Attendance rose/); assert.ok(!p.includes('## Numbers from the program')); assert.match(p, /attendance\.csv with the version before it\. No name, code or column is new or gone/);
+      s.asked.length = 0; await s.runner.start(s.store, s.id); assert.equal(s.done().updates, undefined); assert.equal(s.mine('program').length, 1, 'done again with the draft there, the program is written anew');
+    }),
+    t.test('it stops', async () => {
+      const s = await again(NEW.replace('before,after', 'earlier,later'), { report: [RIGHT], first: [FIRST.replace("pd.read_csv('attendance.csv')", "pd.read_csv('attendance.csv').rename(columns={'earlier': 'before', 'later': 'after'})")], second: SECOND.replaceAll("'before'", "list(r)[2]").replaceAll("'after'", "list(r)[3]") });
+      assert.equal(s.done().tryNo, 1); assert.equal(s.mine('program').length, 1); assert.match(s.mine('program')[0]!.prompt, /stopped with an error on the new data[\s\S]*AttributeError[\s\S]*Your last program was:/); assert.match(s.done().results[0]!.reason, /^The approved program did not fit the new data, so it was changed\. The reason was: “AttributeError: .*” It calculated 2 numbers/);
+    }),
+    t.test('it leaves something out', async () => {
+      const s = await again(`${NEW}Gray,left,90.0,91.0\n`, { report: [RIGHT], first: [ALL], misses: 'It ignores the new group.' }); assert.equal(s.mine('program').length, 1); assert.match(s.mine('program')[0]!.prompt, /was approved\. This happened since[\s\S]*does not fit the new data\. It ignores the new group\.[\s\S]*change only the lines that this affects/); assert.match(s.done().results[0]!.reason, /The reason was: “It ignores the new group\.” It calculated/); assert.ok(!s.asked.some((x) => /did not pass/.test(x.prompt))); assert.equal(s.mine('report').length, 2); for (const x of [s.mine('report')[0]!, s.mine('program')[0]!]) assert.match(x.prompt, /- "group": new "left"/); assert.equal(s.store.made(s.id, 'draft')['program.py']!.toString(), ALL);
+    }),
+    t.test('the question changed too', async () => { const s = setup(); await s.runner.start(s.store, s.id); s.store.approve(s.id, s.done().sha!); s.store.change([{ do: 'change', id: s.id, set: { needs: ['question', ...s.store.step(s.id).needs.filter((n) => n !== 'question')] } }]); await s.runner.start(s.store, s.id); s.store.approve(s.id, s.done().sha!); s.store.rewrite('question', 'Something else?'); await s.runner.start(s.store, s.id); assert.equal(s.done().updates, undefined); }),
+  ]);
+});
+
+test('a changed program waits for the person, also when other steps go on, and says why after a correction', { skip, concurrency: true }, async (t) => {
+  const NEW = DATA.replace('92.0', '95.0'), one = (x: string) => `Attendance rose by ${x} points in the schools that moved.`, FIXED = FIRST.replace("value('", "# all groups\nvalue('");
+  /** An approved analysis with a step after it, asked only at key decisions. */
+  const start = async (data: string, then: Parameters<typeof setup>[0]) => {
+    const say: Parameters<typeof setup>[0] = { report: [one('2.0')] }, s = setup(say), csv = s.store.project.steps.find((x) => x.file === 'attendance.csv')!.id; await s.runner.start(s.store, s.id); s.store.approve(s.id, s.done().sha!); s.asked.length = 0; Object.assign(say, then);
+    s.store.change([{ do: 'add', id: 'next', set: step({ name: 'Next', needs: [s.id] }) }]); s.store.setPilot('keys'); const give = (d: string) => { writeFileSync(s.store.at(s.store.step(csv)), d); s.store.useMine(csv); }; give(data); await s.runner.start(s.store, s.id); return { ...s, csv, give };
+  };
+  await Promise.all([
+    t.test('it fits, so it goes on', async () => { const s = await start(NEW, { report: [one('3.0')] }); assert.equal(s.store.state(s.id), 'accepted'); assert.match(s.store.current(s.id)!.results[0]!.reason, /^The approved program ran again/); }),
+    t.test('it was changed, so it waits', async () => { const s = await start(NEW, { report: [one('3.0')], first: [FIXED], misses: 'The unit changed.' }); assert.equal(s.store.state(s.id), 'needs-you'); assert.ok(s.done().results.every((r) => r.pass)); assert.deepEqual(s.store.view().reviewNotes?.[s.id], [REPROGRAMMED]); s.store.approve(s.id, s.done().sha!); assert.equal(s.store.view().reviewNotes, undefined); }),
+    t.test('a corrected report still says why', async () => { const s = await start(NEW, { report: [one('3.0'), one('9.7'), one('3.0')], first: [FIXED], misses: 'The unit changed.' }); assert.equal(s.done().tryNo, 2); assert.match(s.done().results[0]!.reason, /The reason was: “The unit changed\.” It calculated/); assert.equal(s.store.state(s.id), 'needs-you'); }),
+    t.test('other data while the update waits', async () => { const s = await start(NEW, { report: [one('3.0')], first: [FIXED], misses: 'The unit changed.' }); s.give(NEW.replace('93.5', '93.6')); await s.runner.start(s.store, s.id); assert.deepEqual(s.done().updates, [s.csv]); }),
+  ]);
+});
+
+test('names that are new or gone are found in all rows of a table', () => {
+  const t = (rows: string[], head = 'site,wave,ms,day') => Buffer.from(`${head}\n${rows.join('\n')}\n`), row = (site: string, wave = 1, i = 0) => `${site},${wave},${i}.5,2026-01-0${1 + (i % 9)}`, many = (n: number, x: string[] = []) => t([...Array.from({ length: 3000 }, (_, i) => row(`S${i % n}`, 1 + (i % 2), i)), ...x]);
+  const hidden = many(30).toString().split('\n'); hidden.splice(1500, 0, row('NEW', 3)); const says = namesChanged('a.csv', many(30), Buffer.from(hidden.join('\n')))!;
+  assert.match(says, /- "site": new "NEW"$/m, 'also in the middle of many'); assert.match(says, /- "wave": new "3"$/m, 'a code counts'); assert.ok(!/"ms"|"day"/.test(says), 'a measurement or a date does not');
+  assert.match(namesChanged('a.csv', many(30), many(30, [row('S1', 1, 7)]))!, /No name, code or column is new or gone/); assert.match(namesChanged('a.csv', t([row('A'), row('B')]), t([row('A')]))!, /- "site": gone "B"/);
+  assert.match(namesChanged('a.csv', t(['A,1,2,x']), t(['A,1,2,x'], 'site,wave,s,day'))!, /- Columns: new "s"; gone "ms"/); assert.match(namesChanged('a.csv', many(30), many(60))!, /new (?:"S\d+", ){19}"S\d+" and 10 more/); assert.match(namesChanged('a.csv', many(600), many(601))!, /"site": not compared, it has more than 500/);
+  const ms = (k: number) => t([1200, 1300, 1450, 1390, 1210].map((v, i) => `S${i},1,${v / k + 0.0001},2026-01-01`)); assert.match(namesChanged('a.csv', ms(1), ms(1000))!, /- "ms": its middle value was about 1300 and is now about 1\.3001, so the unit may have changed/); assert.match(namesChanged('a.csv', ms(1), ms(2))!, /no size is very different/);
+  assert.match(namesChanged('a.json', Buffer.from('{"rows":[{"g":"a"}]}'), Buffer.from('{"rows":[{"g":"a"},{"g":"b"}]}'))!, /- "g": new "b"/); assert.equal(namesChanged('a.txt', Buffer.from('a'), Buffer.from('b')), null);
 });
 
 test('a large table is kept whole, and agents read its beginning', () => {
@@ -117,9 +168,20 @@ test('an approved program that stops goes back to its author, and runs again onc
   t.store.approve('code', t.last('code').sha!); t.runner.advance(t.store); await t.idle(); assert.equal(t.last('experiment').state, 'ready', t.last('experiment').note); assert.throws(() => t.runner.correct(t.store, 'experiment'), /no error/);
 });
 
+test('when the data changed, a program from a step of its own and its report start from what was approved', { skip }, async () => {
+  const say: Parameters<typeof setup>[0] = {}, t = apart(say), csv = t.store.project.steps.find((x) => x.file === 'attendance.csv')!.id; await t.runner.start(t.store, 'code'); t.store.approve('code', t.last('code').sha!); await t.runner.start(t.store, 'experiment'); t.store.approve('experiment', t.last('experiment').sha!); t.asked.length = 0;
+  say.report = [REPORT.replace('2.0', '3.0').replace('1.6', '2.6')]; writeFileSync(t.store.at(t.store.step(csv)), DATA.replace('92.0', '95.0')); t.store.useMine(csv); await t.runner.start(t.store, 'code'); assert.deepEqual(t.last('code').updates, [csv]);
+  const p = t.asked.find((x) => x.kind === 'packages')!.prompt; assert.match(p, /\+ Adams,moved,90\.0,95\.0[\s\S]*hand it over unchanged/); assert.ok(p.includes(FIRST.trim()), 'the approved program is there'); t.store.approve('code', t.last('code').sha!);
+  await t.runner.start(t.store, 'experiment'); const b = t.last('experiment'); assert.equal(b.state, 'ready', b.note); assert.ok(b.results.every((r) => r.pass), JSON.stringify(b.results)); assert.ok(b.updates?.includes('code')); assert.match(b.results[0]!.reason, /^It calculated 2 numbers/);
+  const r = t.asked.filter((x) => x.kind === 'report'); assert.equal(r.length, 1); assert.match(r[0]!.prompt, /Your last report was:[\s\S]*Attendance rose/); assert.ok(!r[0]!.prompt.includes('In misses'), 'nobody but the person changes this program');
+});
+
 test('the folder with the program gives the approved numbers again, without Trellis', { skip }, async () => {
   const t = apart(); await t.runner.start(t.store, 'code'); t.store.approve('code', t.last('code').sha!); assert.ok(existsSync(join(t.store.folder, 'code/trellis.py')), 'the program finds its helper beside it'); assert.deepEqual(t.store.others(), []);
   assert.match(execFileSync(join(process.env.TRELLIS_PYTHON!, 'bin/python'), ['-B', '../code/Code.py'], { cwd: join(t.store.folder, 'data') }).toString(), /moved_change = 2\.0/);
+  const copy = t.store.versionFolder('code', 1);
+  assert.equal(readFileSync(join(copy, 'attendance.csv'), 'utf8'), DATA);
+  assert.match(execFileSync(join(process.env.TRELLIS_PYTHON!, 'bin/python'), ['-B', 'Code.py'], { cwd: copy }).toString(), /moved_change = 2\.0/);
   assert.ok(!('expected-results.json' in kit(t.store, 'code')), 'nothing is approved yet'); await t.runner.start(t.store, 'experiment'); t.store.approve('experiment', t.last('experiment').sha!);
   const dir = mkdtempSync(join(tmpdir(), 'trellis-fresh-')), files = kit(t.store, 'code'); for (const [f, d] of Object.entries(files)) writeFileSync(join(dir, f), d); assert.match(files['requirements.txt']!.toString(), /^numpy==[\d.]+\n/); assert.match(files['How-to-run-it.txt']!.toString(), /compared with the new ones/);
   const again = () => execFileSync(join(process.env.TRELLIS_PYTHON!, 'bin/python'), ['-B', 'run.py'], { cwd: dir }).toString(); assert.match(again(), /2 of 2 numbers agree with the approved ones/);
@@ -261,4 +323,62 @@ test('a share that is compared with another is not taken for a difference', () =
   assert.deepEqual(m('At 22 people, the share was 0.4758, below one half.'), ['passed', 1, 1]); assert.deepEqual(m('At 22 people, the share was 0.4758, above 0.4.'), ['unchecked', 0, 1], 'the target is another one, so it stays open');
   v.push({ ...at('error', 0.0016, 'at 23 people', ''), meaning: 'Its standard error' }); assert.deepEqual(m('At 22 people, the share was 0.4758, below one half.'), ['unchecked', 0, 1], 'it is not clear which number is meant');
   assert.deepEqual(m('Schools that moved gained 1.6 points more.'), ['passed', 1, 1]); assert.deepEqual(m('Schools that moved had 1.6 points less.'), ['failed', 0, 1]);
+});
+
+test('a signed result cannot change direction or units in the report or its summary', { skip }, async () => {
+  const first = `from trellis import value
+value('change', 9.5 - 12, 'Treatment minus control latency', metric='change', unit='ms', condition='Treatment', baseline='Control')`;
+  const wrong = 'Treatment latency change was +2.5 seconds.';
+  const t = setup({ first: [first], second: first.replace('9.5 - 12', 'sum([-12, 9.5])'), report: [wrong], paper: wrong });
+  await t.runner.start(t.store, t.id);
+  const check = (id: string) => {
+    const a = t.store.project.attempts[id]!;
+    assert.equal(a.state, 'ready', a.note);
+    assert.deepEqual(a.results.filter((r) => r.by === 'program' && !r.pass).map((r) => r.check), [NUMBERS, MEANT]);
+    const mark = evidence(t.store, id, 'draft')!.blocks[0]!.marks[0]!;
+    assert.equal(mark.kind, 'unverified');
+    assert.match(mark.says, /sign or unit/);
+    assert.throws(() => t.store.approve(id, a.sha!), /Say why/);
+  };
+  check(t.id);
+  t.store.approve(t.id, t.done().sha!, 'Deliberately retaining a bad example for the downstream check.');
+  t.store.change([{ do: 'add', id: 'summary', set: step({ name: 'Summary', needs: [t.id], worker: codex, checker: claude }) }]);
+  await t.runner.start(t.store, 'summary');
+  check('summary');
+});
+
+test('recalculation distinguishes incompatible units and accepts aliases', () => {
+  const result = { name: 'delta', meaning: 'Change in latency', value: -2, unit: 'ms' };
+  const same = (unit: string) => compare([result], [{ ...result, unit }], 'Checker');
+  assert.ok(same('milliseconds').pass);
+  assert.equal(same('seconds').pass, false);
+  const source = [{ file: 'Analysis.md', text: '', values: [result] }];
+  assert.ok(checkNumbers('Change was −2 milliseconds.', source).pass);
+  for (const claim of ['Change was +2 ms.', 'Change was −2 seconds.']) assert.equal(checkNumbers(claim, source).pass, false);
+  const costs = [{ file: 'Costs.md', text: '', values: [{ ...result, unit: 'USD', value: 2500000 }] }];
+  assert.ok(checkNumbers('Costs were $2.5 million.', costs).pass);
+  assert.equal(checkNumbers('Costs were $2.5 billion.', costs).pass, false);
+});
+
+test('a result cannot be reassigned to a different site or corroborated by a mistaken summary', () => {
+  const values = [{ name: 'latency', condition: 'Site A', value: -2.51, unit: 'ms', meaning: 'Latency change' }];
+  for (const text of ['Site B changed by −2.5 ms.', 'Site A changed by +2.5 ms.', 'Site A changed by −2.5 seconds.']) {
+    assert.equal(checkNumbers(text, [{ file: 'Analysis.md', text, values }]).pass, false, text);
+    assert.equal(checkMeant(text, values).pass, false, text);
+  }
+  assert.ok(checkNumbers('Site A changed by −2.5 ms.', [{ file: 'Analysis.md', text: '', values }]).pass);
+});
+
+test('a second program that rounds as the rules say agrees, and a different number does not', () => {
+  const v = (value: number, meaning = 'Change at Site A.') => [{ name: 'change_a', value, meaning }], rule = 'Changes are rounded to one decimal place in the report.', ok = (a: number, b: number, rules = rule, meaning?: string) => compare(v(a, meaning), v(b), 'Codex', rules).pass;
+  assert.ok(ok(-2.51, -2.5)); assert.ok(ok(2.5, 2.51), 'whichever of the two is rounded'); assert.ok(ok(-2.51, -2.5, '', 'Change, rounded to one decimal place.'));
+  assert.match(compare(v(-2.51), v(-2.5), 'Codex', rule).reason, /after rounding.*change_a/, 'the person is told');
+  assert.doesNotMatch(compare(v(-2.51), v(-2.51), 'Codex', rule).reason, /rounding/);
+  assert.ok(!ok(-2.51, -2.5, ''), 'nothing was said about rounding'); assert.ok(!ok(-2.51, 2.5)); assert.ok(!ok(-2.56, -2.5)); assert.ok(!ok(-2.51, -2.4));
+  assert.ok(!ok(2.51, 3), 'a whole number can be a count'); assert.ok(!ok(0.049, 0.1), 'one digit says too little'); assert.ok(!ok(0.0449, 0.04));
+});
+
+test('the second program is told not to round', async () => {
+  const s = setup(); await s.runner.start(s.store, s.id);
+  assert.match(s.asked.find((x) => x.prompt.includes('Write your own program that calculates each of them again'))!.prompt, /full number, never a rounded one/);
 });

@@ -52,6 +52,19 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
     click: (label: string) => run(`const b=[...document.querySelectorAll('button,summary,label')].filter(b=>(b.getAttribute('aria-label')||b.innerText).trim().startsWith(${JSON.stringify(label)})&&b.getClientRects().length&&!b.disabled)[0];if(!b)throw new Error('No button: '+${JSON.stringify(label)});b.click()`),
     // sets a value the way typing does, so React notices
     type: (selector: string, text: string) => run(`const e=document.querySelector(${JSON.stringify(selector)});if(!e)throw new Error('No box: '+${JSON.stringify(selector)});e.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e),'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))`),
+    async pressButton(name: string, method: 'pointer' | 'keyboard') {
+      const { result } = await send('Accessibility.getFullAXTree');
+      const button = result.nodes.find((n: { role: { value: string }; name?: { value: string } }) => n.role?.value === 'button' && n.name?.value === name);
+      if (!button) throw new Error('No accessible button named ' + name);
+      if (method === 'keyboard') {
+        await send('DOM.focus', { backendNodeId: button.backendDOMNodeId });
+        await this.key('Enter');
+      } else {
+        const { result: box } = await send('DOM.getBoxModel', { backendNodeId: button.backendDOMNodeId });
+        const [x, y, , , right, bottom] = box.model.border;
+        for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: (x + right) / 2, y: (y + bottom) / 2, button: 'left', clickCount: 1 });
+      }
+    },
     async hover(selector: string) {
       const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
@@ -62,11 +75,12 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
         type, key, code: key, windowsVirtualKeyCode, text: type === 'keyDown' && key === 'Enter' ? '\r' : '',
       });
     },
-    async clickThread(selector: string, fraction = 0.55) {
+    async clickThread(selector: string, fraction = 0.55, button: 'left' | 'right' = 'left') {
       const { x, y } = await run(`const p=document.querySelector(${JSON.stringify(selector)}),q=p.getPointAtLength(p.getTotalLength()*${fraction}).matrixTransform(p.getScreenCTM());return {x:q.x,y:q.y}`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
       await this.until(`document.querySelector(${JSON.stringify(selector)}).matches(':hover')`);
-      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mousePressed' ? 1 : 0, clickCount: 1 });
+      for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button, buttons: type === 'mousePressed' ? (button === 'right' ? 2 : 1) : 0, clickCount: 1 });
+      if (button === 'right') await this.until("document.querySelector('.menu')");
     },
     /** Clicks on it with the right button, so many pixels from its middle. */
     async right(selector: string, dx = 0, dy = 0) { const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: x + dx, y: y + dy, button: 'right', buttons: type === 'mousePressed' ? 2 : 0, clickCount: 1 }); await this.until(`document.querySelector('.menu')`); },
@@ -74,6 +88,14 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
     async drag(selector: string, dx: number, dy: number, drop = true) {
       const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`), mouse = (type: string, i: number, buttons: number) => send('Input.dispatchMouseEvent', { type, x: x + dx * i, y: y + dy * i, button: 'left', buttons, clickCount: 1 });
       await mouse('mousePressed', 0, 1); for (const i of [0.25, 0.5, 0.75, 1]) await mouse('mouseMoved', i, 1); if (drop) await mouse('mouseReleased', 1, 0);
+    },
+    /** Drag across the text in a rendered PDF line using real mouse events. */
+    async selectLine(selector: string) {
+      const [x, y, width] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+1,r.y+r.height/2,r.width-2]`);
+      const mouse = (type: string, fraction: number, buttons: number) => send('Input.dispatchMouseEvent', { type, x: x + width * fraction, y, button: 'left', buttons, clickCount: 1 });
+      await mouse('mousePressed', 0, 1);
+      for (const i of [0.25, 0.5, 0.75, 1]) await mouse('mouseMoved', i, 1);
+      await mouse('mouseReleased', 1, 0);
     },
     /** The first page is the one for a new project. This goes on to the project that was open last. */
     async project(ms = 15000) { await this.until(`document.querySelector('.nav:not(.every)')&&!document.querySelector('.load')`, ms); await run(`document.querySelector('.nav:not(.every)').click()`); await this.until(`document.querySelector('.goalrow')`, ms); },

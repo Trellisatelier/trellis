@@ -56,7 +56,7 @@ export function web(): Bridge {
   };
   const own: Partial<Bridge> = {
     onReady: hear('ready'), onChange: hear('changed'), onAll: hear('all'), onTalk: hear('talk'), onSigning: hear('signing'), onDevices: hear('devices'),
-    pickFiles: () => pick(true), async addFiles() { const f = await pick(true); if (f.length) await call('addFiles', f); },
+    pickFiles: () => pick(true), async addFiles() { const f = await pick(true); return f.length ? await call('addFiles', f) : []; },
     async give(id, text) { if (text !== null) return call('give', id, text); const [f] = await pick(false); if (f) await call('give', id, null, f); },
     ...Object.fromEntries(['visit', 'skillPage'].map((name) => [name, async (...x: unknown[]) => { if (ios) return ios.visit(await call(name, ...x)); const w = window.open('about:blank'); try { const url = await call(name, ...x); if (w && /^https?:/.test(url)) { w.opener = null; w.location.href = url; } } catch (e) { w?.close(); throw e; } }])),
   };

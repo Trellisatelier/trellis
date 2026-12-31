@@ -5,10 +5,10 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { find } from '../src/agents/process.ts';
-import { checkQuotes } from '../src/engine/checks.ts';
-import { provided } from '../src/engine/files.ts';
+import { checkPageBounds, checkQuotes, visualReview } from '../src/engine/checks.ts';
+import { provided, seePages } from '../src/engine/files.ts';
 import { checkReferences, makePdf, readableTex, texQuotes } from '../src/engine/latex.ts';
-import { Store } from '../src/engine/project.ts';
+import { Store, sha } from '../src/engine/project.ts';
 import { renewed, Runner } from '../src/engine/run.ts';
 import { verdict } from '../src/shared/plan.ts';
 import { claude, codex, make, PAPER, pdf, step } from './make.ts';
@@ -26,7 +26,7 @@ test('quotes in LaTeX are compared with the file their key names', () => {
 test('a reference that is in none of the files is caught', () => {
   assert.match(checkReferences(PAPER, src).reason, /title of 1 reference was found/);
   const fails = (tex: string, why: RegExp) => { const r = checkReferences(tex, src); assert.equal(r.pass, false); assert.match(r.reason, why); };
-  fails(PAPER.replace('{School start times}', '{Later bells and better grades}'), /title is not in Smith-2020\.pdf/); fails(PAPER.replace('\\end{thebib', '\\bibitem{made2021} B. Made. \\emph{Up}. 2021.\n\\end{thebib'), /does not say which of your files made2021/);
+  fails(PAPER.replace('{School start times}', '{Later bells and better grades}'), /title of smith2020 is not in Smith-2020\.pdf/); fails(PAPER.replace('\\end{thebib', '\\bibitem{made2021} B. Made. \\emph{Up}. 2021.\n\\end{thebib'), /does not say which of your files made2021/);
   fails(PAPER.replace('\\emph{School start times}', 'School start times'), /not marked/); fails('\\bibliography{refs}', /refs\.bib, which this step was not given/); assert.ok(checkReferences('\\bibliography{refs}', [{ file: 'refs.bib', text: '@article{x}' }]).pass); assert.ok(checkReferences('% \\bibitem{x} nothing', src).pass);
 });
 
@@ -53,12 +53,12 @@ test('a paper goes from a broken draft to an approved PDF', { skip }, async () =
   const s = make(join(dir, 'P'), [paper], { name: 'Paper', format: 'tex' }), id = s.project.steps.at(-1)!.id, own = join(s.folder, 'documents/Paper.pdf');
   await runner.start(s, id); const a = s.project.attempts[id]!;
   assert.equal(asked.length, 3, 'nobody checks a draft without pages'); assert.match(asked[1]!, /The PDF can be made: LaTeX stopped with this message: line 5: Undefined control sequence/); assert.match(asked[2]!, /A program made the PDF\. It has 1 page\./);
-  assert.deepEqual(a.results.map(verdict), ['passed', 'passed', 'passed', 'passed', 'passed', 'unchecked']); assert.match(a.results.at(-1)!.reason, /cannot see the pages, so nobody has looked/); assert.ok(!existsSync(own)); assert.match(s.pages(id, 'draft')!.toString('latin1'), /^%PDF/);
+  assert.deepEqual(a.results.map(verdict), Array(6).fill('passed')); assert.match(a.results[1]!.reason, /text bounds locally/); assert.ok(!existsSync(own)); assert.match(s.pages(id, 'draft')!.toString('latin1'), /^%PDF/);
   s.approve(id, a.sha!); assert.deepEqual(readFileSync(own), s.pages(id, 1)); assert.deepEqual(readdirSync(join(s.folder, '.trellis', 'attempts')), []);
 
   // the person's edit gets its own PDF, and a PDF they wrote on is never replaced
   writeFileSync(join(s.folder, 'documents/Paper.tex'), PAPER.replace('ten schools', '\\broken')); await assert.rejects(runner.useMine(s, id), /No PDF could be made from your file/); assert.equal(s.versions(id).length, 1);
-  writeFileSync(join(s.folder, 'documents/Paper.tex'), PAPER.replace('A study', 'One study')); writeFileSync(own, 'my notes'); await runner.useMine(s, id); assert.equal(s.versions(id).length, 2); assert.equal(readFileSync(join(s.folder, 'documents/Paper-your-copy.pdf'), 'utf8'), 'my notes'); assert.deepEqual(readFileSync(own), s.pages(id, 2));
+  writeFileSync(join(s.folder, 'documents/Paper.tex'), PAPER.replace('A study', 'One study')); writeFileSync(own, 'my notes'); await runner.useMine(s, id); assert.equal(asked.length, 3, 'typesetting a local edit uses no model'); assert.equal(s.versions(id).length, 2); assert.equal(readFileSync(join(s.folder, 'documents/Paper-your-copy.pdf'), 'utf8'), 'my notes'); assert.deepEqual(readFileSync(own), s.pages(id, 2));
   s.restore(id, 1); assert.deepEqual(readFileSync(own), s.pages(id, 1)); assert.equal(Store.open(s.folder).versions(id).length, 3);
   assert.throws(() => s.change([{ do: 'change', id, set: { format: 'md' } }]), /Add another step for the other kind/);
   rmSync(s.pdfPath(s.step(id), 1)); assert.throws(() => Store.open(s.folder), /missing or was changed/);
@@ -72,13 +72,13 @@ test('text that runs off the page is caught, and a picture can be shown', { skip
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), none = async () => { throw new Error('unused'); };
 
-test('the checker sees the pages and the version before, and a request in words is held to', { skip }, async () => {
+test('explicit visual review sees pages and the version before, skipping locally rejected drafts', { skip }, async () => {
   const long = (n: number, more = '') => doc(`${Array.from({ length: n }, (_, i) => `Part ${i + 1}.`).join('\\newpage ')}${more}`), turns = [long(3), long(2), long(2, ' One district only.')], asked: { prompt: string; pictures?: Buffer[] | undefined }[] = []; let n = 0;
   const runner = new Runner({ claude: { info: none, limits: async () => true, ask: none, async work(j) { writeFileSync(join(j.folder, 'Paper.tex'), turns[n++]!); } }, codex: { sees: true, info: none, limits: async () => true, async ask(j) { asked.push(j); return { checks: [...j.prompt.matchAll(/^(check-\d+): /gm)].map((m) => ({ id: m[1], pass: true, reason: 'ok', quote: '', missing: '' })) }; } } });
-  const s = make(join(dir, 'Two'), [], { name: 'Paper', format: 'tex' }, 'Did it help? Write a two-page paper.'); await runner.start(s, 'paper'); const a = () => s.project.attempts.paper!;
-  assert.equal(a().tryNo, 2, 'three pages do not pass'); assert.match(asked[1]!.prompt, /THE VERSION BEFORE IT[\s\S]*Part 3\./); assert.deepEqual(asked.map((x) => x.pictures?.length), [3, 2]); assert.equal(asked[0]!.pictures![0]!.subarray(1, 4).toString(), 'PNG'); assert.match(asked[0]!.prompt, /check-2: The pages look right\./);
+  const s = make(join(dir, 'Two'), [], { name: 'Paper', format: 'tex', goal: 'Write a paper and check its layout.' }, 'Did it help? Write a two-page paper.'); await runner.start(s, 'paper'); const a = () => s.project.attempts.paper!;
+  assert.equal(a().tryNo, 2, 'three pages do not pass'); assert.doesNotMatch(asked[0]!.prompt, /THE VERSION BEFORE IT|Part 3\./); assert.deepEqual(asked.map((x) => x.pictures?.length), [2]); assert.equal(asked[0]!.pictures![0]!.subarray(1, 4).toString(), 'PNG'); assert.match(asked[0]!.prompt, /check-2: The pages look right\./);
   const look = a().results.find((r) => r.check === 'The pages look right')!; assert.deepEqual([look.by, look.seen, verdict(look)], ['codex', { compared: 2, of: 2 }, 'passed']); assert.ok(a().results.some((r) => r.check === 'At most 2 pages' && r.pass));
-  runner.revise(s, 'paper', 'Say that it is one district'); while (runner.busy) await new Promise((r) => setTimeout(r, 10)); assert.equal(asked[2]!.pictures!.length, 4, 'two pages of each version'); assert.match(asked[2]!.prompt, /The other 2 show the first pages of the version before it/); assert.match(s.draft('paper'), /One district only/);
+  runner.revise(s, 'paper', 'Say that it is one district'); while (runner.busy) await new Promise((r) => setTimeout(r, 10)); assert.equal(asked[1]!.pictures!.length, 4, 'two pages of each version'); assert.match(asked[1]!.prompt, /The other 2 show the first pages of the version before it/); assert.match(s.draft('paper'), /One district only/);
 });
 
 test('a paper and slides leave the project with their figures, and are made in an empty folder', { skip }, async () => {
@@ -111,4 +111,69 @@ test('readableTex cleans slide formatting commands and converts paper tables to 
   assert.match(table, /\| DVFS \| 118\.2 \| 19\.1 \|/);
   assert.doesNotMatch(table, /\\(?:small|setlength|multicolumn|cmidrule|toprule|midrule|bottomrule)\b/);
   assert.ok(!table.includes(' & '));
+});
+
+test('editing a proposal section compiles a new version and retains the old source', { skip }, async () => {
+  const s = make(join(dir, 'Split'), [], { name: 'Proposal', format: 'tex' });
+  const source = doc('\\section{Aim}\nFirst.\n\\section{Method}\nUnchanged.\n');
+  const a = s.begin('proposal');
+  writeFileSync(join(s.attemptDir(a), 'Proposal.tex'), source);
+  s.update(a, { state: 'ready', sha: sha(source) });
+  s.approve('proposal', sha(source));
+  const file = join(s.versionFolder('proposal', 1), 'Sections/01-Aim.tex');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('First.', 'Edited.'));
+  const { review } = s.folders.review(s, 'proposal', 1);
+  assert.equal(review.reason, '');
+  const runner = new Runner({});
+  await runner.saveFolderEdits(s, 'proposal', 1, review.token);
+  assert.equal(s.read('proposal', 2), source.replace('First.', 'Edited.'));
+  assert.equal(s.read('proposal', 1), source);
+  assert.match(provided(join(s.versionFolder('proposal', 2), 'Proposal.pdf')).text!, /Edited/);
+});
+
+test('PDF navigation records repeated subsections without splitting the main page counts', { skip }, async () => {
+  const { result, marks } = await makePdf(doc('\\section{Aim}\nText.\\newpage\n\\subsection{Methods}\nA.\\newpage\n\\subsection{Methods}\nB.'), [], soon());
+  assert.ok(result.pass, result.reason);
+  assert.deepEqual(result.headings, [{ title: 'Aim', page: 1 }, { title: 'Methods', page: 2 }, { title: 'Methods', page: 3 }]);
+  assert.deepEqual(marks, [{ title: 'Aim', page: 1 }]);
+});
+
+test('local PDF measurement covers every page, distinguishes missing text and never reuses a different PDF', { skip: process.platform !== 'darwin' }, async () => {
+  const bytes = pdf(['A paragraph.', '', 'A final paragraph.']);
+  const info = await seePages(bytes, 0, soon());
+  assert.deepEqual(info.pictures, []);
+  assert.deepEqual(info.unmeasured, [2]);
+  assert.deepEqual(checkPageBounds(info).seen, { compared: 2, of: 3 });
+  assert.equal(verdict(checkPageBounds(info)), 'partly');
+  assert.deepEqual(checkPageBounds({ texts: [], unmeasured: [], outside: [] }).seen, { compared: 0, of: 1 });
+  info.texts[0] = 'edited';
+  assert.equal((await seePages(bytes, 0, soon())).texts[0], 'A paragraph.');
+  assert.equal((await seePages(bytes, 1, soon())).pictures.length, 1);
+  await assert.rejects(seePages(bytes, 0, AbortSignal.abort()), /abort/i);
+  const wide = await seePages(pdf(['This line is much wider than the page. '.repeat(8)]), 0, soon());
+  assert.deepEqual(wide.outside, [1]);
+  assert.equal(checkPageBounds(wide).pass, false);
+});
+
+test('ordinary content checks use local PDF measurements without sending a vision model any page images', { skip }, async () => {
+  const calls: string[] = [], none = async () => { throw new Error('unused'); };
+  const runner = new Runner({
+    claude: { info: none, limits: async () => true, ask: none, async work(j) { writeFileSync(join(j.folder, 'Proposal.tex'), doc('One.\\newpage Two.')); } },
+    codex: { sees: true, info: none, limits: async () => true, async ask(j) {
+      assert.equal(j.pictures, undefined);
+      calls.push(j.prompt);
+      return { checks: [{ id: 'check-1', pass: true, reason: 'ok', quote: '' }] };
+    } },
+  });
+  const s = make(join(dir, 'Local'), [], { name: 'Proposal', format: 'tex', checks: ['The narrative follows the plan'] });
+  await runner.start(s, 'proposal');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0]!, /A program made the PDF. It has 2 pages/);
+  assert.doesNotMatch(calls[0]!, /The pages look right/);
+  const a = s.project.attempts.proposal!;
+  assert.equal(a.given?.pages, 0);
+  assert.deepEqual(a.results.find((r) => r.check === 'Text fits inside the PDF pages')?.seen, { compared: 2, of: 2 });
+  assert.ok(visualReview(true, []));
+  assert.ok(visualReview(false, ['Confirm that nothing is clipped.']));
+  assert.equal(visualReview(false, ['Check the page count and budget.', 'Compare visual perception and profit margins.']), false);
 });

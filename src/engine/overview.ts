@@ -41,6 +41,18 @@ export class Overview {
     if (m.shares) for (const o of this.saved.chat) for (const s of o.shares ?? []) if (s.state === 'open') s.state = 'old';
     this.saved.chat.push({ id: randomUUID(), at: new Date().toISOString(), ...m }); this.save();
   }
+  /** Keep open suggestions and project shortcuts pointing at the same project. */
+  rename(folder: string, next: string, name: string) {
+    let changed = false;
+    for (const m of this.saved.chat) {
+      if (m.there?.folder === folder) { m.there.folder = next; m.there.name = name; changed = true; }
+      for (const share of m.shares ?? []) {
+        if (share.from === folder) { share.from = next; share.project = name; changed = true; }
+        if (share.to === folder) { share.to = next; share.into = name; changed = true; }
+      }
+    }
+    if (changed) this.save();
+  }
   hush() { this.stopper?.abort(); }
 
   /** Only a person's click calls this, once for each result. */

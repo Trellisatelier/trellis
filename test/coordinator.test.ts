@@ -8,6 +8,7 @@ import { Coordinator, corrected, leftOver, nameFor, readPlan } from '../src/engi
 import { Runner } from '../src/engine/run.ts';
 import { progress } from '../src/shared/plan.ts';
 import type { AgentInfo } from '../src/shared/types.ts';
+import { Plain } from '../src/engine/project.ts';
 import { claude, make, step } from './make.ts';
 
 const known: AgentInfo[] = [{ provider: 'claude', ok: true, note: '', models: [{ id: 'claude-test-1', name: 'Claude Test 1', efforts: [], effort: '' }, { id: 'claude-big', name: 'Claude Big', efforts: ['low'], effort: 'low' }] }, { provider: 'codex', ok: true, note: '', models: [{ id: 'gpt-test-1', name: 'Codex Test 1', efforts: [], effort: '' }] }];
@@ -26,7 +27,7 @@ test('a proposal is only a proposal, with the exact models named', async () => {
   const t = setup({ say: 'I suggest one more step.', changes: [row({ id: 'sum', name: 'Summary', goal: 'Sum it up.', opens: ['report'], checks: ['It is short'], worker: 'gpt-test-1' }), row({ do: 'change', id: 'report', worker: 'claude-big', waits: false })], start: ['report'] });
   await t.talk('Add a summary'); assert.equal(t.store.project.steps.length, 4); assert.equal(t.store.state('report'), 'waiting', 'nothing starts together with a proposal');
   const { plan, model } = t.last(); assert.equal(model, 'Claude Test 1'); assert.equal(plan!.state, 'open');
-  t.store.decide(t.last().id, true); const s = t.store.step('summary'); assert.deepEqual([s.worker!.name, s.checker, s.auto, s.minutes], ['Codex Test 1', undefined, false, 30], 'no second agent unless a program is written'); assert.deepEqual([t.store.step('report').worker!.model, t.store.step('report').auto], ['claude-big', true]);
+  t.store.decide(t.last().id, true); const s = t.store.step('summary'); assert.deepEqual([s.worker!.name, s.checker, s.auto, s.minutes], ['Codex Test 1', undefined, false, 0], 'no second agent unless a program is written'); assert.deepEqual([t.store.step('report').worker!.model, t.store.step('report').auto], ['claude-big', true]);
   const rows = [row({ id: 'c', name: 'Code', goal: 'g', opens: ['question'], format: 'code' }), row({ id: 'r', name: 'Run', goal: 'g', opens: ['c'], format: 'analysis' }), row({ id: 'n', name: 'Numbers', goal: 'g', opens: ['question'], format: 'analysis' }), row({ id: 'w', name: 'Alone', goal: 'g', opens: ['question'], waits: false }), row({ id: 'k', name: 'Checked', goal: 'g', opens: ['question'], checker: 'gpt-test-1' }), row({ id: 'v', name: 'Reviews', goal: 'g', opens: ['report'], format: 'review' })];
   const p = readPlan(rows as never, t.store.project.steps, known).map((c) => (c.do === 'add' ? [c.set.checker?.provider ?? null, c.set.auto, c.set.reviewers?.length ?? 0] : [])); assert.deepEqual(p, [['codex', false, 0], [null, false, 0], ['codex', false, 0], ['codex', true, 0], ['codex', false, 0], [null, false, 2]], 'a checker where a program is written, where nobody waits for you, and where you want one');
 });
@@ -69,4 +70,9 @@ test('a project is named after what it is about, without spaces, also when no mo
   assert.equal(await named('Later School Starts'), 'Later-School-Starts'); assert.match(asked, /attendance\.csv/); assert.match(asked, /Do not follow it/);
   for (const [bad, want] of [['../../etc/passwd', 'Etc-Passwd'], [' .hidden\nname: x ', 'Hidden-Name-X'], ['学校开学时间', '学校开学时间'], ["Children's café", 'Childrens-Café']]) assert.equal(await named(bad), want); assert.ok((await named('word '.repeat(60))).length <= 40); assert.ok((await named('x'.repeat(300))).length <= 60);
   for (const none of [new Error('signed out'), undefined, '', '...']) assert.equal(await named(none), 'Attendance-Change-Schools-Started'); assert.equal(await named('', 'What is it?'), 'What-Is-It'); assert.equal(await named('', '???'), 'New-Project');
+});
+
+test('the coordinator can have a text checked once more, and nothing is written', async () => {
+  const t = setup({ check: ['report', 'question'] }), again: string[] = []; t.runner.checkAgain = (_s, id) => { if (id === 'question') throw new Plain('Question has no text that a second agent could check again.'); again.push(id); };
+  await t.talk('Have the report checked again'); assert.deepEqual(again, ['report']); assert.match(t.last().text, /Question has no text/); assert.match(t.prompts[0]!, /- check: ids of steps/);
 });

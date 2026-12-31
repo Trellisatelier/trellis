@@ -112,10 +112,11 @@ type AllProps = {
   all: Card[]; talk: Talk; error: string; draft: string; onDraft: (text: string) => void; act: Act;
   onList: (all: Card[]) => void;
   onOpen: (folder: string, target?: { step?: string; tab?: 'doc' | 'checks'; notices?: boolean }) => void;
+  onRename: (folder: string, name: string) => void;
   onFind: () => void; onLeave: (x: Leaving) => void;
 };
 
-export function AllProjects({ all, talk, error, draft, onDraft, act, onList, onOpen, onFind, onLeave }: AllProps) {
+export function AllProjects({ all, talk, error, draft, onDraft, act, onList, onOpen, onFind, onLeave, onRename }: AllProps) {
   const [reading, setReading] = useState(false), [since] = useState(() => new Date().toISOString());
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; card: Card } | null>(null);
   const [query, setQuery] = useState('');
@@ -147,7 +148,7 @@ export function AllProjects({ all, talk, error, draft, onDraft, act, onList, onO
   const pending = summaries.filter((x) => x.sum.category === 'needs-approval');
   const available = summaries.filter((x) => x.sum.category === 'action-available');
   const busy = summaries.filter((x) => x.sum.category === 'working').length;
-  const complete = summaries.filter((x) => x.sum.category === 'complete').length;
+  const complete = summaries.filter((x) => x.sum.badge === 'Complete').length;
   const lost = summaries.filter((x) => x.sum.category === 'lost').length;
   const first = pending[0]?.c;
 
@@ -179,6 +180,7 @@ export function AllProjects({ all, talk, error, draft, onDraft, act, onList, onO
 
   const menuFor = (c: Card): Entry[] => [
     ...(c.view ? [{ label: 'Open project', go: () => onOpen(c.folder) }] : [{ label: 'Find folder', go: onFind }]),
+    ...(c.view && !elsewhere ? [{ label: 'Rename', text: c.name, hint: 'This also renames the project folder.', go: (name: string) => onRename(c.folder, name) }] : []),
     ...(c.view && !elsewhere ? [{ label: 'Show in Finder', go: () => act(() => app.showProject(c.folder)) }] : []),
     null,
     { label: 'Remove project…', go: () => onLeave(c) },

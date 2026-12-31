@@ -38,7 +38,21 @@ export async function find(program: string): Promise<string | undefined> {
   return undefined;
 }
 
-type Options = { /** Another account than the one in use. */ account?: Account; /** The whole environment, for a program that must not see the person's. */ only?: Record<string, string>; cwd?: string; input?: string; signal?: AbortSignal; env?: Record<string, string>; /** It can be told more with send, until it is stopped. */ talk?: boolean; onLine?: (line: string, stop: () => void, send: (text: string, last?: boolean) => void) => void };
+/** Bytes that a program and everything it started have sent and received. */
+export type Traffic = { sent: number; got: number };
+/** Reads what macOS counted for each process, for one group of them. Nothing if none of them is listed. */
+export function trafficOf(counts: string, groups: string, group: number): Traffic | undefined {
+  const mine = new Set(groups.split('\n').map((l) => l.trim().split(/\s+/)).filter((x) => Number(x[1]) === group).map((x) => x[0]));
+  const rows = counts.split('\n').map((l) => /\.(\d+),(\d+),(\d+),?$/.exec(l.trim())).filter((m) => !!m && mine.has(m[1]!));
+  return rows.length ? { sent: rows.reduce((n, m) => n + Number(m![3]), 0), got: rows.reduce((n, m) => n + Number(m![2]), 0) } : undefined;
+}
+/** macOS counts only the connections that are open. When one is closed or made anew, what it moved before still counts. */
+export function adding() { let last = { sent: 0, got: 0 }; const sum = { sent: 0, got: 0 }; return (t: Traffic): Traffic => { for (const k of ['sent', 'got'] as const) sum[k] += t[k] >= last[k] ? t[k] - last[k] : t[k]; last = t; return { ...sum }; }; }
+const said = (file: string, args: string[]) => new Promise<string>((done) => { execFile(file, args, { timeout: 5000 }, (_e, out) => done(out ?? '')); });
+// -n: without it, the name of every address is looked up first, which takes five seconds
+export const traffic = async (group: number) => trafficOf(...await Promise.all([said('/usr/bin/nettop', ['-P', '-L', '1', '-n', '-x', '-J', 'bytes_in,bytes_out']), said('/bin/ps', ['-axo', 'pid=,pgid='])]), group);
+
+type Options = { /** Told every ten seconds how much went back and forth, where the computer counts it. */ traffic?: ((t: Traffic) => void) | undefined; /** Another account than the one in use. */ account?: Account; /** The whole environment, for a program that must not see the person's. */ only?: Record<string, string>; cwd?: string; input?: string; signal?: AbortSignal; env?: Record<string, string>; /** It can be told more with send, until it is stopped. */ talk?: boolean; onLine?: (line: string, stop: () => void, send: (text: string, last?: boolean) => void) => void };
 
 /** Runs a program to its end. Stopping ends it and everything it started. */
 export async function run(program: string, args: string[], o: Options = {}): Promise<{ code: number | null; out: string; err: string }> {
@@ -51,6 +65,7 @@ export async function run(program: string, args: string[], o: Options = {}): Pro
     const p = spawn(file, args, { cwd: o.cwd, env, detached: true, stdio: ['pipe', 'pipe', 'pipe'] }), pid = p.pid;
     let out = '', err = '', timer: NodeJS.Timeout | undefined;
     if (pid) running.set(pid, program);
+    const count = adding(), watch = pid && o.traffic ? setInterval(() => void traffic(pid).then((t) => { if (t && running.has(pid)) o.traffic!(count(t)); }), 10_000) : undefined;
     const stop = () => { if (pid) { kill(pid, 'SIGTERM'); timer ??= setTimeout(() => kill(pid, 'SIGKILL'), 3000); } };
     o.signal?.addEventListener('abort', stop, { once: true });
     p.stdout.setEncoding('utf8').on('data', (d) => {
@@ -60,8 +75,9 @@ export async function run(program: string, args: string[], o: Options = {}): Pro
     });
     p.stderr.on('data', (d) => { err = (err + d).slice(-4000); });
     p.stdin.on('error', () => {}); // the program may end before reading everything
-    p.on('error', (e) => { if (pid) running.delete(pid); clearTimeout(timer); o.signal?.removeEventListener('abort', stop); fail(e); });
+    p.on('error', (e) => { clearInterval(watch); if (pid) running.delete(pid); clearTimeout(timer); o.signal?.removeEventListener('abort', stop); fail(e); });
     p.on('close', (code) => {
+      clearInterval(watch);
       if (pid) { kill(pid, 'SIGKILL'); running.delete(pid); }
       clearTimeout(timer); o.signal?.removeEventListener('abort', stop);
       if (o.signal?.aborted) fail(o.signal.reason); else done({ code, out, err });

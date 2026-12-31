@@ -29,8 +29,9 @@ b { font-weight: 600; } code { font-family: var(--mono); }
 .k { background: var(--ac); border-color: var(--ac); color: var(--onac); }
 .k:hover:enabled { filter: brightness(1.08); }
 .knot { width: 46px; height: 46px; overflow: visible; }
-.kl path { stroke-dasharray: 5 58; animation: thread 5.6s linear infinite; }
-.fast .kl path { animation-duration: 1.5s; }
+/* Every picture of these is drawn anew, which costs a third of a processor core. So they rest when nothing happens, and move in small steps while an agent works. */
+.kl path { stroke-dasharray: 5 58; stroke-dashoffset: 8; /* out of sight */ animation: thread 5.6s linear 2; }
+.fast .kl path { animation: thread 1.5s steps(36) infinite; }
 @keyframes thread { from { stroke-dashoffset: 63; } to { stroke-dashoffset: 0; } }
 @keyframes up { from { opacity: 0; transform: translateY(26px); } }
 @keyframes show { from { opacity: 0; } }
@@ -41,3 +42,8 @@ b { font-weight: 600; } code { font-family: var(--mono); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 :root[data-motion=off] *, :root[data-motion=off] *::before, :root[data-motion=off] *::after { animation: none !important; transition: none !important; }
 [hidden] { display: none !important; }
+
+.input-picker { color: var(--ink); background: var(--bg); border: 0; border-radius: 16px; padding: 24px; width: min(580px, 94vw); max-height: 85vh; overflow-wrap: anywhere; }
+.input-picker::backdrop { background: rgb(20 17 40 / 45%); }
+.input-picker .row, .input-picker .why, .input-picker h3 { margin-top: 12px; }
+.input-picker input { width: 72px; background: var(--bg); border: 1px solid var(--mut); border-radius: 5px; }

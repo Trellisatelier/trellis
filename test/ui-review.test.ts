@@ -189,7 +189,7 @@ describe('UI-03: Warnings jump to flagged text, unit breakdown, and separate app
     const openWarnings = notices(view.project, view.flags).filter((n) => n.kind === 'warning');
     assert.equal(openWarnings.length, 1);
     assert.equal(openWarnings[0]!.hasFlags, true);
-    assert.match(openWarnings[0]!.says, /1 sentence, 1 number without a source/);
+    assert.match(openWarnings[0]!.says, /1 sentence, 1 number to review/);
 
     const exceptions = acceptedExceptions(view.project);
     assert.equal(exceptions.length, 1);
@@ -467,7 +467,7 @@ describe('UI-10, UI-11, UI-12: Approval mode, past-tense activity, next-step tea
     const leaveSrc = readFileSync(join(import.meta.dirname, '../src/ui/Leave.tsx'), 'utf8');
     const pilotSrc = readFileSync(join(import.meta.dirname, '../src/ui/Pilot.tsx'), 'utf8');
 
-    assert.match(appSrc, /Manual approval/);
+    assert.match(pilotSrc, /Manual approval/);
     assert.match(appSrc, /Change approval mode/);
     assert.match(pilotSrc, /What can advance automatically/);
     assert.match(pilotSrc, /What always waits for you/);

@@ -52,7 +52,7 @@ test('a text a program wrote is recognized by its form, and other words stay as 
   speak('de', load('de')); assert.equal(t('Open {0}', 'Read it'), load('de')['Open {0}']!.replace('{0}', 'Read it'), 'a name is never translated');
   for (const x of ['0 of 2 steps done · 3 of 3 inputs ready', 'All 4 checks passed.', '3 checks passed, 1 was only partially verified, 1 had nothing to check.', 'Claude Test 1 is writing Report', 'At most 2 pages', '1 exception and 2 warnings', 'You approved version 1 of Report']) assert.notEqual(said(x), x, x);
   for (const name of ['My own Report', 'Report']) assert.match(said(`Claude Test 1 is writing ${name}`), new RegExp(`Claude Test 1.*${name}`)); for (const x of ['The bus is late.', 'It compares both groups.', '']) assert.equal(said(x), x);
-  assert.equal(listed(['A', 'B', 'C']), 'A, B und C'); assert.equal(typeof tx('Open {0}', 'x'), 'string'); speak('en'); assert.equal(said('All 4 checks passed.'), 'All 4 checks passed.'); assert.equal(t('Open {0}', 'x'), 'Open x');
+  assert.equal(listed(['A', 'B', 'C']), 'A, B und C'); assert.equal(said('1 sentence, 2 numbers, 2 assumptions'), '1 Satz, 2 Zahlen, 2 Annahmen'); assert.equal(said('It calculated 2 numbers and made 1 figure, twice with the same result.'), 'Es hat 2 Zahlen berechnet und 1 Abbildung erstellt, zweimal mit demselben Ergebnis.'); assert.equal(typeof tx('Open {0}', 'x'), 'string'); speak('en'); assert.equal(said('All 4 checks passed.'), 'All 4 checks passed.'); assert.equal(t('Open {0}', 'x'), 'Open x');
 });
 
 test('agents are told which language you read, and nothing is added in English', () => {

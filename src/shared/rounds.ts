@@ -66,3 +66,29 @@ export function textChanges(before: string, after: string) {
   const added = lines.filter((l) => l.is === 'new').length, removed = lines.filter((l) => l.is === 'gone').length;
   return { lines: changes(lines), added, removed, cut };
 }
+
+/** The review can run alone. Revising also requires a direct route for the report.
+ * Only offer saved documents whose changed inputs are all in the selection. */
+export function roundOptions(p: History, panel: string, document: string, selected: string[]) {
+  const affected = new Set([panel]), downstream = new Set([document]), available = new Set<string>();
+  for (const s of p.steps) {
+    if (s.needs.some((id) => affected.has(id))) affected.add(s.id);
+    if (s.needs.some((id) => downstream.has(id))) downstream.add(s.id);
+    if (!downstream.has(s.id) || !s.needs.some((id) => downstream.has(id) || id === panel) ||
+      !p.versions[s.id]?.length || s.kind !== 'agent' || s.lock || s.runs || s.finds || s.codes || s.picks || s.reviews) continue;
+    if (s.needs.every((id) => !affected.has(id) || id === panel || (available.has(id) && selected.includes(id)))) available.add(s.id);
+  }
+  return available;
+}
+
+export function coverage(p: History) {
+  return p.steps.flatMap((panel) => {
+    const report = p.versions[panel.id]?.at(-1);
+    if (!panel.reviews || !report) return [];
+    const subjects = report.subject ? [report.subject] : report.feedback ?? [];
+    return subjects.flatMap((id) => {
+      const doc = p.steps.find((s) => s.id === id), current = p.versions[id]?.at(-1)?.n, used = report.from[id];
+      return doc && current && used ? [{ panel, doc, current, used, explicit: !!report.subject }] : [];
+    });
+  });
+}

@@ -82,17 +82,19 @@ export const claude: Agent & SignIn = {
 };
 
 type End = { is_error?: boolean; result?: string; structured_output?: unknown };
-async function talk({ choice, prompt, signal, note }: Job, tools: string[], { cwd, pictures = [] }: { cwd: string; pictures?: Buffer[] | undefined }): Promise<End> {
+async function talk({ choice, prompt, signal, note, usage, traffic, trouble }: Job, tools: string[], { cwd, pictures = [] }: { cwd: string; pictures?: Buffer[] | undefined }): Promise<End> {
   let end: End | undefined, wrong = '';
   const { err } = await run('claude', ['-p', ...(pictures.length ? ['--input-format', 'stream-json'] : []), '--output-format', 'stream-json', '--verbose', ...LIMITS, '--model', choice.model, ...(choice.effort ? ['--effort', choice.effort] : []), ...tools], {
-    cwd, env: ENV, signal,
+    cwd, env: ENV, signal, traffic,
     input: pictures.length ? `${JSON.stringify({ type: 'user', message: { role: 'user', content: [...pictures.map((p) => ({ type: 'image', source: { type: 'base64', media_type: 'image/png', data: p.toString('base64') } })), { type: 'text', text: prompt }] } })}\n` : prompt,
     onLine(line, stop) {
       const m = JSON.parse(line);
       const model = m.type === 'system' && m.subtype === 'init' ? m.model : m.type === 'assistant' ? m.message?.model : undefined;
       if (model && model !== '<synthetic>' && !String(model).startsWith(choice.model)) { wrong = model; stop(); } // never a silent substitution
+      if (m.type === 'system' && m.subtype === 'api_retry') trouble?.(String(m.error ?? 'unknown').replaceAll('_', ' ') + (m.error_status ? ` (${m.error_status})` : ''));
+      if (m.type === 'assistant') trouble?.('');
       if (m.type === 'assistant') for (const c of m.message?.content ?? []) if (c.type === 'tool_use' && c.name !== 'StructuredOutput') note(DOING[c.name] && c.input?.file_path ? `${DOING[c.name]} ${basename(c.input.file_path)}` : 'Looking through the files');
-      if (m.type === 'result') end = m;
+      if (m.type === 'result') { end = m; usage?.(m.usage); }
     },
   });
   if (wrong) throw new Plain(`You chose ${choice.name}, but Claude started ${wrong} instead, so it was stopped.`);

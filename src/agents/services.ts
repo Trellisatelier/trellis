@@ -37,8 +37,8 @@ export function misfit(schema: any, value: unknown, at = 'the answer'): string {
 }
 
 /** Reads the parts of a reply as they come. A long answer sends something all the time, so the connection stays open. */
-async function answerOf(r: Response): Promise<string> {
-  let text = '', end = ''; const take = (c: any) => { if (c?.error) throw new Refused(200, String(c.error.message ?? '')); const x = c?.choices?.[0]; text += x?.delta?.content ?? x?.message?.content ?? ''; end = x?.finish_reason ?? end; if (text.length > 5_000_000) throw new Plain('The answer is too long.'); };
+async function answerOf(r: Response, usage?: Job['usage']): Promise<string> {
+  let text = '', end = ''; const take = (c: any) => { if (c?.usage) usage?.(c.usage); if (c?.error) throw new Refused(200, String(c.error.message ?? '')); const x = c?.choices?.[0]; text += x?.delta?.content ?? x?.message?.content ?? ''; end = x?.finish_reason ?? end; if (text.length > 5_000_000) throw new Plain('The answer is too long.'); };
   if (/json/.test(r.headers.get('content-type') ?? '')) take(await r.json());
   else {
     let rest = ''; const read = (line: string) => { const d = /^data: ?(.*)$/.exec(line.trim())?.[1]; if (d && d !== '[DONE]') take(JSON.parse(d)); }, words = new TextDecoder();
@@ -148,7 +148,7 @@ export class Services {
       web: false, limits: async () => true, // it has no tools at all
       info: async (): Promise<AgentInfo> => ({ provider: p, name: c().name, ok: c().models.length > 0, note: c().models.length ? '' : `Choose the models of ${c().name} under Settings, Agents and models.`, models: c().models, at: 'own', ...(kindIs(p, 'custom', 'bedrock') ? { who: new URL(c().address).host } : {}) }),
       allowance: () => this.allowance(p),
-      ask: async ({ choice, prompt, schema, signal, web }: Job & { schema: object; web?: boolean }) => {
+      ask: async ({ choice, prompt, schema, signal, web, usage }: Job & { schema: object; web?: boolean }) => {
         if (web) throw new Plain(`${c().name} cannot search the web here.`);
         let formed = true, wrong = '';
         for (let tryNo = 1; ; tryNo++) {
@@ -156,7 +156,7 @@ export class Services {
             model: choice.model, stream: true, messages: [{ role: 'user', content: `${prompt}\n\nAnswer with one JSON object and nothing else. It must follow this JSON Schema exactly:\n${JSON.stringify(schema)}${wrong && `\n\nYour last answer did not follow it: ${wrong}.`}` }],
             ...(choice.effort ? { reasoning_effort: choice.effort } : {}), ...(formed ? { response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema } } } : {}),
             ...(p === 'openrouter' ? { provider: { data_collection: 'deny', require_parameters: true } } : {}), // only companies that do not keep or train on what they are sent
-          }).then(answerOf).catch((e) => { if (e instanceof Refused && e.status === 400 && formed && p !== 'openrouter') return null; signal.throwIfAborted(); if (e instanceof SyntaxError || e instanceof TypeError) throw new Plain(`The answer of ${c().name} broke off. Try again.`); return this.say(c(), e); });
+          }).then((response) => answerOf(response, usage)).catch((e) => { if (e instanceof Refused && e.status === 400 && formed && p !== 'openrouter') return null; signal.throwIfAborted(); if (e instanceof SyntaxError || e instanceof TypeError) throw new Plain(`The answer of ${c().name} broke off. Try again.`); return this.say(c(), e); });
           if (text === null) { formed = false; continue; } // some do not know this setting; the form is checked below in any case
           try { const value = JSON.parse(text.replace(/^[\s\S]*?<\/think>/, '').trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/, '$1')); wrong = misfit(schema, value); if (!wrong) return value; } catch { wrong = 'it was not JSON'; }
           if (tryNo >= 3) throw new Plain(`${choice.name} did not answer in the form Trellis needs. Choose another model for this.`);

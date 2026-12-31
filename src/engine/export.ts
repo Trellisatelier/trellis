@@ -5,7 +5,9 @@ import { basename, dirname, extname, join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
 import { parseSlideDeck } from '../shared/slides.ts';
 import { isSlideDeck, isTex, type ExportSummary, type Step } from '../shared/types.ts';
+import { splitParts, splitReferences } from './files.ts';
 import { Plain, type Store } from './project.ts';
+import { isProposal, proposalSections } from './sections.ts';
 
 export type ZipEntry = { name: string; data: Buffer };
 
@@ -168,7 +170,7 @@ export type CollectedBundle = {
  * Collects all available original source files and dependencies for a Paper or Slides step
  * without modifying project data or fabricating unavailable formats.
  */
-export function collectExportBundle(store: Store, id: string, which: number | 'draft'): CollectedBundle {
+export function collectExportBundle(store: Store, id: string, which: number | 'draft', firstReference?: number): CollectedBundle {
   const s = store.step(id);
   const tex = isTex(s.file), deck = isSlideDeck(s.file);
   if (!tex && !deck) {
@@ -213,8 +215,43 @@ export function collectExportBundle(store: Store, id: string, which: number | 'd
     }
   }
 
+  // Export the selected snapshot, never the author's mutable working copy.
+  const splitSource = isProposal(s) && proposalSections(sourceText);
+  if (splitSource) {
+    const main = entries.find((e) => e.name === s.file)!;
+    add(s.file.slice(0, -4) + '-original.tex', main.data);
+    main.data = Buffer.from(splitSource.main);
+    for (const [name, text] of Object.entries(splitSource.parts)) add(name, Buffer.from(text));
+  }
+
+  const pageGuide: string[] = [];
   // Check referenced dependencies honestly instead of silently dropping or fabricating them
   if (tex) {
+    const combined = entries.find((e) => e.name === s.file.replace(/\.tex$/i, '.pdf'));
+    if (combined && !s.slides && /^(?:Draft|Proposal)(?: \d+)?$/i.test(s.name) && /\\begin\{thebibliography\}/.test(sourceText)) {
+      const made = which === 'draft' ? store.project.attempts[id] : store.versions(id)[which - 1], parts = firstReference === undefined && splitParts(combined.data, made?.results.find((r) => r.parts)?.parts ?? []);
+      // Section groups are convenient for review but cannot replace the two upload files.
+      const headings = made?.results.find((r) => r.parts)?.parts ?? [];
+      const packageSections = headings.some((h) => /^(?:project summary|cover sheet|budget justification|facilities|data management plan)\b/i.test(h.title));
+      const split = packageSections ? null : splitReferences(combined.data, firstReference);
+      if (parts) {
+        pageGuide.push('Section guide for review. Shared pages count in each heading.');
+        for (const h of headings) pageGuide.push(h.title + ' · pages ' + h.from + '–' + h.to + (h.shared ? ' (shared)' : ''));
+      }
+      if (parts) for (const p of parts) add(`Sections/${p.name}`, p.data);
+      if (split) {
+        const { range, pages } = split;
+        pageGuide.push('PDF separation using ' + split.tools.join(' and ') + '. Check the split files before upload.');
+        if (split.tools.includes('PDFKit')) pageGuide.push('PDFKit can change text spacing. Compare the rendered pages with the original.');
+        const describe = (name: string, start: number, end: number) => name + ' · pages ' + (start + 1) + '–' + end +
+          ' (' + (end - start) + (end - start === 1 ? ' page)' : ' pages)');
+        pageGuide.push(describe('Project-Description.pdf', range.body, range.refs), describe('References-Cited.pdf', range.refs, pages));
+        if (split.hold) add('Sections/Internal-Hold.pdf', split.hold);
+        add('Sections/Project-Description.pdf', split.body);
+        add('Sections/References-Cited.pdf', split.refs);
+      } else if (packageSections) pageGuide.push('Multiple application documents detected. Review individual page boundaries before upload.');
+      else unsupported.push('Could not separate the references. Preview the combined PDF and select the first standalone reference page.');
+    }
     for (const dep of texDependencies(sourceText)) {
       if (!hasDependency(seen, dep)) missing.push(`${dep} (referenced in ${s.file}, not found in saved step assets)`);
     }
@@ -252,7 +289,10 @@ export function collectExportBundle(store: Store, id: string, which: number | 'd
     `Version: ${which === 'draft' ? 'draft' : `version ${which}`}`,
     `Project: ${store.project.name}`,
     `Exported: ${new Date().toISOString()}`,
+    ...(splitSource ? ['Compile ' + s.file + ' from this folder. Edit individual sections in Sections/.',
+      'The unchanged single-file source is ' + s.file.slice(0, -4) + '-original.tex.'] : []),
     '',
+    ...(pageGuide.length ? [...pageGuide, ''] : []),
     `Included files (${included.length}):`,
     ...included.map((f) => `  - ${f}`),
     '',
@@ -269,8 +309,8 @@ export function collectExportBundle(store: Store, id: string, which: number | 'd
 }
 
 /** Collects and writes the ZIP archive to `destPath` without altering project files. */
-export function exportStepZip(store: Store, id: string, which: number | 'draft', destPath: string): ExportSummary {
-  const bundle = collectExportBundle(store, id, which);
+export function exportStepZip(store: Store, id: string, which: number | 'draft', destPath: string, firstReference?: number): ExportSummary {
+  const bundle = collectExportBundle(store, id, which, firstReference);
   const zip = buildZip(bundle.entries);
   writeFileSync(destPath, zip);
   return {

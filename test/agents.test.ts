@@ -49,7 +49,7 @@ test('stopping ends the agent and everything it started', async () => {
   let pids: number[] = [];
   for (let i = 0; i < 100 && pids.length < 2; i++) { await new Promise((r) => setTimeout(r, 30)); try { pids = readFileSync(join(f.dir, 'pids'), 'utf8').split(' ').map(Number); } catch { /* not yet */ } }
   assert.ok(pids.every(alive)); stop.abort(new Error('stopped')); await assert.rejects(work, /stopped/);
-  await new Promise((r) => setTimeout(r, 50)); assert.deepEqual(pids.map(alive), [false, false]);
+  for (let i = 0; i < 100 && pids.some(alive); i++) await new Promise((r) => setTimeout(r, 30)); assert.deepEqual(pids.map(alive), [false, false]);
 });
 
 test('Codex answers with its tools off, and is stopped if it acts anyway', async () => {
@@ -77,4 +77,10 @@ test('the checker is shown pictures: Claude in its message, Codex as files', asy
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'), ask = { prompt: 'check-1: Is it so?', schema: JUDGE, signal: never, note, pictures: [png, png] };
   reset({ turns: [] }, { turns: [{}] }); await claude.ask({ ...ask, choice: c }); const s = JSON.parse(readFileSync(join(f.dir, 'asked.jsonl'), 'utf8').trim().split('\n').at(-1)!); assert.equal(s.input, 'check-1: Is it so?'); assert.deepEqual(s.pictures, ['image/png iVBORw0K', 'image/png iVBORw0K']); assert.equal(s.args[s.args.indexOf('--input-format') + 1], 'stream-json');
   await codex.ask({ ...ask, choice: x }); assert.deepEqual(saw('codex-saw-0.json').pictures, ['PNG', 'PNG']); assert.equal(saw('codex-saw-0.json').args.at(-1), '-', 'the question still comes last');
+});
+
+test('a program that cannot get through says why, in place of silence', async () => {
+  reset({ turns: [{ write: { 'Report.md': 'hi' } }], busy: 'overloaded' }, { turns: [{}], busy: 'Selected model is at capacity. Please try a different model.' }); const said: string[] = [], trouble = (why: string) => { said.push(why); };
+  await claude.work!({ choice: c, prompt: '', folder: folder(), signal: never, note, trouble }); assert.deepEqual(said.splice(0), ['overloaded (529)', '']);
+  await codex.ask({ choice: x, prompt: 'check-1: a', schema: JUDGE, signal: never, note, trouble }); assert.deepEqual(said, ['Selected model is at capacity. Please try a different model.']);
 });

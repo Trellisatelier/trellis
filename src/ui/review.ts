@@ -1,6 +1,6 @@
 // Pure UI logic helpers shared across components and directly unit-testable in headless Node tests.
-import { acceptedExceptions, draftHistory, forYou, need, notices, NUMBERS, preset, progress, QUOTES, thirdOf, warningStepsText, type Preset } from '../shared/plan.ts';
-import { isTex, type AgentInfo, type Card, type Change, type Choice, type Evidence as Found, type FlagCounts, type Project, type ProjectView, type Result, type Step, type StepState } from '../shared/types.ts';
+import { acceptedExceptions, draftHistory, forYou, need, notices, NUMBERS, preset, progress, REFERENCES, QUOTES, thirdOf, warningStepsText, type Preset } from '../shared/plan.ts';
+import { isTex, type AgentInfo, type Card, type Change, type Choice, type FlagCounts, type Project, type ProjectView, type Result, type Step, type StepState } from '../shared/types.ts';
 import { status } from './status.ts';
 
 /** Which slide (1-indexed) occupies the largest vertical share of the viewport (UI-01). */
@@ -18,32 +18,10 @@ export function mostVisibleSlide(rects: { top: number; bottom: number }[], viewp
   return best;
 }
 
-export type FlagItem = { key: string; block: number; words: string; unit: 'sentence' | 'number' | 'quote'; says: string };
-/** Ordered unverified passages for flag-by-flag navigation, with unit counts matching the warnings summary (UI-03). */
-export function collectFlags(got: Found | null): { items: FlagItem[]; counts: FlagCounts } {
-  if (!got) return { items: [], counts: { sentences: 0, numbers: 0, quotes: 0, total: 0 } };
-  const seen = new Set<string>(), items: FlagItem[] = [];
-  let sentences = 0, numbers = 0, quotes = 0;
-  got.blocks.forEach((b, block) => {
-    for (const m of b.marks) {
-      if (m.kind !== 'unverified') continue;
-      const dedup = m.words || `${block}:${m.says}`;
-      if (seen.has(dedup)) continue;
-      seen.add(dedup);
-      const unit: FlagItem['unit'] = m.says === 'Nothing in its files supports this'
-        ? 'sentence'
-        : m.says.startsWith('These words were not found') ? 'quote' : 'number';
-      if (unit === 'number') numbers++;
-      else if (unit === 'quote') quotes++;
-      else sentences++;
-      items.push({ key: `${block} ${m.kind} ${m.says}`, block, words: m.words, unit, says: m.says });
-    }
-  });
-  return { items, counts: { sentences, numbers, quotes, total: items.length } };
-}
+export { collectFlags, type FlagItem } from '../shared/flags.ts';
 
 /** Finds a span of `words` in flattened block text, respecting numeric token boundaries so e.g. "95" never highlights inside "p95" or "6.3" inside "GPT-6.3-Astra". */
-export function findWordSpan(all: string, words: string): [number, number] | null {
+export function findWordSpan(all: string, words: string, occurrence = 0): [number, number] | null {
   const want = words.replace(/[*_`\\]/g, '').replace(/\s+/g, ' ').trim();
   if (!want) return null;
   if (/^-?\d[\d,.]*(?:e[+-]?\d+)?$/i.test(want)) {
@@ -52,12 +30,12 @@ export function findWordSpan(all: string, words: string): [number, number] | nul
       const before = at > 0 ? all.slice(Math.max(0, at - 4), at) : '';
       const prev = before.at(-1) ?? '';
       const after = all.slice(at + want.length, at + want.length + 3);
-      const next = after[0] ?? '';
       const insideIdent = /[\p{L}\p{N}_.]/u.test(prev) || /[\p{L}][-\u2010-\u2015\u2212]$/u.test(before);
-      const extendsNum = /\d/.test(next) || (next === '.' && /\d/.test(after[1] ?? '')) || (/^[-\u2010-\u2015\u2212][\p{L}]/u.test(after));
-      if (!insideIdent && !extendsNum) return [at, at + want.length];
+      const extendsNum = /^\d|^[.,]\d/.test(after);
+      if (!insideIdent && !extendsNum && !/\d,$/.test(before) && occurrence-- === 0) return [at, at + want.length];
       at += want.length;
     }
+    return null;
   }
   const i = all.indexOf(want);
   return i >= 0 ? [i, i + want.length] : null;
@@ -65,6 +43,7 @@ export function findWordSpan(all: string, words: string): [number, number] | nul
 
 /** Precise display titles for programmatic checks whose scope is narrower than the full Evidence audit. */
 export function checkDisplayTitle(r: Pick<Result, 'check' | 'by'>): string {
+  if (r.by === 'program' && r.check === REFERENCES) return 'Bibliography matched against input files';
   if (r.by === 'program' && r.check === NUMBERS) return 'Reported numbers match program outputs or inputs';
   if (r.by === 'program' && r.check === QUOTES) return 'Cited quotes match their named files';
   return r.check;
@@ -213,16 +192,17 @@ export const LOOK: Record<StepState, string> = { accepted: 'on', waiting: 'off',
 export const WORDS: Record<StepState, string> = { 'your-turn': 'Your turn', away: 'On your hardware', accepted: 'Approved', waiting: 'Not started', working: 'Working', checking: 'Being checked', 'needs-you': 'Needs approval', 'out-of-date': 'Out of date', stopped: 'Stopped', failed: 'Not finished' };
 
 /** Explicit node state label, unifying Draft set aside across graph and sheet (UI-02, UI-08). */
-export function nodeBadge(s: Step, st: StepState, opts: { outside?: ProjectView['outside']; queued?: string[]; decided?: string[]; offers?: ProjectView['offers']; turned?: string; histLabel?: string | null }): { label: string; look: string } {
+export function nodeBadge(s: Step, st: StepState, opts: { outside?: ProjectView['outside']; queued?: string[]; decided?: string[]; offers?: ProjectView['offers']; turned?: string; histLabel?: string | null; /** An input that no step opens. */ unused?: boolean }): { label: string; look: string } {
   if (opts.outside?.[s.id] === 'edited') return { label: 'Edited by you', look: 'ask' };
   if (opts.outside?.[s.id] === 'missing') return { label: 'File missing', look: 'ask' };
   if (opts.turned === ' new') return { label: 'New', look: 'off' };
   if (opts.turned === ' cut') return { label: 'Removed', look: 'off' };
   if (opts.histLabel) return { label: opts.histLabel, look: 'redo' };
-  if (st === 'waiting' && opts.queued?.includes(s.id)) return { label: 'Up next', look: 'work' };
+  if (st === 'waiting' && opts.queued?.includes(s.id)) return { label: 'Up next', look: 'off' }; // only a step that someone works on moves
   if (opts.offers?.[s.id]) return { label: 'Newer version', look: 'ask' };
   if (s.link && st === 'waiting') return { label: 'Not ready yet', look: 'off' };
   if (opts.decided?.includes(s.id)) return { label: 'AI decides', look: 'work' };
+  if (st === 'accepted' && opts.unused) return { label: 'No step opens it', look: 'on' };
   if (st === 'accepted' && s.kind === 'you') return { label: 'Input ready', look: 'on' };
   return { label: WORDS[st], look: LOOK[st] };
 }
@@ -293,6 +273,15 @@ export function projectRowSummary(c: Card): RowSummary {
   const openWarnings = notices(p, v.flags).filter((x) => x.kind === 'warning');
   const exceptions = acceptedExceptions(p);
   const allDone = mine.length > 0 && mine.every((s) => v.states[s.id] === 'accepted');
+  if (allDone && v.submission) {
+    return {
+      category: 'action-available',
+      badge: 'Complete',
+      detail: [progress(p.steps, v.states), v.submission.blocked ? 'The checklist identifies blockers to submission.' : 'Submission requires applicant review.', openWarnings.length ? warningStepsText(openWarnings.length) : ''].filter(Boolean).join(' · '),
+      actionLabel: 'Submission review',
+      target: { kind: 'notices' },
+    };
+  }
   if (allDone && openWarnings.length > 0) {
     const warnCount = warningStepsText(openWarnings.length);
     const excText = exceptions.length ? ` · ${exceptions.length} approved ${exceptions.length === 1 ? 'exception' : 'exceptions'}` : '';

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import type { Agent } from '../src/agents/agent.ts';
-import { enhanceWithLinks, extractUrls, htmlToMarkdown, unfetchedUrls } from '../src/engine/link.ts';
+import { enhanceWithLinks, extractUrls, htmlToMarkdown, unfetchedUrls, today } from '../src/engine/link.ts';
 import { Store } from '../src/engine/project.ts';
 import type { Choice } from '../src/shared/types.ts';
 
@@ -206,4 +206,8 @@ describe('Link enhancement for Experiment environment and Hardware cards', () =>
       },
     );
   });
+});
+
+test('a date is the one where the person is', () => {
+  assert.equal(today(new Date(2026, 11, 30, 23, 30)), '2026-12-30'); assert.equal(today(new Date(2027, 0, 1, 0, 5)), '2027-01-01');
 });

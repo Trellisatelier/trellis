@@ -3,7 +3,8 @@ import { isSlideDeck, isTex, Plain, type Attempt, type StepState, type Project, 
 import { DECK_VALID } from './slides.ts';
 import { leads, maker, single } from './who.ts';
 
-export const QUOTES = 'Every quote matches its source', PDF_MADE = 'The PDF can be made', REFERENCES = 'Every reference is in your files', SOURCES = 'Every source was looked up by a program', RAN = 'The program runs, and gives the same numbers twice', RECOMPUTED = 'A second program gets the same numbers', NUMBERS = 'Every number agrees with what was calculated', MEANT = 'Every number is said of the right thing', PARTS_THERE = 'Every part of its page is there', READS = 'Python can read the program', STAGED = 'Every line of code belongs to a described stage', DESCRIBED = 'Each stage does what its description says', COVERED = 'Every part of the plan is in a stage', PROPOSED = 'Every model proposed its ideas', REVIEWED = 'Every reviewer gave a review', ALLOWED = 'It asks for nothing that a program here may not do', BROUGHT = 'The results come from the program you approved', LOOKS = 'The pages look right', PRIVATE = 'No notes from the review are in the text';
+export const ARITHMETIC = 'Displayed arithmetic';
+export const QUOTES = 'Every quote matches its source', PDF_MADE = 'The PDF can be made', PAGE_BOUNDS = 'Text fits inside the PDF pages', REFERENCES = 'Every reference is in your files', SOURCES = 'Every source was looked up by a program', PART_PAGES = 'No part is longer than its files allow', RAN = 'The program runs, and gives the same numbers twice', RECOMPUTED = 'A second program gets the same numbers', NUMBERS = 'Every number agrees with what was calculated', MEANT = 'Every number is said of the right thing', PARTS_THERE = 'Every part of its page is there', READS = 'Python can read the program', STAGED = 'Every line of code belongs to a described stage', DESCRIBED = 'Each stage does what its description says', COVERED = 'Every part of the plan is in a stage', PROPOSED = 'Every model proposed its ideas', REVIEWED = 'Every reviewer gave a review', ALLOWED = 'It asks for nothing that a program here may not do', BROUGHT = 'The results come from the program you approved', LOOKS = 'The pages look right', PRIVATE = 'No notes from the review are in the text';
 /** What the checker of a program is always asked: the person reads the descriptions in place of the code. */
 export const ofStages = (s: Step, steps: Step[]) => (s.codes ? [DESCRIBED, ...(steps.some((x) => x.lock && s.needs.includes(x.id)) ? [COVERED] : [])] : []);
 /** What a program checks, whatever else is asked. A document made from an analysis also has its numbers compared. */
@@ -13,35 +14,92 @@ export const atMost = (l: Limit) => `At most ${l.most} ${l.most === 1 ? l.of.sli
 const WORDS_FOR = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'], N = `(\\d[\\d,]*|single|${WORDS_FOR.join('|')})`;
 const LIMITS = [`(?:at most|up to|(?:no|not) (?:more|longer) than|a? ?maximum(?: length)?(?: of)?|max\\.?|under|below|within|(?:less|fewer) than|exactly|limit(?:ed)?(?: \\w+){0,3}? to|in|on|to)(?: only| just)? ${N} (page|word|slide)s?\\b`, `\\b${N}[- ](page|word|slide)\\b(?! (?:number|break))`, `\\b${N} (page|word|slide)s (?:long|max\\b|maximum|at most|or (?:less|fewer)|in total)`].map((r) => new RegExp(r, 'gi'));
 /** These words say that only a part of the document is meant. */
-const PART = /\b(abstract|introduction|sections?|paragraphs?|captions?|titles?|conclusions?|discussion|methods?|background|related work|appendix|appendices|figures?|tables?|notes?|summary|each|every|per)\b/i;
+const PART = /\b(abstract|introduction|sections?|paragraphs?|captions?|titles?|conclusions?|discussion|methods?|background|related work|appendix|appendices|figures?|tables?|notes?|summary|each|every|per|project (?:description|narrative)|research strategy|specific aims|budget justification|(?:data management(?: and sharing)?|mentoring) plan|biographical sketch(?:es)?|cover sheet)\b/i;
 /** Unless the text begins with it, such as "Write a note of at most one page": then it is the document itself. */
 const WHOLE = /^\s*(?:(?:please )?(?:write|draft|make|prepare|create|give)\s+)?(?:(?:me|an?|the)\s+){0,2}(?:[\w-]+\s+){0,2}?(?:notes?|summary)\b/i;
+/** A request that one model can answer in one short text, so that a plan of several steps would only cost time.
+ * ponytail: English words only; let the coordinator say it if other languages need it */
+export function isSmall(text: string): boolean {
+  if (/\b(analy[sz]e|analysis|search|literature|sources|experiments?|stud(?:y|ies)|grants?|compare|review of|data)\b/i.test(text)) return false;
+  const l = (limitIn(text, 'md') ?? limitIn(text, 'tex'))?.limit;
+  return l ? l.most <= (l.of === 'words' ? 800 : 2) : text.length < 400 && /\b(e-?mail|letter|paragraph|abstract|summary|summari[sz]e|proofread|translate|rewrite|rephrase|shorten|caption|biography)\b/i.test(text);
+}
+/** "about 300 words" is no limit, and "300 words about buses" is one. */
+const NEARLY = new RegExp(`\\b(?:about|around|roughly|approximately)\\s+(?:an? )?${N}\\b`, 'i');
 /** A limit on length that a text states, such as "a two-page paper" or "keep it under 500 words", and the words it stands in.
  * ponytail: English only, and one limit for the whole document; a limit in other words is still judged by the checker */
 export function limitIn(text: string, kind: 'md' | 'tex' | 'deck', name = ''): { limit: Limit; says: string } | undefined {
   let found: { limit: Limit; says: string } | undefined; const bare = /\b(?:without|excluding|except(?: for)?|plus|not (?:counting|including)|(?:does|do) not (?:count|include))\s+(?:the\s+|any\s+)?(?:list of\s+)?(?:references|bibliography)\b|\breferences (?:do not count|are not counted|excluded)\b/i.test(text);
-  for (const [i, says] of text.replace(/\b(max)\./gi, '$1').split(/[.,](?!\d)|[;:()\n]|\bwith\b|\band\b/i).entries()) {
-    if (/\b(?:at least|minimum|about|around|roughly|approximately|(?<!no |not )(?:more|longer) than)\b|~\s*\d/i.test(says)) continue;
+  for (const [i, says] of text.replace(/\b(max)\./gi, '$1').split(/[.?!,](?!\d)|[;:()\n]|\bwith\b|\band\b/i).entries()) {
+    if (/\b(?:at least|minimum|(?<!no |not )(?:more|longer) than)\b|~\s*\d/i.test(says) || NEARLY.test(says)) continue;
     const part = PART.exec(i ? says : says.replace(WHOLE, ''))?.[1]; if (part && !name.toLowerCase().includes(part.toLowerCase())) continue;
     for (const m of [...LIMITS, ...(kind === 'deck' ? [new RegExp(`\\b${N} (slide)s\\b`, 'gi')] : [])].flatMap((r) => [...says.matchAll(r)])) {
+      // A document description ("the current 18-page report") isn't a request.
+      if (/^\S+[- ](?:page|word|slide)$/i.test(m[0]) &&
+          !/^\s*(?:(?:please )?(?:write|draft|make|prepare|create|produce|deliver|give me|shorten (?:it|this) to|turn (?:it|this) into|fit (?:it|this) (?:on|in))\s+)?(?:an? |one )?$/i.test(says.slice(0, m.index))) continue;
       const n = m[1]!.toLowerCase() === 'single' ? 1 : WORDS_FOR.indexOf(m[1]!.toLowerCase()) + 1 || Number(m[1]!.replace(/,/g, '')), unit = m[2]!.toLowerCase(), most = /(?:less|fewer) than/i.test(m[0]) ? n - 1 : n;
       if (most > 0 && (unit === 'slide' ? kind === 'deck' : unit === 'word' ? kind !== 'deck' && most >= 20 : kind === 'tex' || (kind === 'deck' && !/\b(?:paper|report|article|document|proposal|manuscript)\b/i.test(says)))) { found = { limit: { of: unit === 'word' ? 'words' : 'pages', most, ...(bare && unit === 'page' ? { bare } : {}) }, says }; break; }
     }
   }
   return found;
 }
-/** The limit that holds for a step: the last one the person asked for, else the one that was set, else one in what the step should do, else one in the question of the project if it is about this document. */
-export function limitOf(s: Step, steps: Step[], wishes: string[] = [], question = ''): Limit | undefined {
-  if (s.kind !== 'agent' || s.finds || s.runs || s.codes || s.picks || s.reviews) return s.limit;
-  const kind = s.slides ? 'deck' : isTex(s.file) ? 'tex' : 'md', of = (t: string) => limitIn(t, kind, s.name), asked = wishes.toReversed().map(of).find(Boolean)?.limit; if (asked) return asked;
-  const goal = of(s.goal ?? ''); if (s.limit) return s.limit.of === 'pages' && /\b(?:without|excluding|not (?:counting|including)) (?:the )?(?:references|bibliography)\b/i.test(s.goal ?? '') ? { ...s.limit, bare: true } : s.limit;
-  if (goal) return goal.limit;
+/** The limits in pages that a text states for parts of the document, such as "Keep the Project Description within 15 pages". What is said last counts.
+ * ponytail: English only; a limit in other words, or in a file, is judged by the checker, who gets the counted pages */
+export function partLimits(text: string, titles: string[]): Map<string, number> {
+  const out = new Map<string, number>(), names = [...new Set(titles)].filter((x) => x.length > 3).sort((a, b) => b.length - a.length); let last: string | undefined;
+  for (const says of text.split(/(?<=[.!?;])\s+|\n/)) {
+    let left = says.toLowerCase(); const at: { title: string; i: number }[] = [];
+    for (const title of names) for (let i; (i = left.indexOf(title.toLowerCase())) >= 0;) { at.push({ title, i }); left = left.slice(0, i) + ' '.repeat(title.length) + left.slice(i + title.length); } // the longer name first, so "Budget" is not found in "Budget Justification"
+    for (const m of [LIMITS[0]!, LIMITS[2]!].flatMap((r) => [...says.matchAll(r)])) {
+      if (m[2]!.toLowerCase() !== 'page' || /\b(?:about|around|roughly|approximately|at least|minimum(?: of)?|from)\s*$/i.test(says.slice(0, m.index))) continue;
+      const near = at.filter((x) => x.i < m.index).sort((a, b) => b.i - a.i)[0]?.title ?? at.sort((a, b) => a.i - b.i)[0]?.title ?? (/\b(?:it|this)\b/i.test(says) ? last : undefined), n = m[1]!.toLowerCase() === 'single' ? 1 : WORDS_FOR.indexOf(m[1]!.toLowerCase()) + 1 || Number(m[1]!.replace(/,/g, ''));
+      if (near && n > 0) out.set(near, /(?:less|fewer) than/i.test(m[0]) ? n - 1 : n);
+    }
+    last = new Set(at.map((x) => x.title)).size === 1 ? at[0]!.title : at.length ? undefined : last;
+  }
+  return out;
+}
+/** The limits in pages that a table of rules states for its items, such as | Project Summary | No more than one page |. The first table that names an item counts.
+ * ponytail: English only, and only a table with a column for the length; anything else is judged by the checker */
+export function tableLimits(text: string): Map<string, number> {
+  const out = new Map<string, number>(), most = new RegExp(`(?:\\b(?:no|not) (?:more|longer) than|\\bup to|\\bat most|\\bmaximum(?: of)?|\\blimited to) ${N}[- ]pages?\\b|\\b${N} pages? (?:maximum|max\\b|or (?:less|fewer))`, 'i');
+  const cells = (l: string) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.replace(/[*_`]/g, '').trim()); let column = -1, before = '';
+  for (const l of text.split('\n')) {
+    if (!l.trim().startsWith('|')) { column = -1; before = ''; continue; }
+    if (/^[\s|:-]+$/.test(l)) { column = cells(before).findIndex((c, i) => i > 0 && /\b(?:length|pages?|limits?)\b/i.test(c)); continue; }
+    before = l; const row = cells(l); if (column < 0 || !row[column]) continue;
+    const name = row[0]!.split(/\s[—–-]\s|\(/)[0]!.trim(), names = / and /i.test(name) ? [name, ...name.split(/,? and /i)] : [name];
+    for (const says of row[column]!.split(/[.;,](?!\d)/)) {
+      const m = most.exec(says), word = m?.[1] ?? m?.[2]; if (!m || !word || /^[^.;]{0,12}\b(?:per|each|for each|for every)\b/i.test(says.slice(m.index + m[0].length)) || /\b(?:prior|previous|former)\b/i.test(says)) continue;
+      const n = word.toLowerCase() === 'single' ? 1 : WORDS_FOR.indexOf(word.toLowerCase()) + 1 || Number(word.replace(/,/g, ''));
+      // one row for two items: the words beside the limit say which of them is meant
+      const of = names.length === 1 ? name : names.slice(1).find((x) => says.toLowerCase().includes(x.toLowerCase().split(' ').at(-1)!)) ?? name;
+      if (n > 0 && of.length > 3 && !out.has(of)) out.set(of, n);
+    }
+  }
+  return out;
+}
+/** A file says how long parts may be. */
+export const statesPages = (text: string) => /\b(?:(?:no|not) (?:more|longer) than|at most|up to|maximum (?:of )?|limited to|limit of|(?:not|cannot) exceed)[\s*]+(?:\w+ )?\(?\d+\)?[- ]pages?\b/i.test(text);
+/** Structured settings take priority. Keep the origin with each inferred constraint. */
+export const excludesReferences = (goal: string) => /\b(?:without|excluding|not (?:counting|including)) (?:the )?(?:references|bibliography)\b/i.test(goal);
+export function lengthRule(s: Step, steps: Step[], wishes: string[] = [], question = '') {
+  if (s.limit) {
+    const bare = s.limit.of === 'pages' && excludesReferences(s.goal ?? '');
+    return { limit: bare && s.limit.bare === undefined ? { ...s.limit, bare: true } : s.limit, origin: 'Step settings' };
+  }
+  if (s.kind !== 'agent' || s.finds || s.runs || s.codes || s.picks || s.reviews) return undefined;
+  const kind = s.slides ? 'deck' : isTex(s.file) ? 'tex' : 'md', of = (t: string) => limitIn(t, kind, s.name), asked = wishes.toReversed().map(of).find(Boolean);
+  if (asked) return { ...asked, origin: 'Revision request' };
+  const goal = of(s.goal ?? '');
+  if (goal) return { ...goal, origin: 'Step instructions' };
   const q = kind === 'md' ? undefined : of(question), papers = steps.filter((x) => x.kind === 'agent' && isTex(x.file) && !x.slides);
   if (!q || q.limit.of === 'words') return undefined;
-  return (kind === 'deck' ? /slide/i.test(q.says) : papers.every((x) => x === s || x.needs.includes(s.id) || s.needs.includes(x.id)) /* the only one, or a draft and its revision */ || q.says.toLowerCase().includes(s.name.toLowerCase())) ? q.limit : undefined;
+  return (kind === 'deck' ? /slide/i.test(q.says) : papers.every((x) => x === s || x.needs.includes(s.id) || s.needs.includes(x.id)) /* the only one, or a draft and its revision */ || q.says.toLowerCase().includes(s.name.toLowerCase())) ? { ...q, origin: 'Project question' } : undefined;
 }
+export const limitOf = (...args: Parameters<typeof lengthRule>) => lengthRule(...args)?.limit;
 const checkedAlways = (format: StepSettings['format'], numbers: boolean) => (format === 'run' ? [RAN, RECOMPUTED, NUMBERS, MEANT, QUOTES] : numbers && format !== 'src' && format !== 'code' && format !== 'review' ? [...always(format), NUMBERS, MEANT] : always(format));
-const always = (format: StepSettings['format']) => (format === 'tex' || format === 'deck' ? [PDF_MADE, QUOTES, REFERENCES] : format === 'slides' ? [DECK_VALID, QUOTES] : format === 'src' ? [SOURCES] : format === 'code' ? [READS, STAGED] : format === 'review' ? [REVIEWED, QUOTES] : [QUOTES]);
+const always = (format: StepSettings['format']) => (format === 'tex' || format === 'deck' ? [PDF_MADE, PAGE_BOUNDS, QUOTES, REFERENCES] : format === 'slides' ? [DECK_VALID, QUOTES] : format === 'src' ? [SOURCES] : format === 'code' ? [READS, STAGED] : format === 'review' ? [REVIEWED, QUOTES] : [QUOTES]);
 
 export type Verdict = 'passed' | 'failed' | 'partly' | 'unchecked';
 export const VERDICTS: Record<Verdict, string> = { passed: 'Passed', failed: 'Failed', partly: 'Partially verified', unchecked: 'Not checked' };
@@ -51,11 +109,28 @@ export const verdict = (r: Result): Verdict => (!r.pass ? 'failed' : r.seen ? (!
 export const open = (r: Result) => r.pass && !!r.seen && r.seen.compared < r.seen.of;
 /** Whether a review check failed or stayed unchecked because required input context was missing or could not be verified. */
 const MISSING_CTX = /\b(?:not provided|not given|missing|lacked|lacks|not supplied|cannot verify|could not verify|unable to verify|no access|without access|not available|unavailable|omitted|not included|not attached|did not receive|wasn['’]t given|weren['’]t given|not shown)\b/i;
-export const missingContext = (r: Result): boolean => (open(r) && r.seen!.compared === 0) || (!r.pass && r.by !== 'program' && MISSING_CTX.test(r.reason));
+export const missingContext = (r: Result): boolean => !!r.unseen || (!r.pass && r.check === 'Reviewer input coverage') || (open(r) && r.seen!.compared === 0) || (!r.pass && r.by !== 'program' && MISSING_CTX.test(r.reason));
 export type ReviewVerdict = Verdict | 'missing';
 export const REVIEW_VERDICTS: Record<ReviewVerdict, string> = { ...VERDICTS, missing: 'Could not verify' };
 export const reviewVerdict = (r: Result): ReviewVerdict => (missingContext(r) ? 'missing' : verdict(r));
 /** Summary of check results that distinguishes "could not verify" from true failures. */
+export function approvalSummary(step: Step, results: Result[]) {
+  const human = !results.some((r) => r.by !== 'program') && step.checks?.length;
+  if (!human) return reviewSummary(results);
+  const pending = ` Nobody has judged these yet, so please do: ${step.checks!.join(' · ')}`;
+  if (!results.length || results.some((r) => reviewVerdict(r) !== 'passed')) return reviewSummary(results) + pending;
+  const checked = results.map((r) => r.check === QUOTES ? 'quotations' : r.check === PARTS_THERE ? 'required sections' : r.check);
+  return `The program checks passed: ${checked.join(', ')}.${pending}`;
+}
+
+/** The one verdict on a draft that waits: how much there is to look at first. Shown in the same words wherever the draft is. */
+export function draftVerdict(step: Step, a: Pick<Attempt, 'results' | 'unsupported'>, flags?: FlagCounts, notes: string[] = []): { open: number; says: string } {
+  const flagged = flags?.unavailable ? 1 : flags?.total ?? a.unsupported?.length ?? 0, failed = a.results.filter((r) => !r.pass).length;
+  // what could be compared only in part is what the flags point at, so it counts only if there are none
+  const partly = flagged ? 0 : a.results.filter(open).length, n = failed + partly + flagged + notes.length;
+  return { open: n, says: n ? (n === 1 ? '1 thing to check before you approve.' : `${n} things to check before you approve.`) : approvalSummary(step, a.results) };
+}
+
 export function reviewSummary(results: Result[]): string {
   const n = (v: ReviewVerdict) => results.filter((r) => reviewVerdict(r) === v).length;
   const missing = n('missing'), failed = n('failed'), passed = n('passed'), partly = n('partly'), idle = n('unchecked');
@@ -90,17 +165,28 @@ export function draftHistory(p: Pick<Project, 'versions' | 'attempts' | 'tries'>
 }
 
 /** How many ideas a brainstorm still lacks, and which models did not give all of theirs. */
+export function partialIdeas(s: Step, a: Attempt | undefined, reusable: string[]) {
+  if (!s.ideas || !a || !['failed', 'stopped'].includes(a.state)) return null;
+  const models = modelsOf(s);
+  if (models.length !== a.replies?.length || !models.every((c) => reusable.includes(c.provider + '/' + c.model))) return null;
+  const partial = lacking(a);
+  return partial.short.length ? { ...partial, canVote: new Set(a.replies.filter((r) => r.ideas.length).map((r) => maker(r.choice))).size >= 2 } : null;
+}
+
 export function lacking(a: Pick<Attempt, 'replies'> | undefined) {
   const all = a?.replies ?? [], short = all.filter((r) => r.ideas.length < r.asked);
   return { short, there: all.reduce((n, r) => n + r.ideas.length, 0), asked: all.reduce((n, r) => n + r.asked, 0) };
 }
 
-/** Formats unit counts of flagged claims (sentences, numbers, quotes). */
+/** Formats unit counts of flagged claims, separating planning assumptions from unsupported numbers so real issues stand out. */
 export function flagBreakdown(f: FlagCounts): string {
+  const assumptions = f.assumptions ?? 0;
+  const directNumbers = Math.max(0, f.numbers - assumptions);
   const parts = [
     f.sentences ? `${f.sentences} ${f.sentences === 1 ? 'sentence' : 'sentences'}` : '',
-    f.numbers ? `${f.numbers} ${f.numbers === 1 ? 'number' : 'numbers'}` : '',
+    directNumbers ? `${directNumbers} ${directNumbers === 1 ? 'number' : 'numbers'}` : '',
     f.quotes ? `${f.quotes} ${f.quotes === 1 ? 'quote' : 'quotes'}` : '',
+    assumptions ? `${assumptions} ${assumptions === 1 ? 'assumption' : 'assumptions'}` : '',
   ].filter(Boolean);
   return parts.join(', ');
 }
@@ -112,7 +198,7 @@ export function notices(p: Pick<Project, 'steps' | 'versions'>, flagsMap?: Recor
     const v = p.versions[s.id]?.at(-1); if (!v) return [];
     const base = { step: s.id, name: s.name, n: v.n, at: v.at }, bad = v.results.filter((r) => !r.pass), left = v.results.filter(open);
     const f = flagsMap?.[s.id] ?? (v.unsupported?.length ? { sentences: v.unsupported.length, numbers: 0, quotes: 0, total: v.unsupported.length } : undefined);
-    const flagText = f?.total ? `${flagBreakdown(f)} without a source.` : '';
+    const flagText = f?.unavailable ? 'Evidence unavailable' : f?.total ? `${flagBreakdown(f)} to review.` : '';
     const says = [...(flagText ? [flagText] : []), ...left.map((r) => `${r.check}: ${VERDICTS[verdict(r)].toLowerCase()}, ${r.seen!.compared} of ${r.seen!.of}.`)].join(' ');
     return [...(v.override && v.decided ? [{ ...base, kind: 'exception' as const, says: bad.length ? `Did not pass: ${bad.map((r) => r.check).join('; ')}.` : 'A check did not pass.', why: v.override, by: v.decided.name }] : []), ...(says ? [{ ...base, kind: 'warning' as const, says, ...(f?.total ? { flags: f, hasFlags: true } : {}) }] : [])];
   });
@@ -141,13 +227,32 @@ export function progress(steps: Step[], states: Record<string, StepState>, propo
 /** An AI was to decide about this, and left it to the person. on: the draft, the message or the item. */
 export const leftToYou = (p: Pick<Project, 'decisions' | 'pilot'>, on: string) => p.decisions?.findLast((d) => d.on === on && d.do === 'left' && d.at >= (p.pilot?.since ?? ''));
 /** Whether this waits for the person, and not for an AI that decides in their place. */
-export const forYou = (v: ProjectView, id: string) => { const st = v.states[id], s = v.project.steps.find((x) => x.id === id); return (st === 'needs-you' || st === 'your-turn') && !(v.flying && !(st === 'your-turn' && s?.kind === 'agent') && !leftToYou(v.project, st === 'needs-you' ? v.project.attempts[id]!.id : id)); };
+export const forYou = (v: ProjectView, id: string) => { const st = v.states[id], s = v.project.steps.find((x) => x.id === id); return (st === 'needs-you' || st === 'your-turn') && !(v.flying && !v.project.attempts[id]?.manual && !(st === 'your-turn' && s?.kind === 'agent') && !leftToYou(v.project, st === 'needs-you' ? v.project.attempts[id]!.id : id)); };
+export const REPROGRAMMED = 'The approved program was changed for the new data. The first check says why.';
+/** An agent writes it as one text, which can be changed in place. */
+export const isDocument = (s: Step) => s.kind === 'agent' && !s.finds && !s.runs && !s.picks && !s.reviews && !s.codes;
+/** The decisions that matter: a choice, the sources, a program before it runs, what is locked, money, what a review was made for, and what nothing else is made from. */
+// ponytail: a budget is known by its English name; a mark on the template step if plans get names in other languages
+export const keyStep = (s: Step, steps: Step[]) => !!(s.finds || s.picks || s.ideas || s.codes || s.lock) || /\bbudget\b/i.test(s.name) || steps.some((x) => x.reviews && s.needs.includes(x.id)) || !steps.some((x) => x.kind === 'agent' && x.needs.includes(s.id));
+/** Whether a finished step goes on without the person, as long as nothing in it is open. */
+export const goesOn = (p: Pick<Project, 'steps' | 'keys'>, s: Step) => !!s.auto || (!!p.keys && !keyStep(s, p.steps));
+/** What was accepted without the person since they last approved something. read: a second model judged it, and not only programs. */
+export function wentOn(p: Pick<Project, 'steps' | 'versions'>): { id: string; name: string; n: number; read: boolean }[] {
+  const made = p.steps.filter((s) => s.kind === 'agent'), last = made.flatMap((s) => p.versions[s.id] ?? []).reduce((t, v) => (!v.auto && !v.decided && v.at > t ? v.at : t), '');
+  return made.flatMap((s) => { const v = p.versions[s.id]?.at(-1); return v?.auto && v.at > last ? [{ id: s.id, name: s.name, n: v.n, read: v.results.some((r) => r.by !== 'program') }] : []; });
+}
 /** Everything that is made, directly or not, from this item. */
 export const builtOn = (steps: Step[], id: string) => { const hit = new Set([id]); for (const s of steps) if (s.needs.some((n) => hit.has(n))) hit.add(s.id); return hit; };
+/** The version of an input that this counts for: the one it was made from, or a newer one that the person found it still fits. */
+export const usedOf = (v: { from: Record<string, number>; fits?: Record<string, number> | undefined }, input: string) => v.fits?.[input] ?? v.from[input];
+/** What the document that comes later is called among the files of an earlier one. */
+export const laterName = (s: Step) => `later-document${/\.[^.]*$/.exec(s.file)?.[0] ?? ''}`;
+/** The approved documents before this one that a decision made here can go back into. */
+export const earlier = (p: Pick<Project, 'steps' | 'attempts'>, states: (id: string) => StepState | undefined, id: string) => p.steps.filter((x) => x.id !== id && isDocument(x) && !x.lock && states(x.id) === 'accepted' && !p.attempts[x.id] && builtOn(p.steps, x.id).has(id));
 /** The steps after this item that were made from something older than what is there now. A draft and work that is going on count too. */
 export function stale(p: Pick<Project, 'steps' | 'versions' | 'attempts'>, id: string): Step[] {
   const old = new Set<string>(), built = builtOn(p.steps, id);
-  for (const s of p.steps) { const from = s.kind === 'agent' && (p.attempts[s.id] ?? p.versions[s.id]?.at(-1))?.from; if (from && s.needs.some((n) => old.has(n) || p.versions[n]?.at(-1)?.n !== from[n])) old.add(s.id); }
+  for (const s of p.steps) { const v = s.kind === 'agent' && (p.attempts[s.id] ?? p.versions[s.id]?.at(-1)); if (v && s.needs.some((n) => old.has(n) || p.versions[n]?.at(-1)?.n !== usedOf(v, n))) old.add(s.id); }
   return p.steps.filter((s) => s.id !== id && built.has(s.id) && old.has(s.id));
 }
 /** Everything that is not finished, in the order of the plan. */
@@ -155,6 +260,11 @@ export const remaining = (steps: Step[], states: Record<string, StepState>) => s
 
 /** Whether two programs mean the same number. */
 export const near = (a: number, b: number) => Math.abs(a - b) <= Math.max(1e-9, 1e-3 * Math.max(Math.abs(a), Math.abs(b)));
+/** Whether one of them is the other one, rounded. Whole numbers and single digits do not count, because another calculation often gives the same. */
+export const rounds = (a: number, b: number) => [[a, b], [b, a]].some(([full, short]) => {
+  const digits = String(short), places = digits.split('.')[1]?.length ?? 0;
+  return places > 0 && !digits.includes('e') && digits.replace(/^-?[0.]*/, '').replace('.', '').length > 1 && Math.abs(full! - short!) <= 0.5 * 10 ** -places * (1 + 1e-9);
+});
 
 /** A planned return without an approved result has no effect on the first pass. */
 export const pinned = (s: Step) => Object.fromEntries(Object.entries(s.feedback ?? {}).filter(([, n]) => n > 0));
@@ -177,7 +287,7 @@ export function checkFeedback(steps: Step[], versions?: Project['versions']) {
 }
 
 /** Everything that decides whether a result still matches its instructions. A new name, agent, limit or approval rule does not. */
-export const rulesText = (s: Step) => JSON.stringify([s.goal ?? '', [...s.needs].sort(), s.checks ?? [], ...(s.skill ? [s.skill.sha] : []), ...(s.limit ? [{ limit: s.limit }] : []), ...(s.page ? [{ page: s.page }] : []), ...Object.entries(pinned(s)).sort().map(([id, n]) => ({ feedback: id, n }))]);
+export const rulesText = (s: Step) => JSON.stringify([s.goal ?? '', ...(s.preserve ? [{ preserve: s.preserve }] : []), [...s.needs].sort(), s.checks ?? [], ...(s.skill ? [s.skill.sha] : []), ...(s.limit ? [{ limit: s.limit }] : []), ...(s.page ? [{ page: s.page }] : []), ...Object.entries(pinned(s)).sort().map(([id, n]) => ({ feedback: id, n }))]);
 /** The same without what is only checked afterwards. */
 export const coreText = (s: Step) => rulesText({ ...s, checks: [], limit: undefined });
 
@@ -187,7 +297,7 @@ export function newId(from: string, used: Iterable<string>): string {
   return id;
 }
 
-export const settingsOf = (s: Step): StepSettings => ({ name: s.name, goal: s.goal ?? '', checks: s.checks ?? [], needs: s.needs, worker: s.worker!, checker: s.checker ?? null, minutes: s.minutes!, tries: s.tries!, auto: !!s.auto, skill: s.skill ?? null, limit: s.limit ?? null, lock: !!s.lock, page: s.page ?? null, third: s.third ?? null, reviewers: s.reviewers ?? null, ...(s.starts ? { starts: s.starts } : {}), format: s.kind === 'you' ? 'you' : s.ideas ? 'ideas' : s.reviews ? 'review' : s.picks ? 'pick' : s.codes ? 'code' : s.runs ? 'run' : s.finds ? 'src' : isSlideDeck(s.file) ? 'slides' : s.slides ? 'deck' : isTex(s.file) ? 'tex' : 'md' });
+export const settingsOf = (s: Step): StepSettings => ({ name: s.name, goal: s.goal ?? '', ...(s.preserve ? { preserve: s.preserve } : {}), checks: s.checks ?? [], needs: s.needs, worker: s.worker!, checker: s.checker ?? null, minutes: s.minutes!, tries: s.tries!, auto: !!s.auto, skill: s.skill ?? null, limit: s.limit ?? null, lock: !!s.lock, page: s.page ?? null, third: s.third ?? null, reviewers: s.reviewers ?? null, ...(s.starts ? { starts: s.starts } : {}), format: s.kind === 'you' ? 'you' : s.ideas ? 'ideas' : s.reviews ? 'review' : s.picks ? 'pick' : s.codes ? 'code' : s.runs ? 'run' : s.finds ? 'src' : isSlideDeck(s.file) ? 'slides' : s.slides ? 'deck' : isTex(s.file) ? 'tex' : 'md' });
 
 const SHOWS = ['text', 'list', 'table', 'cards', 'timeline'], line = (x: unknown, most: number) => String(x ?? '').replace(/[\s#]+/g, ' ').trim().slice(0, most);
 /** Headings compare without their formatting. */
@@ -212,9 +322,10 @@ function checked(c: StepSettings): StepSettings {
   if (c.auto && c.format === 'src') throw new Plain(`${name} searches for sources. You see every source before it is used, so this step always waits for you.`);
   if (c.auto && (c.format === 'pick' || c.format === 'ideas')) throw new Plain(`${name} is a choice, and only you can make it.`);
   const third = c.format === 'ideas' && c.third ? c.third : null; if (third && [worker, checker].some((x) => x && sameModel(x, third))) throw new Plain(`${third.name} already proposes ideas in ${name}. Choose a different third model.`);
-  const limit = c.limit && ['words', 'pages'].includes(c.limit.of) && c.limit.most > 0 && (c.format === 'tex' || c.format === 'deck' || c.format === 'slides' || (c.format === 'md' && c.limit.of === 'words')) ? { of: c.limit.of, most: Math.min(100_000, Math.round(c.limit.most) || 1) } : null;
+  const limit = c.limit && ['words', 'pages'].includes(c.limit.of) && c.limit.most > 0 && (c.format === 'tex' || c.format === 'deck' || c.format === 'slides' || (c.format === 'md' && c.limit.of === 'words')) ? { of: c.limit.of, most: Math.min(100_000, Math.round(c.limit.most) || 1), ...(c.format === 'tex' && c.limit.of === 'pages' && typeof c.limit.bare === 'boolean' ? { bare: c.limit.bare } : {}) } : null;
   const page = c.format === 'md' && c.page ? paged(c.page) : [];
-  return { page: page.length ? page : null, name, goal: c.goal.trim(), checks, needs: [...new Set(c.needs)], worker, checker, minutes: between(c.minutes, 1, 120), tries: between(c.tries, 1, 5), auto: c.auto, skill: c.skill ? { id: c.skill.id, name: c.skill.name, sha: c.skill.sha } : null, limit, lock: !!c.lock && !c.auto, third, reviewers, format: ['tex', 'src', 'run', 'pick', 'ideas', 'review', 'code', 'deck', 'slides'].includes(c.format) ? c.format : 'md' };
+  if ((c.preserve?.trim().length ?? 0) > 1800) throw new Plain('Keep the decision under 1,801 characters.');
+  return { ...(c.preserve?.trim() ? { preserve: c.preserve.trim() } : {}), page: page.length ? page : null, name, goal: c.goal.trim(), checks, needs: [...new Set(c.needs)], worker, checker, minutes: c.minutes === 0 ? 0 : between(c.minutes, 1, 120), tries: between(c.tries, 1, 5), auto: c.auto, skill: c.skill ? { id: c.skill.id, name: c.skill.name, sha: c.skill.sha } : null, limit, lock: !!c.lock && !c.auto, third, reviewers, format: ['tex', 'src', 'run', 'pick', 'ideas', 'review', 'code', 'deck', 'slides'].includes(c.format) ? c.format : 'md' };
 }
 
 /** A proposed step may temporarily have the display id of a removed step.
@@ -279,6 +390,7 @@ export function apply(steps: Step[], changes: Change[], used: string[] = []): St
       const was = settingsOf(s), { format, skill, limit, lock, page, third, reviewers, checker, starts: _, ...set } = checked({ ...was, ...c.set, needs: (c.set.needs ?? s.needs).map((n) => (c.set.needs ? real(n) : n)) });
       if (format !== was.format) throw new Plain(`${s.name} already makes ${{ tex: 'a LaTeX document', md: 'a text document', src: 'a list of sources', run: 'an analysis', pick: 'a choice between options', ideas: 'a choice between ideas', review: 'reviews by several models', code: 'a program', deck: 'LaTeX slides', slides: 'editable slides', you: 'something you provide' }[was.format]}. Add another step for the other kind.`);
       if (format === 'you') { Object.assign(s, { name: set.name, goal: set.goal, needs: set.needs }); continue; }
+      if (!set.preserve) delete s.preserve;
       Object.assign(s, set); if (checker) s.checker = checker; else delete s.checker; if (reviewers) s.reviewers = reviewers; if (limit) s.limit = limit; else delete s.limit; if (lock) s.lock = true; else delete s.lock; if (third) s.third = third; else delete s.third; if (page) s.page = page; else delete s.page; if (skill) s.skill = skill; else delete s.skill;
     }
   }
@@ -332,8 +444,8 @@ export function preset(agents: AgentInfo[], { provider, model }: Choice, kind: P
 /** Names an allowance by its length. */
 export const span = (minutes: number) => (minutes === 10080 ? 'This week' : minutes === 300 ? 'This session, 5 hours' : minutes % 1440 ? `${Math.round(minutes / 60)} hours` : `${minutes / 1440} days`);
 export const long = (time: number) => { const min = Math.max(1, Math.round(time)), d = Math.floor(min / 1440), h = Math.floor((min % 1440) / 60), m = min % 60; return d ? `${d} d ${h} h` : h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min`; };
-/** How many minutes one try may take, unless you say otherwise. A program takes longer than a text. */
-export const usualTime = (format: StepSettings['format']) => (format === 'code' ? 60 : 30);
+/** Zero leaves progress monitoring in charge. Local programs have independent safety limits. */
+export const usualTime = (_format: StepSettings['format']) => 0;
 /** Whether an allowance lasts until it starts again if you go on as you have. Nothing if that cannot be known. */
 export function pace({ minutes, left, until }: Allowance[number], now = Date.now()): { ok: boolean; says: string } | null {
   if (left <= 0) return { ok: false, says: 'Used up' };
@@ -376,6 +488,15 @@ export function sharing(all: Card[], s: Share): { all: Card[]; again: string[]; 
 
 /** The models of an agent that come from another company than this one. */
 export const other = (a: AgentInfo, not?: Choice) => (not ? a.models.filter((m) => maker({ provider: a.provider, model: m.id }) !== maker(not)) : a.models);
+// Opt-in bulk edit. Match the existing assignment and never change a review role.
+export function otherWriters(view: ProjectView, me: Step, worker: Choice) {
+  if (!me.worker || me.ideas || me.reviews || sameModel(me.worker, worker)) return [];
+  return view.project.steps.filter((s) => s.id !== me.id && s.kind === 'agent' && s.worker &&
+    !s.lock && !s.ideas && !s.reviews && sameModel(s.worker, me.worker!) &&
+    (!s.checker || maker(s.checker) !== maker(worker)) && view.states[s.id] === 'waiting' &&
+    !view.project.attempts[s.id] && !view.project.versions[s.id]?.length && !view.queued.includes(s.id));
+}
+
 export const sameModel = (a: { provider: string; model: string }, b: { provider: string; model: string }) => a.provider === b.provider && a.model === b.model;
 /** A third model for a brainstorm: the one there was if it is still another one, else of a third company, else any other. */
 export function thirdOf(agents: AgentInfo[], worker: Choice, checker: Choice | null, had?: Choice | null): Choice | null {
@@ -395,7 +516,13 @@ export function reviewersOf(agents: AgentInfo[], worker: Choice, checker?: Choic
   return out;
 }
 
-/** The models for new work: what you chose in Settings, as long as it is offered, and else what the companies list first. */
+/** A single connected coordinator can write a quick draft. */
+export function firstCoordinator(agents: AgentInfo[]): Choice | undefined {
+  const a = agents.find((x) => x.ok && x.models.length && leads(x.provider)), m = a?.models[0];
+  return a && m ? { provider: a.provider, model: m.id, name: m.name, effort: m.effort } : undefined;
+}
+
+/** Use the chosen models for new work when available, otherwise the first models listed. */
 export function usualOf(agents: AgentInfo[], kept: Partial<Usual>): Usual | null {
   const pick = (want: (Choice | undefined)[], not?: Choice, may = (_: string) => true): Choice | undefined => {
     const all = agents.filter((a) => a.ok && may(a.provider)).map((a) => ({ ...a, models: other(a, not) })), had = want.find((c) => c && all.some((a) => a.provider === c.provider && a.models.some((m) => m.id === c.model))); if (had) return had;

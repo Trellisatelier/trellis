@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, existsSync, mkdtempSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -72,4 +72,47 @@ test('bringing in a result leaves a proposed plan as it was, and it can still be
   grant.link(study, 'report', ['aims']); assert.deepEqual([plan.plan!.state, grant.step('aims').needs.includes(came.id)], ['open', true]);
   grant.decide(plan.id, true); assert.deepEqual(grant.project.steps.map((s) => s.name).sort(), ['Aims', 'Paper', 'Question', 'Report', 'Report (Did attendance change?)']);
   const other = propose(); grant.change([{ do: 'change', id: 'aims', set: { goal: 'Something else.' } }]); assert.equal(other.plan!.state, 'old', 'any other change still ends a proposal');
+});
+
+test('project rename moves the live store and links, retaining approvals and version folder edits', async () => {
+  const { all, study, grant, finish } = two('rename'), old = study.folder;
+  await finish(study, 'report');
+  all.link(grant, old, 'report'); all.settle();
+  const report = study.read('report');
+  writeFileSync(join(study.versionFolder('report', 1), study.step('report').file), 'local edit');
+  all.rename(study, 'New study', () => {});
+  assert.equal(all.at(old), undefined);
+  assert.equal(all.load(study.folder), study);
+  assert.equal(study.read('report'), report);
+  assert.deepEqual(study.view().folderEdits?.report, [1]);
+  const link = Store.open(grant.folder).step('report').link!;
+  assert.equal(link.folder, study.folder);
+  assert.equal(link.name, 'New study');
+  assert.equal(all.source(link), study);
+  await finish(study, 'report'); all.settle();
+  assert.deepEqual(grant.offers, { report: 2 });
+});
+
+test('rename fixes an older mismatched title and supports changes of case', () => {
+  const base = join(dir, 'case'), all = new Projects(), study = all.add(make(join(base, 'Old'), [], {}, 'Study'));
+  all.rename(study, 'Study', () => {});
+  assert.equal(study.folder, join(base, 'Study'));
+  all.rename(study, 'STUDY', () => {});
+  assert.deepEqual(readdirSync(base), ['STUDY']);
+  assert.equal(Store.open(study.folder).project.name, 'STUDY');
+});
+
+test('unsafe names, existing destinations and failed settings writes leave the project in place', () => {
+  const { all, study } = two('safety'), original = study.folder, base = join(dir, 'safety'), name = study.project.name;
+  mkdirSync(join(base, 'Empty'));
+  symlinkSync(join(base, 'Missing'), join(base, 'Dangling'));
+  for (const bad of ['..', '../Escape', 'a/b', 'a:b', '.hidden', 'A'.repeat(61), '', 'Grant', 'Empty', 'Dangling']) {
+    assert.throws(() => all.rename(study, bad, () => {}), /characters|taken/);
+  }
+  assert.throws(() => all.rename(study, 'Failed', () => { throw Error('settings'); }), /settings/);
+  assert.equal(study.folder, original);
+  assert.equal(all.at(original), study);
+  assert.equal(Store.open(original).project.name, name);
+  assert.ok(!existsSync(join(base, 'Failed')));
+  study.save();
 });

@@ -162,3 +162,53 @@ describe('User-directed ZIP export for Paper and Slides', () => {
     assert.match(execFileSync('unzip', ['-t', path], { encoding: 'utf8' }), /No errors detected/);
   });
 });
+
+test('proposals have editable section copies and export exactly the selected version', () => {
+  const dir = fresh('proposal');
+  const store = Store.create({ folder: join(dir, 'P'), name: 'Grant', question: 'Q', files: [], coordinator: CLAUDE });
+  store.change([{ do: 'add', id: 'proposal', set: { name: 'Proposal', goal: 'Write proposal', needs: ['question'], checks: [], worker: CLAUDE, checker: CODEX, minutes: 10, tries: 1, auto: false, format: 'tex' } }]);
+  const s = store.project.steps.find((s) => s.name === 'Proposal')!;
+  const source = [
+    '\\documentclass{article}', '\\newcommand{\\ignored}{\\section{Macro}}', '\\begin{document}',
+    '% \\section{Comment}', '\\section[Short]{First \\emph{aim}}', 'The first aim.',
+    '\\begin{verbatim}', '\\section{Example}', '\\end{verbatim}',
+    '\\subsection{Details}', '\\includegraphics{figures/image.png}', '\\section*{First aim}',
+    '\\begin{thebibliography}{9}', '\\bibitem{a} Article.', '\\end{thebibliography}', '\\end{document}', '',
+  ].join('\r\n');
+  const draft = (tex: string) => {
+    const a = store.begin(s.id);
+    writeFileSync(join(store.attemptDir(a), s.file), tex);
+    store.keepFiles(a, { 'figures/image.png': Buffer.from('image') });
+    store.update(a, { state: 'ready', sha: sha256(tex) });
+  };
+  draft(source);
+  const names = ['Sections/01-First-aim.tex', 'Sections/02-First-aim.tex', 'Sections/References.tex'];
+  function check(which: number | 'draft', expected: string) {
+    const bundle = collectExportBundle(store, s.id, which);
+    const files = Object.fromEntries(bundle.entries.map((e) => [e.name, e.data.toString()]));
+    const main = files['Proposal.tex']!;
+    assert.deepEqual(texDependencies(main), names);
+    assert.equal(main.replace(/\\input\{([^}]+)\}%\r\n/g, (_, path) => files[path]!), expected);
+    assert.equal(files['Proposal-original.tex'], expected);
+    assert.ok(files[names[0]!]!.includes('\\subsection{Details}'));
+    assert.ok(files[names[2]!]!.includes('\\bibitem{a}'));
+    assert.ok(!bundle.missing.some((item) => item.includes('.tex')));
+  }
+  check('draft', source);
+  store.approve(s.id, sha256(source));
+  const copy = join(store.folder, 'documents', 'Proposal', 'v1');
+  assert.equal(readFileSync(store.at(s), 'utf8'), source);
+  assert.equal(readFileSync(join(copy, 'figures/image.png'), 'utf8'), 'image');
+  assert.deepEqual(texDependencies(readFileSync(join(copy, s.file), 'utf8')), names);
+  writeFileSync(join(copy, names[0]!), 'Author edit');
+  const revised = source.replace('The first aim.', 'Revised aim.');
+  draft(revised);
+  check('draft', revised);
+  store.approve(s.id, sha256(revised));
+  check(1, source);
+  check(2, revised);
+  assert.equal(readFileSync(join(copy, names[0]!), 'utf8'), 'Author edit');
+  assert.ok(readFileSync(join(copy, '..', 'v2', names[0]!), 'utf8').includes('Revised aim.'));
+  assert.equal(Store.open(store.folder).read(s.id, 1), source);
+  assert.deepEqual(store.outside(), {});
+});

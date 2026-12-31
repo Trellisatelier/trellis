@@ -1,6 +1,6 @@
 // Adding a step from the person's own words, or changing one. The weave above shows the change before it is saved.
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
-import { modelsOf, apply, builtOn, byProgram, redone, settingsOf, using as opening } from '../shared/plan.ts';
+import { modelsOf, otherWriters, rulesText, apply, builtOn, byProgram, goesOn, redone, settingsOf, using as opening } from '../shared/plan.ts';
 import type { AgentInfo, Change, ProjectView, Step, StepSettings, Usual } from '../shared/types.ts';
 import { app, away, list, plain } from './bridge.ts';
 import { hue } from '../shared/who.ts';
@@ -8,11 +8,19 @@ import { onEnter, StepFields } from './fields.tsx';
 import { Blank, kindOf, Sketch } from './Pages.tsx';
 import { Chooser } from './Skills.tsx';
 import { Speak } from './Voice.tsx';
+import { inputSize } from '../shared/inputSize.ts';
 import { colorOf } from './Weave.tsx';
 
 /** What a change would do, worked out by the same rules that will make it. */
 export function outcome(view: ProjectView, changes: Change[]): { steps: Step[] | null; again: string[]; problem: string } {
-  try { const steps = apply(view.project.steps, changes); return { steps, again: redone(view.project.steps, steps, (id) => !!view.project.versions[id]?.length).map((s) => s.name), problem: '' }; }
+  try { const steps = apply(view.project.steps, changes);
+    for (const s of steps) {
+      const old = view.project.steps.find((x) => x.id === s.id);
+      if (s.kind !== 'agent' || !view.inputSizes || (old && rulesText(old) === rulesText(s))) continue;
+      const { problem } = inputSize(s, { ...view.project, steps }, view.inputSizes);
+      if (problem) return { steps, again: [], problem };
+    }
+    return { steps, again: redone(view.project.steps, steps, (id) => !!view.project.versions[id]?.length || view.project.attempts[id]?.state === 'ready').map((s) => s.name), problem: '' }; }
   catch (e) { return { steps: null, again: [], problem: plain(e) }; }
 }
 export const again = (names: string[]) => (names.length ? `${list(names)} would have to be done again. ${names.length === 1 ? 'Its' : 'Their'} current versions are kept.` : 'Nothing that is finished has to be done again.');
@@ -50,7 +58,7 @@ export function Editor({ view, agents, usual, id, using, preset, proposed, onCre
       needs: defaultNeeds(),
       worker: usual.worker,
       checker: usual.checker,
-      minutes: 30,
+      minutes: 0,
       tries: 2,
       auto: false,
       skill: null,
@@ -63,7 +71,11 @@ export function Editor({ view, agents, usual, id, using, preset, proposed, onCre
     });
     setDetails(true);
   };
-  const changes = useMemo<Change[]>(() => (!set ? [] : [id ? { do: 'change', id, set } : { do: 'add', id: 'new step', set: { ...set, name: set.name || 'New step', goal: set.goal || '…' } }, ...opening(steps, id ?? 'new step', uses)]), [set, uses, view]);
+  const [bulk, setBulk] = useState('');
+  const matches = useMemo(() => me && set ? otherWriters(view, me, set.worker) : [], [view, me, set]);
+  const assignment = JSON.stringify([set?.worker, matches.map((s) => s.id)]);
+  const changes = useMemo<Change[]>(() => (!set ? [] : [id ? { do: 'change', id, set } : { do: 'add', id: 'new step', set: { ...set, name: set.name || 'New step', goal: set.goal || '…' } }, ...opening(steps, id ?? 'new step', uses),
+    ...(bulk === assignment ? matches.map((s) => ({ do: 'change' as const, id: s.id, set: { worker: set.worker } })) : [])]), [set, uses, view, bulk, assignment, matches]);
   const now = outcome(view, changes), missing = !set ? '' : !set.name.trim() ? 'Give the step a name.' : !set.goal.trim() ? set.format === 'you' ? 'Say what is needed.' : 'Say what it should do.' : '';
   useEffect(() => { onPreview(set ? now.steps : null); return () => onPreview(null); }, [changes]);
   /** The words become a step, or change the one that is here. Until it is added, this is only on this page. */
@@ -90,11 +102,13 @@ export function Editor({ view, agents, usual, id, using, preset, proposed, onCre
                 </div></>}
             {view.project.removed.length > 0 && !making && <p className="why row">Put back a step you removed: {view.project.removed.map((s) => <button key={s.id} className="b sm" onClick={() => void act(() => app.returnStep(s.id)).then((ok) => ok && onClose())}>{s.name}</button>)}</p>}</div>
         : <div className="made"><Wish first={false} making={making} words={words} onWords={setWords} onSend={make} />{note && <p className="note g">{note}</p>}
-            <div className={making ? 'making' : ''}>{fields || !step ? <StepFields onSkill={() => setPicking(true)} made={!!me && !proposed} onOtherSlideFormat={me && !proposed && onCreateOtherSlideFormat ? () => onCreateOtherSlideFormat(me) : undefined} agents={agents} value={set} onChange={setSet} feedback={feedback} before={steps.filter((s) => !under.has(s.id) && me?.feedback?.[s.id] === undefined)} after={steps.filter((s) => s.kind === 'agent' && s.id !== id && !over(s) && (!id || s.feedback?.[id] === undefined))} uses={uses} onUses={setUses} />
-              : <><Blank s={step} kind={kindOf(step, now.steps!)} steps={now.steps!} head="" says={step.goal ?? ''} />
+            <div className={making ? 'making' : ''}>{fields || !step ? <StepFields size={step?.kind === 'agent' && view.inputSizes ? inputSize(step, { ...view.project, steps: now.steps! }, view.inputSizes) : undefined} given={me?.given ?? me?.goal} limits={me && view.limits?.[me.id]} onSuggest={making ? undefined : () => make(`Keep the name “${set.name.trim()}” and what it makes. Write the instructions and the checks for it: what the result has to contain, and the usual mistakes to avoid.`)} keys={!!view.project.keys} onSkill={() => setPicking(true)} made={!!me && !proposed} onOtherSlideFormat={me && !proposed && onCreateOtherSlideFormat ? () => onCreateOtherSlideFormat(me) : undefined} agents={agents} value={set} onChange={setSet} feedback={feedback} before={steps.filter((s) => !under.has(s.id) && me?.feedback?.[s.id] === undefined)} after={steps.filter((s) => s.kind === 'agent' && s.id !== id && !over(s) && (!id || s.feedback?.[id] === undefined))} uses={uses} onUses={setUses} />
+              : <><Blank s={step} kind={kindOf(step, now.steps!)} steps={now.steps!} head="" says={step.goal ?? ''} limits={me && view.limits?.[me.id]} />
                 {step.kind === 'agent' && <><h2>Accepted only if</h2><ul className="tst">{[...byProgram(set.format, steps.some((s) => s.runs && (set.needs.includes(s.id) || !!me?.feedback?.[s.id])), step.limit, step.page, !!step.checker), ...step.checks!].map((c) => <li key={c}><span>{c}</span></li>)}</ul>
-                <p className="who">{modelsOf(step).map((c, i) => <Fragment key={i}>{i > 0 && <span className="g">{step.ideas || step.reviews ? 'and' : 'checked by'}</span>}<span className="mname"><i className="dot" style={{ background: hue(c.provider) }} />{c.name}</span></Fragment>)}{step.skill && <span className="g">with the skill {step.skill.name}</span>}<span className="g">{step.auto ? 'Goes on by itself if every check passes' : 'Waits for you when it is finished'}</span></p></>}</>}</div></div>}
+                <p className="who">{modelsOf(step).map((c, i) => <Fragment key={i}>{i > 0 && <span className="g">{step.ideas || step.reviews ? 'and' : 'checked by'}</span>}<span className="mname"><i className="dot" style={{ background: hue(c.provider) }} />{c.name}</span></Fragment>)}{step.skill && <span className="g">with the skill {step.skill.name}</span>}<span className="g">{goesOn({ ...view.project, steps: now.steps ?? steps }, step) ? 'Goes on by itself if every check passes' : 'Waits for you when it is finished'}</span></p></>}</>}</div></div>}
       </div></div>
+      {set && matches.length > 0 && <label className="why"><input type="checkbox" checked={bulk === assignment} onChange={(e) => setBulk(e.target.checked ? assignment : '')} />
+        Also use {set.worker.name} for these unstarted steps in this project · {list(matches.map((s) => s.name))}</label>}
       {set && <div className="ft"><p className={now.problem && !missing ? 'err' : 'g'}>{missing || now.problem || again(now.again)}</p><button className="b" onClick={onClose}>Cancel</button><button className="b k" disabled={!!(missing || now.problem) || making} onClick={() => void act(() => change(changes)).then((ok) => ok && onClose())}>{me ? 'Save changes' : 'Add the step'}</button></div>}</main>
   );
 }

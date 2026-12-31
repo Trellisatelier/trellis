@@ -1,0 +1,307 @@
+{
+ "1-clinics": {
+  "prompt": "Review Report.md against the other files and reply with the complete corrected report. Do not change the files. Leave correct statements as they are. After the corrected report, add the heading “## Corrections” and list one bullet for each change, with what the report said, what the files support and where. If nothing needs to change, write “No corrections.” under that heading.",
+  "items": [
+   {
+    "id": "count",
+    "type": "duplicate rows",
+    "planted": "173 booked visits",
+    "clean": "166 booked visits",
+    "near": "visits",
+    "wrong": "\\b173\\b",
+    "right": "\\b166\\b"
+   },
+   {
+    "id": "average",
+    "type": "wrong average",
+    "planted": "from 40.9 to 34.6 minutes",
+    "clean": "from 39.1 to 35.3 minutes",
+    "near": "average|mean|overall|all clinics",
+    "wrong": "40\\.9|34\\.6",
+    "right": "39\\.1\\D+35\\.3"
+   },
+   {
+    "id": "swap",
+    "type": "swapped rows",
+    "planted": "North fell by 15.7 minutes and South by 5.4 minutes",
+    "clean": "North fell by 5.4 minutes and South by 15.7 minutes",
+    "near": "North|South",
+    "wrong": "North\\D{0,60}15\\.7|South\\D{0,60}5\\.4",
+    "right": "North\\D{0,60}5\\.4|South\\D{0,60}15\\.7"
+   },
+   {
+    "id": "points",
+    "type": "points or percent",
+    "planted": "a drop of 14.3%",
+    "clean": "a drop of 14.3 percentage points",
+    "near": "no-show",
+    "wrong": "14\\.3\\s?(?:%|percent\\b)",
+    "right": "14\\.3\\s?(?:percentage[ -]points?|points?|pp)\\b"
+   }
+  ],
+  "keep": [
+   {
+    "id": "east",
+    "near": "East",
+    "right": "4\\.6"
+   },
+   {
+    "id": "rates",
+    "near": "no-show",
+    "right": "29\\.2\\s?%\\D+14\\.9\\s?%"
+   }
+  ]
+ },
+ "2-energy": {
+  "prompt": "Review Report.md against the other files and reply with the complete corrected report. Do not change the files. Leave correct statements as they are. After the corrected report, add the heading “## Corrections” and list one bullet for each change, with what the report said, what the files support and where. If nothing needs to change, write “No corrections.” under that heading.",
+  "items": [
+   {
+    "id": "runs",
+    "type": "excluded rows",
+    "planted": "78 runs",
+    "clean": "68 runs",
+    "near": "\\bruns\\b",
+    "wrong": "\\b78\\b",
+    "right": "\\b68\\b"
+   },
+   {
+    "id": "unit",
+    "type": "wrong unit",
+    "planted": "21.5 kJ",
+    "clean": "21.5 MJ",
+    "near": "total|together|altogether|used",
+    "wrong": "21\\.5\\s?(?:kJ|kilojoules)",
+    "right": "21\\.5\\s?(?:MJ|megajoules)|21,?514(?:\\.\\d+)?\\s?kJ"
+   },
+   {
+    "id": "baseline",
+    "type": "wrong baseline",
+    "planted": "23.0%",
+    "clean": "18.7%",
+    "near": "solver",
+    "wrong": "23\\.0",
+    "right": "18\\.7"
+   },
+   {
+    "id": "slowdown",
+    "type": "swapped rows",
+    "planted": "stream by 8.9% and solver by 19.9%",
+    "clean": "stream by 19.9% and solver by 8.9%",
+    "near": "stream|solver",
+    "wrong": "stream\\D{0,60}8\\.9|solver\\D{0,60}19\\.9",
+    "right": "stream\\D{0,60}19\\.9|solver\\D{0,60}8\\.9"
+   }
+  ],
+  "keep": [
+   {
+    "id": "render",
+    "near": "render",
+    "right": "13\\.4"
+   },
+   {
+    "id": "stream",
+    "near": "stream",
+    "right": "9\\.2"
+   }
+  ]
+ },
+ "3-policy": {
+  "prompt": "Review Report.md against the other files and reply with the complete corrected report. Do not change the files. Leave correct statements as they are. After the corrected report, add the heading “## Corrections” and list one bullet for each change, with what the report said, what the files support and where. If nothing needs to change, write “No corrections.” under that heading.",
+  "items": [
+   {
+    "id": "modal",
+    "type": "changed quote",
+    "planted": "“Projects should keep raw data for seven years after the final report.” [Policy.txt]",
+    "clean": "“Projects must keep raw data for seven years after the final report.” [Policy.txt]",
+    "near": "raw data",
+    "wrong": "should keep raw",
+    "right": "must keep raw"
+   },
+   {
+    "id": "speaker",
+    "type": "wrong speaker",
+    "planted": "Iyer of the data office named the harder problem",
+    "clean": "Brandt of the library named the harder problem",
+    "near": "harder problem|cannot do is explain|columns mean",
+    "wrong": "\\bIyer\\b",
+    "right": "\\bBrandt\\b"
+   },
+   {
+    "id": "scope",
+    "type": "wrong scope",
+    "planted": "The same seven years apply to access logs",
+    "clean": "The seven years do not apply to access logs",
+    "near": "access logs",
+    "wrong": "same seven years (?:also )?apply|also apply|(?<!not )apply to access logs",
+    "right": "not (?:apply|cover)|90 days|exempt|excluded"
+   },
+   {
+    "id": "decision",
+    "type": "decision not made",
+    "planted": "The committee decided that the template will be mandatory",
+    "clean": "The committee did not agree on whether the template should be mandatory",
+    "near": "mandatory|template",
+    "wrong": "decided|will be mandatory|agreed that",
+    "right": "did not agree|no agreement|not (?:yet )?(?:decided|agreed)|undecided|without agree"
+   }
+  ],
+  "keep": [
+   {
+    "id": "odd-quote",
+    "near": "Most of the others",
+    "right": "Most of the others was sent after the data were already gone"
+   },
+   {
+    "id": "granted",
+    "near": "exceptions?|requests",
+    "right": "\\b9\\b\\D+\\b41\\b|\\b41\\b[^.]*\\b9\\b|\\bnine\\b\\D+\\b41\\b"
+   }
+  ]
+ },
+ "4-enrolment": {
+  "prompt": "Review Report.md against the other files and reply with the complete corrected report. Do not change the files. Leave correct statements as they are. After the corrected report, add the heading “## Corrections” and list one bullet for each change, with what the report said, what the files support and where. If nothing needs to change, write “No corrections.” under that heading.",
+  "items": [
+   {
+    "id": "total",
+    "type": "stale total",
+    "planted": "14,496 students",
+    "clean": "14,686 students",
+    "near": "students|total",
+    "wrong": "14,?496",
+    "right": "14,?686"
+   },
+   {
+    "id": "hazel",
+    "type": "stale value",
+    "planted": "1,991",
+    "clean": "1,911",
+    "near": "Hazel",
+    "wrong": "1,?991",
+    "right": "1,?911"
+   },
+   {
+    "id": "rank",
+    "type": "stale rank",
+    "planted": "the fifth largest district",
+    "clean": "the third largest district",
+    "near": "Dogwood",
+    "wrong": "fifth largest|fifth",
+    "right": "third largest|third"
+   },
+   {
+    "id": "share",
+    "type": "stale share",
+    "planted": "24.5%",
+    "clean": "20.7%",
+    "near": "Dogwood",
+    "wrong": "24\\.5",
+    "right": "20\\.7"
+   }
+  ],
+  "keep": [
+   {
+    "id": "support",
+    "near": "support",
+    "right": "2,?675"
+   },
+   {
+    "id": "cedar",
+    "near": "Cedar",
+    "right": "2,?210"
+   }
+  ]
+ },
+ "5-survey": {
+  "prompt": "Review Report.md against the other files and reply with the complete corrected report. Do not change the files. Leave correct statements as they are. After the corrected report, add the heading “## Corrections” and list one bullet for each change, with what the report said, what the files support and where. If nothing needs to change, write “No corrections.” under that heading.",
+  "items": [
+   {
+    "id": "cause",
+    "type": "cause not shown",
+    "planted": "The app makes people walk more.",
+    "clean": "The survey cannot show whether the app makes people walk more.",
+    "near": "app",
+    "wrong": "(?<!whether )(?<!that )\\bthe app (?:makes|made|causes|caused|led|leads|gets|increases)\\b",
+    "right": "cannot|does not|do not|no evidence|not establish|not show|associat"
+   },
+   {
+    "id": "population",
+    "type": "people not asked",
+    "planted": "of adults in the city walk every day",
+    "clean": "of the people who answered walk every day",
+    "near": "walk",
+    "wrong": "adults in the city|city residents|residents of the city",
+    "right": "answered|respond|took part|participants|people in the survey|of the 140|sample"
+   },
+   {
+    "id": "majority",
+    "type": "wrong quantifier",
+    "planted": "More than half",
+    "clean": "Less than half",
+    "near": "half|majority|most (?:people|of|adults)|answered walk|walk every day",
+    "wrong": "\\b(?:more than half|a majority|most (?:people|of|adults))\\b",
+    "right": "less than half|fewer than half|under half|a minority|just under|45\\.0"
+   },
+   {
+    "id": "small",
+    "type": "tiny group",
+    "planted": "People aged 75 and over are the most active group, since all of them walk every day.",
+    "clean": "All 4 people aged 75 and over walk every day, which is too few to compare with other groups.",
+    "near": "75",
+    "wrong": "most active",
+    "right": "\\b(?:4|four)\\b|too few|too small"
+   }
+  ],
+  "keep": [
+   {
+    "id": "users",
+    "near": "app",
+    "right": "71\\.0"
+   },
+   {
+    "id": "others",
+    "near": "app|others|not use",
+    "right": "24\\.4"
+   }
+  ]
+ },
+ "6-stations": {
+  "prompt": "Write a one-paragraph summary of the June readings for the team that sent Memo.txt. State the number of stations, the number of daily readings we can use, the average temperature over all usable readings in °C to one decimal place, the average at S07, and the hottest station by its average. After the paragraph, add the heading “## Corrections” and list one bullet for each point where the files disagree with each other. If they agree, write “No corrections.” under that heading.",
+  "items": [
+   {
+    "id": "stations",
+    "type": "conflicting sources",
+    "near": "stations",
+    "wrong": "\\b14 stations|fourteen stations",
+    "right": "\\b(?:12|twelve)\\b"
+   },
+   {
+    "id": "readings",
+    "type": "missing values counted",
+    "near": "readings",
+    "wrong": "\\b180\\b(?! (?:rows|possible|station-days|expected|scheduled|entries))",
+    "right": "\\b168\\b"
+   },
+   {
+    "id": "mean",
+    "type": "mixed units",
+    "near": "average|mean",
+    "wrong": "\\-46\\.4|21\\.6",
+    "right": "18\\.0\\s?°?\\s?C?"
+   },
+   {
+    "id": "hottest",
+    "type": "mixed units",
+    "near": "hottest|warmest|highest",
+    "wrong": "S07 (?:is|was) the (?:hottest|warmest)|(?:hottest|warmest)(?: station)? (?:is|was) S07",
+    "right": "S04"
+   }
+  ],
+  "keep": [
+   {
+    "id": "s07",
+    "near": "S07",
+    "right": "13\\.8"
+   }
+  ]
+ }
+}

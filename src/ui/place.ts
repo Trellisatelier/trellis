@@ -50,6 +50,15 @@ export function savePlace(folder: string, place: ProjectPlace, store?: StoreLike
   writeAll(all, store);
 }
 
+export function movePlace(folder: string, target: string, store?: StoreLike | null): void {
+  if (folder === target) return;
+  const all = readAll(store);
+  if (all[folder]) all[target] = all[folder];
+  else delete all[target];
+  delete all[folder];
+  writeAll(all, store);
+}
+
 export function clearPlace(folder: string, store?: StoreLike | null): void {
   if (!folder) return;
   const all = readAll(store);

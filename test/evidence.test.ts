@@ -31,7 +31,7 @@ test('a number is followed through every step back to the calculation, and one t
   assert.deepEqual(m[0], []); // a heading claims nothing
   assert.deepEqual(m[1], [['computed', '1.8', 'Calculated twice in Analysis', 'Findings, version 1', 'Analysis: difference, moved minus stayed']]);
   assert.deepEqual(m[2], [['sourced', 'we sleep better now', 'Word for word in Notes.md', 'Notes.md, which you provided'], ['sourced', '412', 'In Notes.md', 'Notes.md, which you provided']]);
-  assert.deepEqual(m[3]!.map((x) => x.slice(0, 3)), [['unverified', '7.25', 'Findings is the first to state it, and none of its files contains it'], ['unverified', '3.33', 'In none of its files. The agent may have worked it out itself']]);
+  assert.deepEqual(m[3]!.map((x) => x.slice(0, 3)), [['unverified', '7.25', 'Trellis traced this number to Findings but could not verify it there.'], ['unverified', '3.33', 'Trellis could not trace this number to an input or repeat a calculation for it.']]);
   assert.deepEqual(m[4], [['unverified', 'Children everywhere are happier.', 'Nothing in its files supports this']]); assert.equal(m[5]![0]![0], 'reviewed');
   assert.deepEqual(evidence(s, 'report', 1)!.behind.map((b) => b.says), ['Findings has 1 sentence without a source']);
 });
@@ -52,7 +52,7 @@ test('a LaTeX paper is read the same way', () => {
 
 test('a sum written out in the text is repeated by a program', () => {
   const dir = mkdtempSync(join(tmpdir(), 'trellis-why-')), notes = join(dir, 'Notes.md'); writeFileSync(notes, 'From 90.1 to 92.4.'); const s = make(join(dir, 'P'), [notes]);
-  done(s, 'report', 'A gain of 92.4 − 90.1 = 2.3 points, not 92.4 - 90.1 = 2.9 points.'); assert.deepEqual(marks(s, 'report')[0]!.filter((m) => /^2/.test(m[1]!)), [['computed', '2.3', 'A program repeated the sum 92.4 - 90.1 = 2.3'], ['unverified', '2.9', 'In none of its files. The agent may have worked it out itself']]);
+  done(s, 'report', 'A gain of 92.4 − 90.1 = 2.3 points, not 92.4 - 90.1 = 2.9 points.'); assert.deepEqual(marks(s, 'report')[0]!.filter((m) => /^2/.test(m[1]!)), [['computed', '2.3', 'Arithmetic checked · 92.4 - 90.1 = 2.3'], ['unverified', '2.9', 'Check the arithmetic · 92.4 - 90.1 = 2.9']]);
 });
 
 test('model and software version identifiers are not flagged as unverified numbers, while real unsourced claims still are', () => {

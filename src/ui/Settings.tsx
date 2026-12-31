@@ -16,7 +16,7 @@ import { Library } from './Skills.tsx';
 import { UpdatesPanel } from './Updates.tsx';
 import { ios } from './ios.ts';
 import { Weave } from './Weave.tsx';
-import { hue, nameOf, PROGRAMS } from '../shared/who.ts';
+import { hue, maker, nameOf, PROGRAMS } from '../shared/who.ts';
 import { Add, Models } from './Connect.tsx';
 
 type Act = (f: () => Promise<unknown>) => Promise<boolean>;
@@ -233,6 +233,22 @@ function Service({ a, onChoose, onConnect }: { a: AgentInfo; onChoose: () => voi
   return <div className="acc"><p className="g">{a.who ? `${a.who}. ` : ''}{a.models.length ? `${list(a.models.slice(0, 3).map((m) => m.name))}${a.models.length > 3 ? ` and ${a.models.length - 3} more` : ''}` : 'No models chosen yet'}</p><div className="row"><button className="b sm" onClick={onChoose}>Choose models</button><button className="b sm" onClick={() => setAsking(true)}>Disconnect</button></div></div>;
 }
 
+function PendingWriters({ view, agents, apply }: { view: ProjectView; agents: AgentInfo[]; apply: (changes: Change[]) => void }) {
+  const [pick, setPick] = useState<Choice | null>(null);
+  const [omit, setOmit] = useState<string[]>([]);
+  const writers = view.project.steps.filter((s) => s.kind === 'agent' && s.worker && !s.ideas && !s.picks && !s.reviews && !s.reviewers && !s.third && !s.lock && view.states[s.id] === 'waiting' && !view.project.versions[s.id]?.length && !view.project.attempts[s.id]);
+  if (!writers.length) return null;
+  const choice = pick ?? writers[0]!.worker!;
+  const clash = (s: Step) => !!s.checker && maker(s.checker) === maker(choice);
+  const changes: Change[] = writers.filter((s) => !clash(s) && !omit.includes(s.id) && (s.worker!.provider !== choice.provider || s.worker!.model !== choice.model || s.worker!.effort !== choice.effort)).map((s) => ({ do: 'change', id: s.id, set: { worker: choice } }));
+  return <details className="why"><summary>Change unstarted writers ({writers.length})</summary>
+    <p className="g">Preview changes for {view.project.name}. Active steps and reviewers stay unchanged.</p>
+    <ModelPick label="New writer for selected steps" agents={agents} value={choice} onChange={setPick} />
+    {writers.map((s) => <p key={s.id}><label><input type="checkbox" disabled={clash(s)} checked={!clash(s) && !omit.includes(s.id)} onChange={(e) => setOmit(e.target.checked ? omit.filter((x) => x !== s.id) : [...omit, s.id])}/> {s.name} · {s.worker!.name} {s.worker!.effort} {clash(s) ? '· conflicts with checker' : changes.some((c) => 'id' in c && c.id === s.id) ? `→ ${choice.name} ${choice.effort}` : '· unchanged'}</label></p>)}
+    <button className="b sm k" disabled={!changes.length} onClick={() => apply(changes)}>{changes.length === 1 ? `Change 1 writer in ${view.project.name}` : `Change ${changes.length} writers in ${view.project.name}`}</button>
+  </details>;
+}
+
 function Agents({ view, all, agents, usual, onUsual, act, onRefresh, onAgents, onList, signing, onConnect, hit }: Props & { hit: (id: string) => string }) {
   const [choosing, setChoosing] = useState<Provider | null>(null), picked = agents.find((a) => a.provider === choosing);
   const [left, setLeft] = useState<Partial<Record<Provider, Allowance>> | null>(null), [asOf, setAsOf] = useState(''), who = agents.map((a) => `${a.provider}${a.at}${a.who}`).join();
@@ -248,15 +264,16 @@ function Agents({ view, all, agents, usual, onUsual, act, onRefresh, onAgents, o
   const look = () => void app.allowance().then((x) => { setLeft(x); setAsOf(clock(new Date())); }, () => setLeft({}));
   useEffect(() => { setLeft(null); look(); const t = setInterval(look, 5 * 60_000); return () => clearInterval(t); }, [who]);
 
-  const targetProject = (view?.folder === selectedFolder ? view.project : availableCards.find((c) => c.folder === selectedFolder)?.view?.project) ?? null;
+  const targetView = view?.folder === selectedFolder ? view : availableCards.find((c) => c.folder === selectedFolder)?.view;
+  const targetProject = targetView?.project ?? null;
   const steps = targetProject?.steps.filter((s) => s.kind === 'agent') ?? [];
   const both = !!targetProject && [targetProject.coordinator, ...steps.flatMap(modelsOf)].every((c) => !c || agents.some((a) => a.ok && a.provider === c.provider));
   const now = !both || !targetProject ? undefined : (Object.keys(PRESETS) as Preset[]).find((k) => previewPreset(targetProject, agents, k).rows.length === 0);
   const preview = targetProject && pendingPreset ? previewPreset(targetProject, agents, pendingPreset) : null;
 
-  const applyChanges = (changes: Change[], coordinator?: Choice) => void act(async () => {
+  const applyChanges = (changes: Change[], coordinator?: Choice, unstartedOnly = false) => void act(async () => {
     if (!selectedFolder) return;
-    await app.changeIn(selectedFolder, changes, coordinator);
+    await app.changeIn(selectedFolder, changes, coordinator, unstartedOnly);
     setPendingPreset(null);
     const updated = await app.all();
     onList?.(updated);
@@ -314,6 +331,7 @@ function Agents({ view, all, agents, usual, onUsual, act, onRefresh, onAgents, o
           <b>{targetProject.name}</b>
           <span className="g">{!both ? `Connect all agents used by ${targetProject.name} to use bulk presets.` : now ? `${PRESETS[now].says}` : 'Custom per-step models are set for this project.'}</span>
         </div>
+        {targetView && <PendingWriters key={selectedFolder} view={targetView} agents={agents} apply={(changes) => applyChanges(changes, undefined, true)} />}
         <table className="models overrides"><thead><tr><th>Step</th><th>Does the work</th><th>Checks it</th></tr></thead><tbody>
           {targetProject.coordinator && <tr><td><b>Coordinator</b></td><td><ModelPick agents={agents} label={`Coordinator in ${targetProject.name}`} lead value={targetProject.coordinator} onChange={(c) => applyChanges([], c)} /></td><td className="g">You</td></tr>}
           {steps.map((s) => { const set = (x: { worker?: Choice; checker?: Choice | null; third?: Choice; reviewers?: Choice[]; auto?: boolean }) => applyChanges([{ do: 'change', id: s.id, set: { ...x, ...(s.third ? { third: thirdOf(agents, x.worker ?? s.worker!, x.checker ?? s.checker ?? null, x.third ?? s.third) } : {}) } }]); return <tr key={s.id}><td><b>{s.name}</b>{s.ideas && <small>All of them propose ideas</small>}{s.reviews && <small>All of them review</small>}</td><td>{s.reviewers ? s.reviewers.map((c, i) => <ModelPick key={i} agents={agents} label={`${s.name}: reviewer ${i + 1}`} value={c} taken={s.reviewers!.filter((x) => x !== c)} onChange={(x) => set({ reviewers: s.reviewers!.with(i, x) })} />) : <ModelPick agents={agents} label={`${s.name}: does the work`} value={s.worker!} onChange={(w) => set(workedBy(agents, w, s.checker ?? null))} />}{s.third && <ModelPick agents={agents} label={`${s.name}: third model`} value={s.third} taken={[s.worker!, ...(s.checker ? [s.checker] : [])]} onChange={(third) => set({ third })} />}</td><td>{!s.reviews && <ModelPick agents={agents} label={`${s.name}: checks it`} value={s.checker ?? null} not={s.worker!} onChange={(checker) => set({ checker })} {...(s.ideas ? {} : { onNone: () => set({ checker: null, auto: false }) })} />}</td></tr>; })}

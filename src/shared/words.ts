@@ -32,6 +32,7 @@ function find(s: string, inside = false): string | undefined {
     const got = m.slice(1).map((x) => find(x, true)); if (weak && !got.some((x, i) => x !== undefined || /^\d[\d.,]*$/.test(m[i + 1]!))) continue; // a short form such as "{0} steps" counts only around a number or another known text
     const order = [...to.matchAll(/\{(\d+)\}/g)].map((x) => Number(x[1])), gaps: string[] = []; order.forEach((n, i) => { gaps[n] = got[i] ?? m[i + 1]!; }); return t(to, ...gaps);
   }
+  const counted = /^(\d+) (\p{Ll}+)$/u.exec(s); if (counted && words[counted[2]!]) return `${counted[1]} ${words[counted[2]!]}`; // "2 sentences"
   for (const p of PARTS) { const all = s.split(p); if (all.length < 2) continue; const got = all.map((x) => find(x, inside)); if (got.every((x) => x !== undefined)) return got.join(p === PARTS[0] ? (/^(zh|ja)/.test(tag) ? '' : ' ') : p === PARTS[4] ? mark(', ') : mark(s.match(p)![0])); }
   if (s.endsWith('.')) { const x = find(s.slice(0, -1)); return x && `${x}${/^(zh|ja)/.test(tag) ? '。' : '.'}`; }
   return undefined;

@@ -54,7 +54,7 @@ test('a search goes from words to a list you choose from, and nothing is taken f
 test('copies of the papers in an approved list are kept in one folder, and no agent opens one before you add it', async () => {
   const t = setup(), s = t.store; await t.runner.start(s, 'sources'); s.approve('sources', s.project.attempts.sources!.sha!); const n = s.project.steps.length, first = keepCopies(s, 'sources'); await assert.rejects(keepCopies(s, 'sources'), /looking for these papers already/); await first;
   assert.deepEqual([readdirSync(join(s.folder, 'papers')), s.view().project.papers!.map((x) => x.file), s.project.steps.length, s.others()], [['Muller-2020.pdf'], ['Muller-2020.pdf'], n, []]); assert.match(s.project.events.at(-1)!.what, /^1 of 2 papers of Sources have a copy in the folder\. The others could not be had for free$/);
-  const f = s.found('sources', 1, 'muller2020'), asked = net.asked.length; await keepCopies(s, 'sources'); assert.equal(net.asked.length, asked, 'what is there is not fetched again'); s.addPaper(f, s.copyOf(f)!); const x = s.project.steps.at(-1)!; assert.deepEqual([x.name, x.file, s.at(x) === join(s.folder, 'papers', 'Muller-2020.pdf'), readdirSync(join(s.folder, 'papers')).length], ['Muller 2020', 'Muller-2020.pdf', true, 1], 'the copy itself joins the project'); assert.match(s.read(x.id), /The full text says more/);
+  const f = s.found('sources', 1, 'muller2020'), asked = net.asked.length; await keepCopies(s, 'sources'); assert.equal(net.asked.length, asked, 'what is there is not fetched again'); s.addPaper(f, s.copyOf(f)!); const x = s.project.steps.at(-1)!; assert.deepEqual([x.name, x.file, s.at(x) === join(s.folder, 'papers', 'Muller-2020.pdf'), readdirSync(join(s.folder, 'papers')).sort()], ['Muller 2020', 'Muller-2020.pdf', true, ['Muller-2020', 'Muller-2020.pdf']], 'the copy itself joins the project'); assert.match(s.read(x.id), /The full text says more/);
   rmSync(join(s.folder, 'papers'), { recursive: true }); assert.deepEqual([s.copyOf(f), s.view().project.papers], [undefined, []]); assert.ok(Store.open(s.folder));
 });
 
@@ -77,6 +77,15 @@ test('the other database steps in, and a search that cannot be made is explained
   } finally { process.env.TRELLIS_WEB = net.at; half.close(); dead.close(); }
 });
 
+test('a change to an approved list keeps its sources, takes out only what was asked, and says what was not found', async () => {
+  const s = make(join(mkdtempSync(join(tmpdir(), 'trellis-more-')), 'P'), [], { name: 'Sources', format: 'src', goal: 'Find studies.', checks: [], checker: null }); let drop: string[] = [], chosen = [1], missing: string[] = [];
+  const asked: string[] = [], agent = { async ask(j: { prompt: string; schema: object }) { asked.push(j.prompt); const f = JSON.stringify(j.schema); return f.includes('"papers"') ? { papers: ['school start attendance'], web: [] } : { chosen: chosen.map((n) => ({ id: `source-${n}`, why: 'It fits.' })), drop, missing }; } }, runner = new Runner({ claude: agent } as unknown as Agents), keys = () => parse(s.draft('sources')).list.map((f) => f.key);
+  const change = async (wish: string) => { runner.revise(s, 'sources', wish); for (let i = 0; i < 600 && s.state('sources') !== 'needs-you'; i++) await new Promise((r) => setTimeout(r, 5)); };
+  await runner.start(s, 'sources'); assert.deepEqual(keys(), ['muller2020']); s.approve('sources', s.project.attempts.sources!.sha!);
+  missing = ['CloudLab 2019']; await change('Keep these and add more.'); assert.deepEqual(keys(), ['muller2020', 'wei2018'], 'what is there is not found a second time'); assert.match(parse(s.draft('sources')).head.join('\n'), /1 from the list before is still here\.\nAsked for, but not found: CloudLab 2019/); assert.match(s.project.attempts.sources!.results[0]!.reason, /^1 from the list before stays\..*Not found, although you asked for it: CloudLab 2019\./); assert.match(asked.at(-2)!, /in the list already and stay there\. Look for what is still missing: School start times/);
+  s.approve('sources', s.project.attempts.sources!.sha!); missing = []; chosen = []; drop = ['kept-1']; await change('Take out the review.'); assert.deepEqual(keys(), ['wei2018']);
+});
+
 test('a search always waits for the person', () => {
   const q = [{ id: 'question', name: 'Question', file: 'Question.md', kind: 'you' as const, needs: [] }]; assert.throws(() => apply(q, [{ do: 'add', id: 's', set: step({ format: 'src', auto: true }) }]), /You see every source before it is used/);
   const made = apply(q, [{ do: 'add', id: 's', set: step({ name: 'Sources', format: 'src' }) }]); assert.equal(made[1]!.finds, true); assert.equal(made[1]!.file, 'Sources.md'); assert.throws(() => apply(made, [{ do: 'change', id: 'sources', set: { auto: true } }]), /always waits/);
@@ -87,6 +96,30 @@ test('quotes and references must agree with the very source they name', () => {
   assert.ok(q('"Attendance rose by 1.8 points" [Sources.md, muller2020]').pass); assert.match(q('"Attendance rose by 1.8 points" [Sources.md, wei2018]').reason, /not in Sources\.md, wei2018/); assert.match(q('"Attendance rose" [Sources.md]').reason, /does not say which source/); assert.equal(q('"It is a review of everything" [Sources.md, muller2020]').pass, false, 'words by an AI are no source');
   const tex = "``Teenagers slept longer''~\\cite{wei2018}\n\\begin{thebibliography}{9}\\bibitem{wei2018} L. Wei. \\emph{Sleep and grades}. 2018.\\bibitem{muller2020} A. Muller. \\emph{School start times \\& attendance: a review}. 2020.\\end{thebibliography}";
   assert.ok(checkQuotes(tex, src, texQuotes(tex, src)).pass); assert.match(checkReferences(tex, src).reason, /^2 references agree with what the program looked up/);
-  assert.match(checkReferences(tex.replace('grades}. 2018', 'grades}. 2016'), src).reason, /wei2018 is from 2018/); assert.match(checkReferences(tex.replace('L. Wei', 'J. Smith'), src).reason, /first author of wei2018 is Li Wei/); assert.match(checkReferences(tex.replace('{Sleep and grades}', '{Sleep and marks}'), src).reason, /title is not in/);
+  assert.match(checkReferences(tex.replace('grades}. 2018', 'grades}. 2016'), src).reason, /wei2018 is from 2018/); assert.match(checkReferences(tex.replace('L. Wei', 'J. Smith'), src).reason, /first author of wei2018 is Li Wei/); assert.match(checkReferences(tex.replace('{Sleep and grades}', '{Sleep and marks}'), src).reason, /title of wei2018 is not in/);
   const s = { ...step(), checker: codex, reviewers: undefined, skill: undefined, limit: undefined, lock: undefined, page: undefined, third: undefined, id: 'r', kind: 'agent' as const, file: 'R.md' }; assert.match(workPrompt(s, given, []), /\[Sources\.md, smith2020\]/); assert.match(workPrompt({ ...s, file: 'R.tex' }, given, []), /Sources\.md lists sources\. Cite them/);
+});
+
+test('grant one writer access and correct a citation without replacing the original', async () => {
+  const t = setup(), s = t.store;
+  await t.runner.start(s, 'sources');
+  s.approve('sources', s.project.attempts.sources!.sha!, '', ['muller2020']);
+  s.change(['Draft', 'Proposal'].map((name) => ({ do: 'add', id: name.toLowerCase(), set: step({ name, needs: ['sources'] }) })));
+  const f = s.found('sources', 1, 'muller2020');
+  const copy = { ext: 'txt', data: Buffer.from('School start times in 2021') };
+  s.keepCopy(f, copy);
+  s.addPaper(f, s.copyOf(f)!, ['draft']);
+  const input = s.project.steps.find((x) => x.paper)!;
+  assert.ok(s.step('draft').needs.includes(input.id));
+  assert.deepEqual(s.step('proposal').needs, ['sources']);
+  const details = { title: 'School start times', year: '2021', authors: 'Ana Müller; B. Two', venue: 'Conference', doi: '10.1234/final' };
+  s.correctSource('sources', 1, f.key, details);
+  const reopened = Store.open(s.folder);
+  assert.equal(reopened.found('sources', 1, f.key).year, '2020');
+  const edited = reopened.found('sources', 2, f.key);
+  assert.equal(edited.originalYear, '2020');
+  assert.equal(edited.title, details.title);
+  assert.equal(reopened.step(input.id).name, 'Muller 2021');
+  assert.deepEqual(reopened.copyOf(edited)?.data, copy.data);
+  assert.throws(() => reopened.correctSource('sources', 1, f.key, details), /current/);
 });

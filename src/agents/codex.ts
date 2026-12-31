@@ -74,7 +74,7 @@ export const codex: Agent & SignIn = {
     } catch { return no('Codex did not answer. Check your internet connection and try again.'); }
   },
 
-  async ask({ choice, prompt, signal, schema, web, pictures = [] }) {
+  async ask({ choice, prompt, signal, schema, web, note, usage, traffic, trouble, pictures = [] }) {
     const dir = mkdtempSync(join(tmpdir(), 'trellis-ask-')); // empty, apart from the shape of the answer
     try {
       writeFileSync(join(dir, 'answer.json'), JSON.stringify(schema));
@@ -83,11 +83,16 @@ export const codex: Agent & SignIn = {
       let last = '', failed = '', acted = '';
       const { err } = await run('codex', ['exec', ...shown.flatMap((f) => ['-i', f]), '--json', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', '-s', 'read-only', '-c', `web_search="${web ? 'live' : 'disabled'}"`, '-c', 'project_doc_max_bytes=0', '-c', 'agents.enabled=false',
         ...(choice.effort ? ['-c', `model_reasoning_effort=${JSON.stringify(choice.effort)}`] : []), ...on.flatMap((t) => ['--disable', t]), '--output-schema', join(dir, 'answer.json'), '-m', choice.model, '-'], {
-        cwd: dir, input: prompt, signal,
+        cwd: dir, input: prompt, signal, traffic,
         onLine(line, stop) {
           const m = JSON.parse(line);
+          // Do not surface model reasoning, queries or partial response text.
+          if (m.type === 'thread.started' || m.type === 'turn.started') note('Codex started the request');
+          else if (m.type === 'item.started' || m.type === 'item.completed') note(m.item?.type === 'web_search' ? 'Checking public sources' : 'Codex is responding');
           if (m.item && !TALK.has(m.item.type) && !(web && m.item.type === 'web_search') && !(m.item.type === 'tool_call' && SCRIPT.has(m.item.tool))) { acted = m.item.type === 'tool_call' && m.item.tool || m.item.type; stop(); }
           if (m.type === 'item.completed' && m.item.type === 'agent_message') last = m.item.text;
+          if (m.type === 'error' && /^Reconnecting/.test(m.message)) trouble?.(/\((.+)\)\s*$/s.exec(m.message)?.[1] ?? 'The connection was lost.');
+          if (m.type === 'turn.completed') usage?.(m.usage);
           if (m.type === 'turn.failed') failed = m.error?.message ?? 'It gave no reason.';
         },
       });

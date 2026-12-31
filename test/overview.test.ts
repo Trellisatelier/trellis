@@ -58,3 +58,20 @@ test('the conversation is kept, a newer suggestion replaces an open one, and a d
   const again = new Overview(t.agents, t.file, t.cards, () => undefined); assert.deepEqual(again.view(), t.o.view()); assert.equal(again.view().thinking, null);
   writeFileSync(t.file, '{"chat":[{"id":1}]}'); assert.equal(new Overview(t.agents, t.file, t.cards, () => undefined).view().chat.length, 0); assert.equal(readFileSync(`${t.file}.damaged`, 'utf8'), '{"chat":[{"id":1}]}'); assert.ok(!existsSync(t.file));
 });
+
+test('project shortcuts and pending shares follow renamed project folders on reopen', async () => {
+  const t = setup({ ...use, show_project: 'school-study', show_item: 'findings' });
+  await t.finish(t.study, 'findings');
+  await t.talk('Bring the study findings into the grant');
+  for (const s of [t.study, t.grant]) {
+    const before = s.folder;
+    t.projects.rename(s, s.project.name + ' updated', () => {});
+    t.o.rename(before, s.folder, s.project.name);
+  }
+  const reopened = new Overview(t.agents, t.file, t.cards, (f) => t.projects.at(f));
+  const message = reopened.view().chat.at(-1)!;
+  assert.equal(message.there?.folder, t.study.folder);
+  assert.equal(message.shares?.[0]?.to, t.grant.folder);
+  reopened.decide(message.id, 0, true);
+  assert.equal(t.grant.step('findings').link?.folder, t.study.folder);
+});

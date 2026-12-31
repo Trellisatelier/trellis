@@ -13,7 +13,7 @@ import { library } from '../src/engine/skills.ts';
 import { hardwareIn, propose } from '../src/engine/template.ts';
 import { directions, readChoice, writeChoice } from '../src/shared/choice.ts';
 import { changes, diff } from '../src/shared/diff.ts';
-import { atMost, counted, limitIn, limitOf, need, notices, PROPOSED, QUOTES, REVIEWED, thirdOf, verdict } from '../src/shared/plan.ts';
+import { isSmall, keyStep, atMost, counted, limitIn, limitOf, need, notices, PROPOSED, QUOTES, REVIEWED, thirdOf, verdict } from '../src/shared/plan.ts';
 import { TEMPLATES } from '../src/shared/templates.ts';
 import type { AgentInfo, Change } from '../src/shared/types.ts';
 import { claude, codex, make, step } from './make.ts';
@@ -42,7 +42,7 @@ test('a choice shows what both agents would do, and only you make it', async () 
   assert.deepEqual(c.views, [{ who: 'Claude Test 1', pick: 'A', why: 'Fair.' }, { who: 'Codex Test 1', pick: 'B', why: 'Larger.' }]); assert.equal(need(s.view()), 'Your decision');
   assert.throws(() => s.approve('way', sha), /Choose one of the options/); assert.throws(() => s.approve('way', sha, '', ['D']), /Choose one/);
   s.approve('way', sha, '', ['B']); assert.match(readFileSync(join(s.folder, 'steps/way.md'), 'utf8'), /\*\*You chose B\. In\*\*/); assert.equal(readChoice(s.read('way'))!.chosen, 'B'); assert.equal(s.state('way'), 'accepted');
-  assert.deepEqual(readChoice(writeChoice({ ...c, chosen: 'A' })), { ...c, chosen: 'A' }); assert.equal(readChoice('# Just a text\n\nHello.'), null);
+  assert.deepEqual(readChoice(writeChoice({ ...c, chosen: 'A' })), { ...c, chosen: 'A' }); { const more = { ...c, chosen: 'A', added: 'Take over the plan of B, with 2 rooms.' }, text = writeChoice(more); assert.match(text, /You chose A\.[^\n]*\n\n\*\*This counts as well:\*\* Take over/); assert.deepEqual(readChoice(text), more); } assert.equal(readChoice('# Just a text\n\nHello.'), null);
 });
 
 test('in a brainstorm two models propose ideas apart from each other, and you choose one of them', async () => {
@@ -144,7 +144,7 @@ test('what only sets the look is not read as a number, and what a reader sees is
   const doc = (s: string) => `\\documentclass{beamer}\\newcommand{\\gain}{7.7}\\newcommand{\\gap}{0.3em}\\begin{document}\\begin{frame}{Results}\\renewcommand{\\arraystretch}{1.4}\\setlength{\\tabcolsep}{4.5pt}\\begin{tabular}{p{0.45\\textwidth}r}Rise & 1.6\\\\[0.35em] \\end{tabular}${s}\\end{frame}\\end{document}`, src = [{ file: 'a.md', text: 'It rose by 1.6 points.' }], r = (s: string) => checkNumbers(doc(s), src, true);
   assert.deepEqual([r('').pass, r('').seen], [true, { compared: 1, of: 1 }]); assert.match(r('It rose by 9.9 points.').reason, /^9\.9 is not among/); assert.match(r('It rose by \\gain{} points.').reason, /^7\.7 is not among/, 'a number behind a name is still read');
   for (const s of ['\\scalebox{0.85}{9.9}', '\\href{https://x.org/3.3}{9.9}', '\\textcolor{red!55.5}{9.9}', '\\multicolumn{2}{c}{9.9}', '\\end{frame}\\begin{frame}{A rise of 9.9}', '\\begin{block}{9.9}x\\end{block}', '\\only<2>{9.9}']) assert.match(r(s).reason, /^9\.9 is not among/, s);
-  assert.equal(expand('\\def\\a{one}\\newcommand{\\b}[1]{#1}\\a{} \\b{two} % \\a').trim(), 'one \\b{two}');
+  assert.equal(expand('\\def\\a{one}\\newcommand{\\b}[1]{#1}\\a{} \\b{two} % \\a').trim(), 'one two', 'simple single-argument macros display their visible argument');
 });
 
 test('words of the checker are found in a document, and its own words are not', () => {
@@ -176,7 +176,19 @@ test('every ready-made plan works, with files and without', () => {
     const folder = fresh(), csv = join(mkdtempSync(join(tmpdir(), 'trellis-csv-')), 'd.csv'); writeFileSync(csv, 'a\n1\n');
     const s = Store.create({ folder, name: 'Why', question: 'Why?', files: file ? [csv] : [], coordinator: claude }); propose(s, t.id, agents); assert.equal(s.project.steps.length, file ? 2 : 1, 'nothing changes before your click');
     s.decide(s.project.chat[0]!.id, true); assert.equal(s.project.steps.length, (file ? 2 : 1) + t.steps.filter((x) => !(file && x.unlessFiles)).length, t.id);
-    const made = s.project.steps.filter((x) => x.kind === 'agent'); assert.ok(made.every((x) => x.needs.length && x.worker!.provider !== x.checker?.provider)); assert.deepEqual(made.filter((x) => x.checker).map((x) => x.name), t.id === 'paper' ? ['Brainstorm', 'Code'] : [], 'a second agent only where a program is written, or ideas are wanted');
+    const made = s.project.steps.filter((x) => x.kind === 'agent'); assert.ok(made.every((x) => x.needs.length && x.worker!.provider !== x.checker?.provider));
+    assert.deepEqual(made.filter((x) => x.checker).map((x) => x.name), t.id === 'paper' ? ['Brainstorm', 'Code'] : ['Direction'], 'a second agent only where a program is written, or ideas are wanted');
+    const brainstorm = made.find((x) => x.name === (t.id === 'paper' ? 'Brainstorm' : 'Direction'))!;
+    assert.ok(brainstorm.ideas && brainstorm.picks && !brainstorm.auto);
+    assert.ok(!brainstorm.third, 'two available models suffice');
+    if (t.id === 'grant') {
+      assert.deepEqual(brainstorm.needs, ['question', 'team-and-budget', 'requirements', ...(file ? ['d'] : [])]);
+      for (const name of ['Outline', 'Draft']) assert.ok(made.find((x) => x.name === name)!.needs.includes(brainstorm.id));
+      const needs = (name: string) => made.find((x) => x.name === name)!.needs;
+      assert.ok(needs('Work plan').includes('evidence-of-need'));
+      assert.match(s.step('team-and-budget').starts!, /not decided yet/); for (const name of ['Outline', 'Work plan', 'Budget justification', 'Proposal']) assert.ok(needs(name).includes('team-and-budget'), name); assert.ok(!needs('Panel review').includes('team-and-budget'), 'reviewers see only what a panel would');
+      for (const id of ['question', 'evidence-of-need', 'proposal', 'summary']) assert.ok(needs('Submission checklist').includes(id));
+    }
     assert.deepEqual(made.filter((x) => x.reviews).map((x) => x.reviewers!.map((c) => c.provider)), [['claude', 'codex']], 'and several models review the paper or proposal');
   }
 });
@@ -216,7 +228,7 @@ test('workflow documents keep their inputs and required sections when an attachm
 
 test('a proposed plan can be changed before it is approved, and the project stays as it is', () => {
   const agents = [claude, codex].map((c) => ({ provider: c.provider, ok: true, note: '', models: [{ id: c.model, name: c.name, efforts: ['low'], effort: 'low' }] })) as unknown as AgentInfo[];
-  const s = Store.create({ folder: fresh(), name: 'Why', question: 'Why?', files: [], coordinator: claude }); propose(s, 'paper', agents); const m = s.project.chat[0]!, set = (id: string) => { const c = m.plan!.changes.find((x) => x.id === id); return c?.do === 'add' ? c.set : undefined; }; for (const c of m.plan!.changes) if (c.do === 'add' && ['code', 'md'].includes(c.set.format)) assert.equal(c.set.minutes, c.set.format === 'code' ? 60 : 30, c.set.name); assert.ok(m.plan!.changes.some((c) => c.do === 'add' && c.set.format === 'code'));
+  const s = Store.create({ folder: fresh(), name: 'Why', question: 'Why?', files: [], coordinator: claude }); propose(s, 'paper', agents); const m = s.project.chat[0]!, set = (id: string) => { const c = m.plan!.changes.find((x) => x.id === id); return c?.do === 'add' ? c.set : undefined; }; for (const c of m.plan!.changes) if (c.do === 'add' && ['code', 'md'].includes(c.set.format)) assert.equal(c.set.minutes, 0, c.set.name); assert.ok(m.plan!.changes.some((c) => c.do === 'add' && c.set.format === 'code'));
   s.amend(m.id, [{ do: 'change', id: 'code', set: { name: 'Simulation', goal: 'Simulate it.', needs: ['question', 'research-plan'] } }]); assert.deepEqual([set('new-code')!.name, set('new-code')!.needs], ['Simulation', ['question', 'new-plan']]);
   s.amend(m.id, [{ do: 'remove', id: 'simulation' }]); assert.equal(set('new-code'), undefined); assert.ok(set('new-results')!.needs.includes('new-plan') && !set('new-results')!.needs.includes('new-code')); // it opens what the removed step opened
   const before = JSON.stringify(m.plan); assert.throws(() => s.amend(m.id, [{ do: 'change', id: 'results', set: { needs: ['slides'] } }]), Plain); assert.throws(() => s.amend(m.id, [{ do: 'change', id: 'results', set: { name: 'Paper' } }]), Plain); assert.equal(JSON.stringify(m.plan), before);
@@ -231,4 +243,26 @@ test('several models review a document apart from each other, and one that fails
   const a = await run('report'); assert.deepEqual([a.state, a.results.map((r) => r.by), a.checker, asked.length], ['ready', ['program'], undefined, 0], 'without a second agent, only programs check, and nothing is called judged'); s.approve('report', a.sha!); s.change([{ do: 'change', id, set: { needs: ['report'] } }]);
   const r = await run(id), text = s.draft(id); assert.deepEqual(r.results.map((x) => [x.check, x.pass]), [[REVIEWED, true], [QUOTES, true]]); assert.match(text, /## Claude Test 1[\s\S]*Seen by claude[\s\S]*### Must be fixed\n\n- \*\*Methods:\*\* No baseline\. \*To fix it:\* Add one\.[\s\S]*## Codex Test 1[\s\S]*Seen by codex/); assert.ok(asked.length === 2 && asked.every((x) => !x.includes('Seen by') && x.includes('It rose.'))); s.approve(id, r.sha!);
   bad.on = true; const one = await run(id); assert.deepEqual([one.state, one.results[0]!.pass, one.results[0]!.seen], ['ready', false, { compared: 1, of: 2 }]); assert.match(one.results[0]!.reason, /Codex Test 1 gave no review/); assert.match(s.draft(id), /Seen by claude/); assert.ok(Store.open(s.folder));
+});
+
+test('a quick draft is suggested only for a request that one short text answers', () => {
+  for (const x of ['Write an email to parents about the new bus times.', 'Summarize the attached report', 'Write a note of at most 300 words about the visit.']) assert.ok(isSmall(x), x);
+  for (const x of ['Did attendance change?', 'Write a two-page grant proposal', 'Analyze the data and write a summary', 'Write a 20-page report on buses', '']) assert.ok(!isSmall(x), x);
+});
+
+const KEYS = { paper: ['Literature', 'Brainstorm', 'Research plan', 'Code', 'Next move', 'Final paper', 'Reviewer response', 'Slides'], grant: ['Direction', 'Evidence of need', 'Budget justification', 'Proposal', 'Submission checklist'] };
+test('review levels add independent checks without changing manual approval or panel membership', () => {
+  const agents = [claude, codex].map((c) => ({ provider: c.provider, ok: true, note: '', models: [{ id: c.model, name: c.name, efforts: ['low'], effort: 'low' }] })) as unknown as AgentInfo[];
+  for (const level of ['standard', 'rigorous'] as const) for (const id of ['paper', 'grant']) {
+    const store = Store.create({ folder: fresh(), name: 'Example', question: 'Review these results', files: [], coordinator: claude });
+    propose(store, id, agents, {}, level);
+    store.decide(store.project.chat[0]!.id, true);
+    const steps = Store.open(store.folder).project.steps.filter((s) => s.kind === 'agent');
+    const keys = id === 'paper' ? ['Research plan', 'Experiment', 'Results', 'Final paper'] : ['Requirements', 'Budget justification', 'Proposal', 'Summary', 'Submission checklist'];
+    for (const key of keys) assert.equal(steps.find((s) => s.name === key)?.checker?.provider, 'codex', key);
+    assert.ok(steps.every((s) => !s.auto));
+    assert.deepEqual(steps.filter((s) => keyStep(s, steps)).map((s) => s.name), id === 'paper' ? KEYS.paper : KEYS.grant);
+    assert.equal(steps.find((s) => s.reviews)?.reviewers?.length, 2);
+    assert.equal(steps.every((s) => s.reviews || s.checker), level === 'rigorous');
+  }
 });

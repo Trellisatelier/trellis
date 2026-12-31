@@ -69,7 +69,7 @@ value('difference', means.moved - means.stayed,
       'Gap between groups', metric='difference',
       condition='moved', baseline='stayed', unit='points')
 
-fig, ax = plt.subplots(figsize=(5, 2), layout='constrained')
+fig, ax = plt.subplots(figsize=(5, 1.65), layout='constrained')
 ax.barh(['Same start', 'Later start'], [means.stayed, means.moved],
         color=['#734b97', '#297f79'], height=0.58)
 ax.set_xlabel('Mean change in attendance (percentage points)')
@@ -100,9 +100,9 @@ assert(run.results.every(r => r.pass), JSON.stringify(run.results));
 approve(analysis, 'Both programs agree on the mean change and the difference between groups. Both used every row in the attendance file.');
 draft(results, `# Attendance rose in both groups
 
-Attendance rose by **2.0 percentage points** at schools that moved to a later start.
+Schools that moved to a later start gained **2.0 points**.
 
-The increase was **1.6 percentage points** larger than at schools that kept their schedule.
+The gap between schools that moved and those that stayed was **1.6 points**.
 
 ## Limits of the comparison
 
@@ -142,7 +142,7 @@ try {
   await w.click('Weave');
   await w.until("document.querySelector('.weave-legend')");
   for (const [name, label, selector] of [
-    ['experiment', 'Open Analysis', '.nums tbody tr'],
+    ['experiment', 'Open Analysis', '.ev'],
     ['results', 'Open Findings', '.ev'],
     ['choice', 'Open Next step', '.ways'],
     ['decisions', 'Change approval mode', '.pilot tbody tr'],

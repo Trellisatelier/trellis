@@ -3,10 +3,10 @@
 import { forReader } from './language.ts';
 import { randomUUID } from 'node:crypto';
 import { agentOf, form, type Agents } from '../agents/agent.ts';
-import { apply, modelsOf, notices, progress, remaining, reviewersOf, using, thirdOf, usualOf, usualTime, wantsChecker } from '../shared/plan.ts';
+import { apply, goesOn, modelsOf, notices, progress, remaining, reviewersOf, using, thirdOf, firstCoordinator, usualOf, usualTime, wantsChecker } from '../shared/plan.ts';
 import type { Advice, AgentInfo, Change, Choice, Draft, Message, Section, Step, StepSettings, Usual } from '../shared/types.ts';
 import { Plain, type Store } from './project.ts';
-import { leads, maker, nameOf } from '../shared/who.ts';
+import { maker, nameOf } from '../shared/who.ts';
 import { library } from './skills.ts';
 import type { Runner } from './run.ts';
 
@@ -15,13 +15,13 @@ const PAGE = maybe('array', { items: form({ title: text, show: { type: 'string',
 const ROW = form({ do: { type: 'string', enum: ['add', 'change', 'remove'] }, id: text, name: maybe('string'), goal: maybe('string'), checks: maybe('array', { items: text }), opens: maybe('array', { items: text }), worker: maybe('string'), checker: maybe('string'), third: maybe('string'), reviewers: maybe('array', { items: text }), waits: maybe('boolean'), format: maybe('string', { enum: ['text', 'latex', 'sources', 'analysis', 'choice', 'ideas', 'review', 'code', 'slides', 'editable_slides', 'person', null] }), skill: maybe('string'), max_words: maybe('integer'), max_pages: maybe('integer'), page: PAGE });
 const ANSWER = form({
   read: words, say: text, changes: { type: 'array', items: ROW },
-  start: words, stop: { type: 'boolean' }, show: maybe('string'),
+  start: words, check: words, stop: { type: 'boolean' }, show: maybe('string'),
 });
 type Row = { do: string; id: string; name: string | null; goal: string | null; checks: string[] | null; opens: string[] | null; worker: string | null; checker: string | null; third?: string | null; reviewers?: string[] | null; waits: boolean | null; format?: keyof typeof FORMATS | null; skill?: string | null; max_words?: number | null; max_pages?: number | null; page?: Section[] | null };
 const FORMATS = { text: 'md', latex: 'tex', sources: 'src', analysis: 'run', choice: 'pick', ideas: 'ideas', review: 'review', code: 'code', slides: 'deck', editable_slides: 'slides', person: 'you' } as const;
 /** One step, made from what the person said about it. */
 const DRAFT = form({ step: ROW, used_by: maybe('array', { items: text }), note: text });
-type Answer = { read: string[]; say: string; changes: Row[]; start: string[]; stop: boolean; show: string | null };
+type Answer = { read: string[]; say: string; changes: Row[]; start: string[]; check?: string[]; stop: boolean; show: string | null };
 
 const OPEN = 40_000, ASKED = 250_000, ROUNDS = 4, GLANCE = 12_000;
 
@@ -34,8 +34,9 @@ export function usual(agents: AgentInfo[], not?: Choice, kept: Partial<Usual> = 
 /** Who talks with the person. One company is enough for that. */
 export function lead(agents: AgentInfo[], kept: Partial<Usual>): Choice {
   const u = usualOf(agents, kept); if (u) return u.coordinator;
-  const a = agents.find((x) => x.ok && x.models.length && leads(x.provider)), m = a?.models[0]; if (!a || !m) throw new Plain('No agent that can be the coordinator is connected. Settings says why.');
-  return { provider: a.provider, model: m.id, name: m.name, effort: m.effort };
+  const first = firstCoordinator(agents);
+  if (!first) throw new Plain('No agent that can be the coordinator is connected. Settings says why.');
+  return first;
 }
 
 /** Turns the coordinator's rows into changes. Anything it may not set is not even read. */
@@ -78,8 +79,12 @@ WHAT THE PERSON WROTE
 ${question.slice(0, 4000)}
 ${files.length ? `\nTHEIR FILES\n${files.slice(0, 20).join('\n')}\n` : ''}` }) as { short_name?: string }).short_name ?? ''));
   } catch { /* a project is made even when no model can be asked */ }
+  return name || localName(question);
+}
+
+export function localName(question: string): string {
   const own = question.split(/[^\p{L}\p{M}\p{N}'’]+/u).filter((w) => w && !SMALL.has(w.toLowerCase()));
-  return name || nameOfWords(own.slice(0, 4).join(' ')) || nameOfWords(question) || 'New-Project';
+  return nameOfWords(own.slice(0, 4).join(' ')) || nameOfWords(question) || 'New-Project';
 }
 
 const listed = () => `SKILLS\n${library().map((k) => `${k.id}: ${k.name}. ${k.about.slice(0, 350)}`).join('\n')}`;
@@ -135,7 +140,7 @@ function prompt(store: Store, agents: AgentInfo[], asked: string[], about: strin
   const items = p.steps.map((s) => {
     const a = p.attempts[s.id], v = store.current(s.id), results = (a?.state === 'ready' ? a.results : v?.results) ?? [];
     return { id: s.id, name: s.name, file: s.file, ...(s.link ? { made_in_another_project: s.link.name } : {}), state: view.outside[s.id] ? `${view.outside[s.id]} outside Trellis, the person must choose` : view.states[s.id], ...(view.queued.includes(s.id) ? { willStartByItself: true } : {}), ...(s.finds ? { searchesForSources: true } : {}), ...(s.codes ? { writesAProgram: true } : {}), ...(s.runs ? { analyzesWithCode: true } : {}), ...(view.apart.includes(s.id) ? { thePersonRunsTheProgramOnTheirOwnHardware: true } : {}), ...(s.third ? { thirdModel: s.third.model } : {}), ...(s.reviews ? { reviewedBy: modelsOf(s).map((c) => c.model) } : s.ideas ? { proposesIdeas: true } : s.picks ? { preparesAChoice: true } : {}), ...(s.slides ? { makesSlides: true } : {}), ...(s.limit ? { limit: s.limit } : {}), ...(s.page ? { page: s.page } : {}), ...(s.lock ? { lockedOnceApproved: true } : {}), ...(s.kind === 'you' && s.goal ? { personIsAskedFor: s.goal } : {}), ...(s.skill ? { skill: s.skill.id } : {}), madeBy: s.kind === 'you' ? 'the person' : s.worker!.model, textShownBelow: shown.has(s.id),
-      ...(s.kind === 'agent' ? { goal: s.goal, checks: s.checks, opens: s.needs, feedbackVersions: s.feedback, checker: s.checker?.model ?? 'none', waitsForApproval: !s.auto, versions: v?.n ?? 0, asked_for_by_the_person: a?.wishes ?? v?.wishes, why_drafts_were_set_aside: p.lessons?.[s.id], note: a?.note || undefined, didNotPass: results.filter((r) => !r.pass).map((r) => `${r.check}: ${r.reason}`), acceptedAnyway: v?.override, notVerified: notices(p).find((x) => x.step === s.id && x.kind === 'warning')?.says } : {}) };
+      ...(s.kind === 'agent' ? { goal: s.goal, checks: s.checks, opens: s.needs, feedbackVersions: s.feedback, checker: s.checker?.model ?? 'none', waitsForApproval: !goesOn(p, s), versions: v?.n ?? 0, asked_for_by_the_person: a?.wishes ?? v?.wishes, why_drafts_were_set_aside: p.lessons?.[s.id], note: a?.note || undefined, didNotPass: results.filter((r) => !r.pass).map((r) => `${r.check}: ${r.reason}`), acceptedAnyway: v?.override, notVerified: notices(p).find((x) => x.step === s.id && x.kind === 'warning')?.says } : {}) };
   });
   const talk = p.chat.slice(-24).map((m) => `${m.who === 'you' ? 'PERSON' : m.who === 'app' ? 'APP' : 'YOU'}: ${m.text}${m.plan ? `\n[You proposed: ${JSON.stringify(m.plan.changes.map((c) => (c.do === 'remove' ? c : { do: c.do, id: c.id, name: c.set.name, opens: c.set.needs })))}. ${{ open: 'The person has not decided.', approved: 'The person approved it.', declined: 'The person turned it down.', old: 'It no longer applies.' }[m.plan.state]}]` : ''}`);
   return { shown, prompt: `You are the coordinator of one project in Trellis, an app where a person gets long work done by several AI agents. ${one ? 'The person describes one step in their own words, often by speaking, and you make the step from it.' : 'You talk with the person.'} Other agents do the steps. Programs check every result, and an agent from another company also checks each step that writes a program, and any other step where the person wants that. The person is in charge and usually does not work in computer science.
@@ -151,6 +156,7 @@ ${one ? `- step: the whole step. ${one.now ? 'It is there already, as shown at t
 - max_words, max_pages: a limit on length that a program counts, or null. Pages only for "latex" and "slides".
 - skill: the id of a skill from the list below, or null. A skill gives the agent proven instructions for one kind of work. Choose one only if it clearly fits what the step does; many steps need none. "none" takes a skill away. The person sees your choice and can change it under Edit step.${one ? '' : `
 - start: ids of existing steps to run now. Use it only when the person's latest message asks to start, continue or redo work. Name every step they mean; one that has to wait for another begins by itself later. Leave it empty when you propose changes.
+- check: ids of steps whose text their checker should read once more, as it is, without anything being written. Use it only when the person's latest message asks for that. Leave it empty when you propose changes.
 - stop: true only if the person asks to stop the work.
 - show: the id of one item the person should open now, or null.
 - read: ids of items whose text you need and that is not shown below, or empty. If you use it, you are asked again with those texts, and the rest of this answer is ignored.
@@ -161,11 +167,15 @@ You cannot approve a plan or a draft, pass a check, change limits on time or tri
 ${p.pilot && !one ? `THE PERSON IS NOT THERE
 The person lets an AI make every decision in this project, and may not read this for hours. Do not ask questions: make a sensible assumption, say what you assumed, and propose the plan. ${p.steps.some((s) => s.kind === 'agent') ? '' : 'If there is no plan yet, always propose one. '}Plan only what can be done here: programs in the closed box on this computer, and the files that are there. Use a "person" step only if the work is impossible without something that only the person has. Another AI reads your plan before it becomes real; if the app tells you what it wants to be different, answer that with a complete new proposal.
 
+` : ''}${p.keys ? `THE PERSON IS ASKED AT KEY DECISIONS
+In this project a step goes on by itself when nothing in it is open, whatever waits says. It stops for choices, ideas, sources, programs, locked steps, budgets, documents revised after a review, and the last documents; waitsForApproval below shows which. If the person wants another step to stop, tell them to choose "Wait, then lock it" under Edit step, or Manual approval under Change approval mode.
+
 ` : ''}HOW TO PLAN
 - Use as few steps as the work needs. A small task is one step. Each step writes one document.
 - A step can read the items it opens and any feedbackVersions chosen by the person (saved versions from earlier rounds, zero means no feedback yet). Keep feedback out of opens. Only the person chooses feedback, by dragging + from a later step back to an earlier step on the map. Each step writes its own document. From a PDF it gets the text of each page, without pictures. From a picture (PNG or JPG) or a scan it gets only the words recognized in it; a "latex" step can show the picture as a figure. Only a "sources" step can search; every other step uses only what it opens. Only an "analysis" step can run a program. No step can look at pictures or contact anyone. If the work needs material that is not in the project, ask the person to add it, or plan a "person" step for it, perhaps after one that prepares it. Never plan a step that needs more than this.
+- Change only what the person asked for. If something else has to change with it, such as another model of a step, say so and why in your answer.
 - The agent doing a step sees its goal and what it opens, never this conversation. Put everything it needs into the goal, including what the person told you.
-- Programs already check that every quote is exact, and for LaTeX that the PDF can be made and that every reference is in the person's files. Do not add checks for these, nor for length: use max_words or max_pages.
+- Trellis compiles and renders PDFs locally and checks text boundaries, exact quotes and LaTeX references. Never add steps or model checks to repeat that work. Use max_words or max_pages for length. Only when the person requests visual review, add a check mentioning visual layout so an image-capable checker gets page images.
 - When the work needs literature or facts that are not in the project, start with a "sources" step. Its goal says what to look for and what to leave out. It always stops for the person, who sees every source before it is used, so never set waits to false for it. It gives abstracts, not whole papers; on its page the person can try to add the full text of papers that are free. Many sites refuse programs, and then the person has to get the PDF. Later steps open the list to cite from it.
 - When numbers have to be calculated from data, or a figure is needed, use an "analysis" step. Do not add one for a few sums or differences from a small table: a "text" step can do those and show the calculation. It has numpy, pandas, scipy, statsmodels and matplotlib, reads CSV and text files, and must finish within three minutes, without internet. A program from a "code" step has ten minutes. If the work needs more, such as a graphics card, other packages or hours, ask for the hardware with a "person" step first, and let the "code" step open it: the person then runs the approved program on their own hardware and brings the results into the "analysis" step. If the person already named the hardware, put their own words into the goal of the "person" step and of the "code" step, never plan for another one, and ask only for what they left out. If it writes its own program, a second one by the checker recalculates every number, so do not add checks for that. Its goal says which question to answer, which comparison or test to use, and which figures to draw. If the method is a real choice, put a short plan before it that the person approves. Steps that use the results open the analysis, not the data: a program compares every number they state with it, and a "latex" step can include its figures.
 - For works to be cited, the step must open the files they come from. Text can come from a .tex template, a .cls style or a .bib list the person adds.
@@ -273,6 +283,7 @@ export class Coordinator {
       store.tell({ who: 'coordinator', text: changes.length ? a.say.trim() || 'Here is a plan.' : corrected(store, a.say.trim(), was), model: choice.name, ...(changes.length ? { plan: { changes, state: 'open' as const } } : {}), ...(show ? { show } : {}) });
       if (a.stop) this.runner.stop(store, null);
       else if (a.start.length && !changes.length) try { this.runner.go(store, a.start); } catch (e) { if (!(e instanceof Plain)) throw e; store.tell({ who: 'app', text: e.message }); }
+      else if (a.check?.length && !changes.length) for (const id of a.check) try { this.runner.checkAgain(store, id); } catch (e) { if (!(e instanceof Plain)) throw e; store.tell({ who: 'app', text: e.message }); }
       return;
     }
   }

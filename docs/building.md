@@ -7,12 +7,12 @@ To use the Mac app, [install the signed release or Homebrew cask](../README.md#g
 Use an Apple silicon Mac with macOS 14 or later, Git, [Node.js 24](https://nodejs.org/), and npm. For a reproducible build of the current release, use a clean checkout of its tag.
 
 ```sh
-git clone --branch v0.2.8 https://github.com/Trellisatelier/trellis.git
+git clone --branch v0.3.0 https://github.com/Trellisatelier/trellis.git
 cd trellis
 npm ci
 ```
 
-For ongoing development, clone the repository without `--branch v0.2.8` and work from `main`. Run `npm run dev` for live reloading. To create and open a local app, run the following commands.
+For ongoing development, clone the repository without `--branch v0.3.0` and work from `main`. Run `npm run dev` for live reloading. To create and open a local app, run the following commands.
 
 ```sh
 npm run app
@@ -34,12 +34,14 @@ To test a connection against a local stand-in for the Tailscale servers, run the
 ## Test the desktop app
 
 ```sh
-npm run types
-npm run build
-npm test
+npm run verify
 ```
 
-The desktop tests use the compiled app and stand-in agents. The real speech model test runs only when the model is already in Trellis’s folder or `TRELLIS_MODEL` points to it. Run `npm run test:live` separately to exercise real agent accounts. Those calls can use paid allowance.
+This runs type checking, builds the desktop app and runs `npm test`. The tests use the compiled app and stand-in agents. Up to four test files run at once to limit contention between desktop sessions and local fixtures. The real speech model test runs only when the model is already in Trellis’s folder or `TRELLIS_MODEL` points to it. Run `npm run test:live` separately to exercise real agent accounts. Those calls can use paid allowance.
+
+Use the [comparison exercise](field-tests/agent-comparison.md) to check numeric regressions offline or compare a workflow with a standalone agent on identical input.
+
+Run `npm run verify:app` to rebuild the local Apple silicon app, verify its ad hoc signature and test six workflows against the packaged executable. These cover creating a quick draft, previewing a template, navigating repeated numbers, retrying an unavailable evidence scan, reading long references and managing edited version folders. Each session uses a temporary data folder.
 
 For [device pairing](devices.md) and updates, run the focused tests after building.
 
@@ -58,7 +60,7 @@ Set `TRELLIS_APP` to the executable inside a packaged app to test that build, fo
 
 ### Refresh the product tour
 
-Capture each release in its own directory so GitHub readers get fresh images. For 0.2.8, run `node test/tour.ts docs/images/0.2.8` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
+Capture each release in its own directory so GitHub readers get fresh images. For 0.3.0, run `node test/tour.ts docs/images/0.3.0` after building the app. To capture a packaged release, set `TRELLIS_APP` to the absolute path of the executable inside `Trellis.app/Contents/MacOS`. The script uses temporary project and settings folders, stand-in agents, and two local Python programs. It writes six screenshots. Use a temporary output directory to preview them first.
 
 Review the captures for clipping and private information. Update the image paths in `README.md` to use the new directory. Copy the same files to `assets/` in [trellis-web](https://github.com/Trellisatelier/trellis-web) and update the version, image URLs, tour descriptions, and Research demo together. The device map is captured separately.
 

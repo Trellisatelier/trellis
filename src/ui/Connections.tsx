@@ -1,21 +1,26 @@
 import { createPortal } from 'react-dom';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apply, builtOn, redone } from '../shared/plan.ts';
-import type { Change, Project, Step } from '../shared/types.ts';
+import type { Change, Project, Step, StepState } from '../shared/types.ts';
 import { dates, said } from '../shared/words.ts';
 import { list, plain } from './bridge.ts';
+import { Menu } from './Menu.tsx';
 import { feedbackRoutes, type Node, type Weave } from './layout.ts';
 
-export type ConnectMode = { from?: string; pick: (id?: string) => void };
+export type ConnectMode = { from?: string; pick: (id?: string) => void; done: () => void };
 type Props = {
   steps: Step[];
   layout: Weave;
+  aspect?: number;
   versions: Project['versions'];
+  states: Record<string, StepState>;
   save?: (change: Change) => Promise<void>;
   mode?: ConnectMode;
 };
 type Point = { x: number; y: number };
 type Pair = { from: string; to: string };
+type Edit = Pair & { disconnect?: boolean };
+const labelOf = (from: string, to: string, feedback: boolean) => from + (feedback ? ' ↶ ' : ' → ') + to;
 const point = (node: Node): Point => ({ x: node.left, y: node.top });
 const position = (p: Point) => ({ left: `${p.x}%`, top: `${p.y}%` });
 
@@ -40,20 +45,16 @@ function preview(steps: Step[], versions: Project['versions'], from: Step, to: S
 }
 
 /** Both direct manipulation and two-step selection use the same confirmation. */
-export function useConnections({ steps, layout, versions, save, mode }: Props) {
-  const [edit, setEdit] = useState<Pair | null>(null);
+export function useConnections({ steps, layout, aspect, versions, states, save, mode }: Props) {
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [context, setContext] = useState<(Point & { pairs: Pair[] }) | null>(null);
   const [line, setLine] = useState<(Point & Pair) | null>(null);
   const start = useRef<(Point & { pointer: number; moved: boolean }) | null>(null);
+  const dragged = useRef(false);
   const cancel = () => { start.current = null; setLine(null); };
   const graph = JSON.stringify(steps.map((s) => [s.id, s.name, s.needs, s.feedback]));
-  useEffect(() => { cancel(); setEdit(null); }, [graph]);
-  const open = (pair: Pair) => { mode?.pick(); setEdit(pair); };
-  const pick = (id: string) => {
-    if (!mode) return;
-    if (!mode.from) mode.pick(id);
-    else if (mode.from === id) mode.pick();
-    else open({ from: mode.from, to: id });
-  };
+  useEffect(() => { cancel(); setEdit(null); setContext(null); }, [graph, !!save]);
+  const open = (pair: Pair, disconnect = false) => { mode?.pick(); setEdit({ ...pair, disconnect }); };
   useEffect(() => {
     const escape = (e: KeyboardEvent) => { if (start.current && e.key === 'Escape') { e.preventDefault(); cancel(); } };
     window.addEventListener('keydown', escape);
@@ -62,6 +63,25 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
   }, []);
   const at = (id: string) => layout.nodes.find((n) => n.id === id)!;
   const name = (id: string) => steps.find((s) => s.id === id)!.name;
+  // Shared stretches of a route may have several real connections under the
+  // pointer. A pin, in contrast, always identifies exactly one return link.
+  const contextMenu = (e: React.MouseEvent<SVGPathElement | HTMLButtonElement>) => {
+    if (!save) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const hit = e.currentTarget, canvas = hit.closest('.wv');
+    const paths = hit.matches('.feedback-pin') ? [hit] : document.elementsFromPoint(e.clientX, e.clientY)
+      .filter((el) => el.matches('.link-hit') && el.closest('.wv') === canvas);
+    const pairs = (paths.length ? paths : [hit]).map((el) => ({
+      from: el.getAttribute('data-from')!, to: el.getAttribute('data-to')!,
+    }));
+    setContext({ x: e.clientX, y: e.clientY, pairs });
+  };
+  const route = (from: string, to: string) => ({
+    'data-from': from, 'data-to': to, onContextMenu: contextMenu,
+    'data-context': context?.pairs.some((p) => p.from === from && p.to === to) || undefined,
+    onClick: () => open({ from, to }),
+  });
   // The source owns pointer capture, so find the destination under the pointer.
   const aim = (e: React.PointerEvent<HTMLButtonElement>, from: string) => {
     const map = e.currentTarget.parentElement!, box = map.getBoundingClientRect();
@@ -73,13 +93,14 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
   const handles = (from: string) => ({
     onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
       if (e.button || e.ctrlKey || !e.isPrimary) return;
+      dragged.current = false;
       e.currentTarget.setPointerCapture(e.pointerId);
       start.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
     },
     onPointerMove(e: React.PointerEvent<HTMLButtonElement>) {
       const p = start.current;
       if (!p || p.pointer !== e.pointerId || (!p.moved && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 4)) return;
-      p.moved = true;
+      p.moved = dragged.current = true;
       setLine(aim(e, from));
     },
     onPointerUp(e: React.PointerEvent<HTMLButtonElement>) {
@@ -87,12 +108,19 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
       if (!p || p.pointer !== e.pointerId) return;
       const { to } = aim(e, from);
       cancel();
-      if (!p.moved || to) open({ from, to: p.moved ? to : '' });
+      if (p.moved && to) open({ from, to });
     },
     onLostPointerCapture: cancel, onPointerCancel: cancel,
-    onClick(e: React.MouseEvent) { if (!e.detail) open({ from, to: '' }); },
+    onClick(e: React.MouseEvent) {
+      // Pointer capture also sends the drag's trailing click to its source.
+      if (e.detail && dragged.current) return;
+      if (!mode) open({ from, to: '' });
+      else if (!mode.from) mode.pick(from);
+      else if (mode.from === from) mode.pick();
+      else open({ from: mode.from, to: from });
+    },
   });
-  const returns = feedbackRoutes(steps, layout);
+  const returns = feedbackRoutes(steps, layout, aspect);
   const source = line?.from ?? mode?.from;
   const targets = useMemo(() => {
     const from = source && steps.find((s) => s.id === source);
@@ -114,9 +142,9 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
       return <div key={from + ':' + to} className="return-link">
         <svg viewBox={`0 0 ${layout.width} ${layout.height}`} preserveAspectRatio="none" aria-hidden="true">
           <g className="th">{threads.map((d, i) => <path key={i} d={d} />)}</g>
-          {save && <path className="link-hit" d={casing} onClick={() => open({ from, to })}><title>{label}</title></path>}
+          {save && <path className="link-hit" d={casing} {...route(from, to)}><title>{label}</title></path>}
         </svg>
-        <button className="feedback-pin" style={position({ x, y })} title={label} aria-label={label} disabled={!save} onClick={() => open({ from, to })}>
+        <button className="feedback-pin" style={position({ x, y })} title={label} aria-label={label} disabled={!save} {...route(from, to)}>
           {dir > 0 ? '↶' : '↷'} {n ? `v${n}` : 'First pass'}{(versions[from]?.length ?? 0) > n && ' ↑'}
         </button>
       </div>;
@@ -127,30 +155,65 @@ export function useConnections({ steps, layout, versions, save, mode }: Props) {
       </svg>
       <span className={targets.has(line.to) ? 'drop-ring snap' : 'drop-ring'} style={position(line)} />
     </>}
+    {context && save && <Menu className="line-menu" x={context.x} y={context.y} name="Existing connections" onClose={() => setContext(null)}
+      items={context.pairs.flatMap(({ from, to }) => {
+        const dest = steps.find((s) => s.id === to);
+        if (!dest || (!dest.needs.includes(from) && dest.feedback?.[from] === undefined)) return [];
+        const label = labelOf(name(from), dest.name, dest.feedback?.[from] !== undefined);
+        return [{ label: `Disconnect ${label}`, go: () => open({ from, to }, true) }];
+      })} />}
     {edit && save && steps.some((s) => s.id === edit.from) &&
-      createPortal(<ConnectionDialog {...{ steps, versions, save }} pair={edit} close={() => setEdit(null)} />, document.body)}
+      createPortal(<ConnectionDialog {...{ steps, versions, states, save }} pair={edit} close={() => setEdit(null)} />, document.body)}
   </>;
-  return { port, overlay, source, targets, open, pick };
+  const guide = mode && <ConnectionGuide steps={steps} mode={mode} open={open} />;
+  return { port, overlay, source, targets, route, handles, guide };
 }
 
-function ConnectionDialog({ pair, steps, versions, save, close }: Pick<Props, 'steps' | 'versions'> & { pair: Pair; save: NonNullable<Props['save']>; close: () => void }) {
+/** Shared portions of a line can stand for several links. Offer every pair by name. */
+function ConnectionGuide({ steps, mode, open }: { steps: Step[]; mode: ConnectMode; open: (pair: Pair) => void }) {
+  const names = new Map(steps.map((s) => [s.id, s.name]));
+  const links = steps.flatMap((s) => [...s.needs, ...Object.keys(s.feedback ?? {})].map((from) => ({
+    from, to: s.id, feedback: s.feedback?.[from] !== undefined,
+  })));
+  return <div className="meta-bar connect-guide">
+    <span role="status">{mode.from ? `Choose a destination for ${names.get(mode.from)}.` : 'Click two steps or drag from one step to another.'}</span>
+    <select className="inp" aria-label="Existing connections" value="" disabled={!links.length} onChange={(e) => {
+      const pair = links[e.target.selectedIndex - 1];
+      if (pair) open(pair);
+    }}>
+      <option value="">Existing connections</option>
+      {links.map(({ from, to, feedback }) => <option key={from + ':' + to} value={from + ':' + to}>
+        {names.get(from)} {feedback ? '↶' : '→'} {names.get(to)}
+      </option>)}
+    </select>
+    <button className="lk" onClick={mode.done}>Done</button>
+  </div>;
+}
+
+function ConnectionDialog({ pair, steps, versions, states, save, close }: Pick<Props, 'steps' | 'versions' | 'states'> & { pair: Edit; save: NonNullable<Props['save']>; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const box = dialog.current!; box.showModal(); return () => box.close(); }, []);
-  const [id, setId] = useState(pair.to);
-  const [choice, setChoice] = useState(versions[pair.from]?.length ?? 0);
+  const connected = (s: Step) => s.needs.includes(pair.from) || s.feedback?.[pair.from] !== undefined;
+  const available = steps.filter((s) => s.id !== pair.from && !connected(s) && s.kind === 'agent');
+  const [id, setId] = useState(() => pair.to || available.find((s) => !builtOn(steps, s.id).has(pair.from))?.id || '');
+  const [choice, setChoice] = useState<number | undefined>(pair.disconnect ? -1 : undefined);
   const [saving, setSaving] = useState(false), [failure, setFailure] = useState('');
   const from = steps.find((s) => s.id === pair.from)!, to = steps.find((s) => s.id === id);
   const history = versions[from.id] ?? [], latest = history.length;
-  const n = choice;
+  const n = choice ?? to?.feedback?.[from.id] ?? latest;
   const { change, error, after, loop, remove, pin } = to ? preview(steps, versions, from, to, n) : {};
-  const affected = after ? redone(steps, after, (x) => !!versions[x]?.length).map((s) => s.name) : [];
+  // Undoing a new link can restore an approved result. Only warn about work
+  // that is current now and would be invalidated by this change.
+  const affected = after ? redone(steps, after, (x) => states[x] === 'accepted' || states[x] === 'needs-you').map((s) => s.name) : [];
+  const previous = versions[id]?.at(-1);
   return <dialog ref={dialog} className="connection-dialog" aria-labelledby="connection-title" onCancel={(e) => saving ? e.preventDefault() : close()}>
-    <h2 id="connection-title">Connect from {from.name}</h2>
-    <select className="inp" aria-label="Destination step" disabled={saving} value={id} onChange={(e) => { setFailure(''); setId(e.target.value); setChoice(latest); }}>
+    <h2 id="connection-title">{pair.disconnect && to ? `Disconnect ${labelOf(from.name, to.name, pin !== undefined)}?` : `Connect from ${from.name}`}</h2>
+    {!pair.disconnect && <select className="inp" aria-label="Destination step" disabled={saving} value={id} onChange={(e) => { setFailure(''); setId(e.target.value); setChoice(undefined); }}>
       <option value="">Choose a step</option>
-      {steps.filter((s) => s !== from).map((s) => <option key={s.id} value={s.id}>{s.name}{s.needs.includes(from.id) ? ' ✓' : s.feedback?.[from.id] !== undefined ? ' ↶' : ''}</option>)}
-    </select>
-    {loop && to?.kind === 'agent' && <select className="inp" aria-label="Feedback version" disabled={saving} value={n} onChange={(e) => { setFailure(''); setChoice(Number(e.target.value)); }}>
+      <optgroup label="New connections">{steps.filter((s) => s !== from && !connected(s) && (s.kind === 'agent' || s.id === pair.to || (s.goal && !versions[s.id]?.length))).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
+      <optgroup label="Existing connections">{steps.filter(connected).map((s) => <option key={s.id} value={s.id}>{s.name}{s.needs.includes(from.id) ? ' ✓' : ' ↶'}</option>)}</optgroup>
+    </select>}
+    {!pair.disconnect && loop && to?.kind === 'agent' && <select className="inp" aria-label="Feedback version" disabled={saving} value={n} onChange={(e) => { setFailure(''); setChoice(Number(e.target.value)); }}>
       {/* Isolate the date so its first number cannot join the version in RTL text. */}
       {history.toReversed().map((v) => <option key={v.n} value={v.n}>v{v.n} · {`\u2068${new Date(v.at).toLocaleString(dates())}\u2069`}{pin === v.n ? ' ✓' : ''}</option>)}
       <option value={0}>First pass without feedback</option>
@@ -158,10 +221,12 @@ function ConnectionDialog({ pair, steps, versions, save, close }: Pick<Props, 's
     </select>}
     {error ? <p role="alert" className="err">{error}</p> : to && <>
       <p>{remove ? `${to.name} will stop using ${from.name}.` : loop && !n ? 'Run the first pass, then click the dashed line’s label to choose an approved result.' : loop ? 'Feedback stays on the version you choose. Click the dashed line’s label to change it for another round.' : `${to.name} will use the latest approved version of ${from.name}.`}</p>
-      {affected.length > 0 && <p className="g">You’ll need to run {list(affected)} again. Earlier versions stay in History.</p>}
+      {remove && previous && !previous.from[from.id] && <p className="g">The last approved version of {to.name} did not use this input.</p>}
+      {loop && to.reviews && n > 0 && !remove && previous ? <p className="g">{to.name} · {from.name} v{n}</p> : affected.length > 0 && <p className="g">You’ll need to run {list(affected)} again. Earlier versions stay in History.</p>}
     </>}
     {failure && <p role="alert" className="err">{said(failure)}</p>}
     <div className="row">
+      {pin !== undefined && !remove && <button className="lk disconnect-link" disabled={saving} onClick={() => { setFailure(''); setChoice(-1); }}>Disconnect…</button>}
       <button className="b" disabled={saving} onClick={close}>Cancel</button>
       <button className="b k" disabled={saving || !change || !!error || (loop && n === pin)} onClick={async () => {
         setSaving(true);

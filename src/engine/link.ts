@@ -7,6 +7,8 @@ import { Plain, type Choice } from '../shared/types.ts';
 import { pageText } from './files.ts';
 import { get } from './web.ts';
 
+/** The date where the person is. In the evening, it is already tomorrow elsewhere. */
+export const today = (at = new Date()) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
 export { extractUrls, unfetchedUrls };
 
 export type FetchedLink = {
@@ -110,12 +112,21 @@ function truncate(text: string, max: number): string {
   return `${cut}\n\n*(Excerpted; see source link for full page.)*`;
 }
 
+/** A whole public document, to be kept as a file of the project: a PDF as it is, a page as its text. */
+export async function fetchWhole(url: string, signal: AbortSignal): Promise<{ name: string; data: Buffer }> {
+  const page = await get(url, signal, 25_000_000, 50), at = new URL(page.url), pdf = page.data.subarray(0, 1024).includes('%PDF');
+  const read = pdf ? null : /html/i.test(page.type) ? htmlToMarkdown(page.data.toString('utf8')) : { title: '', text: page.data.toString('utf8') };
+  if (read && read.text.trim().length < 400) throw new Plain(`${at.hostname} gave no text that can be used. Open the page yourself, save the document, and add it as a file.`);
+  const last = decodeURIComponent(at.pathname.split('/').filter(Boolean).at(-1) ?? '').replace(/\.\w{2,5}$/, ''), name = ((read?.title || last || at.hostname).replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-+|-+$/g, '') || 'Document').slice(0, 60);
+  return pdf ? { name: `${name}.pdf`, data: page.data } : { name: `${name}.md`, data: Buffer.from(`Source: ${page.url} (fetched ${today()})\n\n${read!.text.trim()}\n`) };
+}
+
 /** Fetches a single public link safely via web.ts and extracts structured text. */
 export async function fetchLink(url: string, signal: AbortSignal): Promise<FetchedLink> {
   const page = await get(url, signal, 5_000_000, 20);
   const host = new URL(page.url).hostname.replace(/^www\./, '');
   const type = page.type.toLowerCase();
-  const fetchedAt = new Date().toISOString().slice(0, 10);
+  const fetchedAt = today();
 
   let title = '';
   let description = '';

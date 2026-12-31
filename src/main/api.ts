@@ -14,15 +14,15 @@ import { Services } from '../agents/services.ts';
 import { Devices } from './devices.ts';
 import { MODEL, Voice, type ModelFile } from './voice.ts';
 import { stopAll } from '../agents/process.ts';
-import { evidence } from '../engine/evidence.ts';
+import { evidence, mapEvidencePages } from '../engine/evidence.ts';
 import { exportStepZip } from '../engine/export.ts';
-import { provided, renderSlides } from '../engine/files.ts';
-import { Plain, sha, Store } from '../engine/project.ts';
+import { inspectInputs, pdfExcerpt, provided, renderSlides, seePages } from '../engine/files.ts';
+import { Plain, sha, Store, write } from '../engine/project.ts';
 import { Overview } from '../engine/overview.ts';
 import { Projects } from '../engine/projects.ts';
-import { fullText, keepCopies } from '../engine/sources.ts';
-import { enhanceWithLinks, extractUrls, unfetchedUrls } from '../engine/link.ts';
-import { advise, Coordinator, draftStep, nameFor } from '../engine/coordinator.ts';
+import { fullText, addSource, completeList, keepCopies } from '../engine/sources.ts';
+import { enhanceWithLinks, extractUrls, fetchWhole, unfetchedUrls } from '../engine/link.ts';
+import { advise, Coordinator, draftStep, localName, nameFor } from '../engine/coordinator.ts';
 import { look as lookAt } from '../engine/github.ts';
 import { addSkill, dropSkill, keepOwnIn, keepSkill, library, pageOf, putBack, spare } from '../engine/skills.ts';
 import { Remote } from '../engine/remote.ts';
@@ -36,7 +36,7 @@ import { leads, maker, PROGRAMS, SERVICES } from '../shared/who.ts';
 import type { AgentInfo, Api, Card, Choice, Part, ProjectView, Program, Provider, Ready, Signing, Skill, UpdateInstallState, Usual } from '../shared/types.ts';
 import { dash } from '../shared/types.ts';
 
-const agents: Agents = { claude, codex, gemini }, runner = new Runner(agents), coordinator = new Coordinator(agents, runner, () => readSettings().usual ?? {}), projects = new Projects();
+const agents: Agents = { claude, codex, gemini }, runner = new Runner(agents, () => known), coordinator = new Coordinator(agents, runner, () => readSettings().usual ?? {}), projects = new Projects();
 let known: AgentInfo[] = [];
 let updateState: UpdateInstallState = { state: 'idle', percent: 0, message: '' };
 const pilot = new Pilot(agents, runner, (s, words, by) => coordinator.talk(s, words, null, known, by), (s, id) => void keepCopies(s, id).catch((e) => console.error(e)));
@@ -45,7 +45,7 @@ const deciders = (s: Store): Choice[] => { const u = usualOf(known, readSettings
 /** One open window: the one on this computer, or a page on another device. Each has its own open project. */
 type Seat = { tell: (channel: string, value: unknown) => void; away: boolean; store?: Store | undefined; /** Folders and files the person picked, or the app suggested. */ allowed: Set<string> };
 /** What only the person at this computer can do: its windows, its sign-ins and its devices. */
-const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'showProject', 'show', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
+const ONLY_HERE = new Set(['connect', 'disconnect', 'connectService', 'offered', 'chooseModels', 'keyPage', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'signPage', 'signCode', 'signCancel', 'pickFolder', 'pickFiles', 'pickBatch', 'selectPages', 'openProject', 'addSkill', 'lookSkills', 'keepSkill', 'renewSkill', 'setHome', 'renameProject', 'showProject', 'show', 'folderReview', 'saveFolderEdits', 'restoreFolder', 'kit', 'exportFiles', 'size', 'language', 'microphone', 'microphoneSettings', 'voice', 'hear', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 
 const settingsFile = () => join(app.getPath('userData'), 'settings.json');
 type Kept = { /** Runs on other computers that were started here. */ jobs?: string[]; last?: string; home?: string; /** What the person reads. */ language?: string; usual?: Usual; accounts?: Signs; /** Projects opened on this computer, the latest first. */ recent?: { id: string; folder: string; name: string }[] };
@@ -53,7 +53,7 @@ const readSettings = (): Kept => { try { return JSON.parse(readFileSync(settings
 const keep = (x: Kept) => { const all = { ...readSettings(), ...x }; mkdirSync(app.getPath('userData'), { recursive: true }); writeFileSync(settingsFile(), JSON.stringify(all)); };
 const remember = ({ folder, project: { id, name } }: Store, away: boolean) => keep({ ...(away ? {} : { last: folder }), recent: [{ id, folder, name }, ...(readSettings().recent ?? []).filter((r) => r.folder !== folder && (r.id !== id || existsSync(r.folder)))] }); // a project that moved is listed once, a copy twice
 const homeFolder = () => readSettings().home ?? process.env.TRELLIS_HOME ?? join(homedir(), 'Documents', 'Trellis');
-const SIZES = [1, 1.12, 1.25], QUIET = new Set(['saveRoundNote', 'read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
+const SIZES = [1, 1.12, 1.25], QUIET = new Set(['renameProject', 'folderReview', 'saveRoundNote', 'read', 'tried', 'pages', 'slideImages', 'fetchLinks', 'files', 'exportFiles', 'pinned', 'skills', 'spareSkills', 'lookSkills', 'skillPage', 'advise', 'allowance', 'folders', 'all', 'overall', 'usual', 'size', 'language', 'devices', 'addDevice', 'editDevice', 'stopLink', 'removeDevice', 'tailscale', 'offered', 'keyPage', 'signPage', 'signCode', 'signCancel', 'draft', 'microphone', 'microphoneSettings', 'voice', 'hear', 'updateInfo', 'checkUpdates', 'installUpdate', 'updateProgress', 'openUpdatePage']);
 const installMethodOf = () => {
   let resolved = process.execPath;
   try { resolved = realpathSync(process.execPath); } catch { /* ignore */ }
@@ -64,7 +64,11 @@ const installMethodOf = () => {
 export const busy = () => runner.busy || pilot.busy;
 let devices: Devices;
 const remote = new Remote(runner, { has: (id) => !!readSettings().jobs?.includes(id), add: (id) => { const all = readSettings().jobs ?? []; if (!all.includes(id)) keep({ jobs: [...all.slice(-200), id] }); } });
-export const quit = () => { remote.close(); devices?.close(); stopAll(); };
+const excerpts = new Set<string>();
+export const quit = () => {
+  for (const dir of excerpts) rmSync(dir, { recursive: true, force: true });
+  excerpts.clear(); remote.close(); devices?.close(); stopAll();
+};
 
 export function answer(window: () => BrowserWindow | undefined) {
   keepOwnIn(join(app.getPath('userData'), 'skills'));
@@ -74,7 +78,7 @@ export function answer(window: () => BrowserWindow | undefined) {
   const views = new Map<Store, ProjectView>(), notes = new Map<string, string>(); let waiting: NodeJS.Timeout | undefined;
   const cards = (): Card[] => (readSettings().recent ?? []).map(({ folder, name }): Card & { made: string } => {
     const s = Store.has(folder) ? projects.at(folder) : undefined; if (s && !views.has(s)) views.set(s, s.view());
-    return { folder, name, view: s ? views.get(s)! : null, note: s ? '' : !existsSync(folder) ? 'The folder is not there now.' : notes.get(folder) ?? 'Opening it…', made: s?.project.createdAt ?? '' };
+    return { folder, name: s?.project.name ?? name, view: s ? views.get(s)! : null, note: s ? '' : !existsSync(folder) ? 'The folder is not there now.' : notes.get(folder) ?? 'Opening it…', made: s?.project.createdAt ?? '' };
   }).sort((a, b) => b.made.localeCompare(a.made)).map(({ made: _, ...c }) => c);
   const later = () => { waiting ??= setTimeout(() => { waiting = undefined; tell('all', cards()); }, 250); };
   const openRest = async () => { for (const { folder } of readSettings().recent ?? []) if (existsSync(folder) && !projects.at(folder)) { try { remote.resume(projects.load(folder)); notes.delete(folder); } catch (e) { notes.set(folder, e instanceof Plain ? e.message : 'It could not be opened.'); } later(); await new Promise((r) => setImmediate(r)); } };
@@ -93,11 +97,17 @@ export function answer(window: () => BrowserWindow | undefined) {
     await runner.leave(p); if (uses(usual?.coordinator)) overview.hush(); for (const { folder } of recent) { const s = projects.at(folder); if (s?.thinking && uses(s.project.coordinator)) coordinator.hush(s); }
   };
   const listed = (folder: string, gone = false) => { if (!readSettings().recent?.some((r) => r.folder === folder)) throw new Plain('This project is not in your list.'); if (!gone && !existsSync(folder)) throw new Plain('The folder is not there now. If you moved it, press Find it.'); return folder; };
+  const protectedFolder = (folder: string, at: string) => at === '/' || [homedir(), homeFolder(), app.getPath('userData')].some((p) => { const x = existsSync(p) ? realpathSync(p) : p; return x === at || x.startsWith(`${at}/`); }) || readSettings().recent!.some((x) => x.folder !== folder && existsSync(x.folder) && realpathSync(x.folder).startsWith(`${at}/`));
   const occupied = (folder: string) => { const s = projects.at(folder); return !s ? '' : runner.busyIn(s) ? 'A step is still running in this project. Stop it first.' : s.deciding ? 'An AI is deciding something in this project. Stop it first.' : s.thinking ? 'The coordinator is still answering in this project. Stop it first.' : ''; };
   const say = (s: Store, text: string, about: string | null) => { void coordinator.talk(s, text, about, known).then(() => pilot.allow(s)).catch((e) => console.error(e)); };
 
   const looked = new Map<string, Skill>(), slideCache = new Map<string, Buffer[]>(), slow = (e: unknown): never => { throw e instanceof Plain ? e : new Plain('GitHub took too long to answer. Try again.'); };
   const serve = (me: Seat): Api => {
+  const ranges = new Map<string, number>();
+  const choosePaths = async () => {
+    const r = process.env.TRELLIS_PICK ? { filePaths: process.env.TRELLIS_PICK.split(':') } : await dialog.showOpenDialog(window()!, { properties: ['openFile', 'multiSelections'], buttonLabel: 'Add', message: 'Up to 50 MB per file. Text limit 300 KB. Choose a page range for PDFs over 300,000 characters or 60 scanned pages.', filters: [{ name: 'PDF, text and pictures', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'md', 'txt', 'csv', 'tsv', 'tex', 'bib', 'cls', 'sty', 'bst', 'json', 'yaml', 'yml', 'xml', 'html', 'py', 'r', 'R', 'do'] }] });
+    return r.filePaths;
+  };
   const need = () => { if (!me.store) throw new Plain('No project is open.'); return me.store; };
   /** Shows this project. The others go on working. */
   const use = (s: Store): ProjectView => { me.store = s; remember(s, me.away); remote.resume(s); later(); return s.view(); };
@@ -162,17 +172,38 @@ export function answer(window: () => BrowserWindow | undefined) {
     async signCode(text) { accounts.code(text); },
     async signCancel() { accounts.cancel(); services.cancel(); },
     async pickFolder() { const r = await dialog.showOpenDialog(window()!, { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Use this folder' }); const f = r.filePaths[0]; if (!f) return null; me.allowed.add(f); return f; },
+    async pickBatch() {
+      const batch = inspectInputs(await choosePaths());
+      ranges.clear();
+      for (const item of batch) {
+        if (!item.error) me.allowed.add(item.file);
+        if (item.pages) ranges.set(item.file, item.pages);
+      }
+      return batch;
+    },
+    async selectPages(file, first, last) {
+      const pages = ranges.get(file);
+      if (!pages) throw new Plain('Select the PDF again.');
+      const data = pdfExcerpt(file, pages, first, last);
+      const dir = mkdtempSync(join(tmpdir(), 'trellis-pages-'));
+      excerpts.add(dir);
+      const path = join(dir, basename(file).replace(/\.pdf$/i, '').slice(0, 54) + '-pages-' + first + '-' + last + '.pdf');
+      writeFileSync(path, data);
+      me.allowed.add(path);
+      return path;
+    },
     async pickFiles() {
-      const r = process.env.TRELLIS_PICK ? { filePaths: process.env.TRELLIS_PICK.split(':') } : await dialog.showOpenDialog(window()!, { properties: ['openFile', 'multiSelections'], buttonLabel: 'Add', filters: [{ name: 'PDF, text and pictures', extensions: ['pdf', 'png', 'jpg', 'jpeg', 'md', 'txt', 'csv', 'tsv', 'tex', 'bib', 'cls', 'sty', 'bst', 'json', 'yaml', 'yml', 'xml', 'html', 'py', 'r', 'R', 'do'] }] });
+      const r = { filePaths: await choosePaths() };
       for (const f of r.filePaths) { provided(f); me.allowed.add(f); } // say now, not later, if one cannot be used
       return r.filePaths;
     },
-    async create(input, how, alone) {
+    async create(input, how, alone, review) {
+      if (how === 'quick' && alone === true) throw new Plain('Quick drafts require manual approval.');
       for (const p of [...(input.folder ? [input.folder] : []), ...input.files]) if (!me.allowed.has(p)) throw new Plain('Choose the folder and files again.');
       if (!input.question.trim()) throw new Plain('Write what you want to find out or make.');
-      const name = await nameFor(agents, known, input.coordinator, input.question, input.files.map((f) => basename(f)), AbortSignal.timeout(20_000)), home = homeFolder();
+      const name = how === 'quick' ? localName(input.question) : await nameFor(agents, known, input.coordinator, input.question, input.files.map((f) => basename(f)), AbortSignal.timeout(20_000)), home = homeFolder();
       let own = name; for (let i = 2; !input.folder && existsSync(join(home, own)); i++) own = `${name}-${i}`;
-      const s = projects.add(Store.create({ ...input, name: own, folder: input.folder ?? join(home, own) })); use(s); if (alone === true) s.setPilot(deciders(s)); if (how === 'plan') say(s, input.question, null); else { propose(s, how, known, readSettings().usual); pilot.allow(s); } return s.view();
+      const s = projects.add(Store.create({ ...input, name: own, folder: input.folder ?? join(home, own) })); use(s); if (alone === true) s.setPilot(deciders(s)); else if (alone === 'keys' && how !== 'quick') s.setPilot('keys'); if (how === 'plan') say(s, input.question, null); else { propose(s, how, known, readSettings().usual, review); pilot.allow(s); } return s.view();
     },
     async openProject() { const r = await dialog.showOpenDialog(window()!, { properties: ['openDirectory'], buttonLabel: 'Open project' }); return r.filePaths[0] ? use(projects.load(resolve(r.filePaths[0]))) : null; },
     async all() { views.clear(); await openRest(); return cards(); },
@@ -183,21 +214,33 @@ export function answer(window: () => BrowserWindow | undefined) {
     async bringIn(folder, step) { projects.link(need(), folder, step); projects.settle(); },
     async renew(id, n) { const s = need(); projects.renew(s, id, n); projects.settle(); },
     async keepLinked(id) { const s = need(); projects.keep(s, id); projects.settle(); },
+    async retryPanelist(id, attempt, index) { void runner.retryPanelist(need(), id, attempt, index); },
+    async markRevision(id, attempt, index, decision) { need().markRevision(id, attempt, index, decision); },
+    async startRound(panel, document, version, follow) { runner.startRound(need(), panel, document, version, follow); },
     async go(ids) { runner.go(need(), ids ?? undefined); },
     async stop(id) { runner.stop(need(), id); },
     async approve(id, sha, reason, keep) { const s = need(); s.approve(id, sha, reason, keep ?? undefined); if (s.step(id).finds) void keepCopies(s, id).catch((e) => console.error(e)); },
     async copies(id) { await keepCopies(need(), id); },
     async group() { need().group(); },
     async visit(id, which, key) { const { url } = need().found(id, which, key); if (!/^https?:\/\/[^\s]+$/.test(url)) throw new Plain('This source has no web address.'); if (me.away) return url; await shell.openExternal(url); },
-    async paper(id, key) {
+    async addSource(id, which, what) { const s = need(); await addSource(s, id, which, what); if (which !== 'draft') void keepCopies(s, id).catch((e) => console.error(e)); },
+    async completeList(id, which) { await completeList(need(), id, which); },
+    async repick(id, version, pick, added) { need().repick(id, version, pick, added); },
+    async correctSource(id, version, key, details) { need().correctSource(id, version, key, details); },
+    async paper(id, key, readers = [], version) {
       const s = need(), f = s.found(id, s.versions(id).length, key), late = AbortSignal.timeout(75_000);
-      s.addPaper(f, s.copyOf(f) ?? await fullText(f, late).catch((e) => { throw e instanceof Plain ? e : new Plain('It took too long. Open the page to get it yourself, then add it with the plus button.'); }));
+      const source = s.current(id);
+      const copy = s.copyOf(f) ?? await fullText(f, late).catch((e) => { throw e instanceof Plain ? e : new Plain('It took too long. Open the page to get it yourself, then add it with the plus button.'); });
+      if (need() !== s || source !== s.current(id) || (version !== undefined && source?.n !== version)) throw new Plain('The source list changed. Open the current list and try again.');
+      s.addPaper(f, copy, readers);
     },
     async discard(id, why) { need().discard(id, why); },
     async untell(id, words) { need().untell(id, words); },
-    async revise(id, wish, target) { runner.revise(need(), id, wish, target); },
-    async saveDeck(id, deckJson) { const s = need(); s.saveDeck(id, deckJson); projects.settle(); },
-    async exportFiles(id, which) {
+    async stillFits(id) { need().stillFits(id); },
+    async align(id, wish, ids) { runner.align(need(), id, wish, ids); },
+    async revise(id, wish, target, carry, standing) { runner.revise(need(), id, wish, target, carry, standing); },
+    async saveDeck(id, deckJson, expected) { const s = need(); s.saveDeck(id, deckJson, expected); projects.settle(); },
+    async exportFiles(id, which, firstReference) {
       const s = need(), step = s.step(id);
       const defaultName = `${dash(step.name)}-${which === 'draft' ? 'draft' : `v${which}`}-files.zip`;
       let dest = process.env.TRELLIS_EXPORT_ZIP;
@@ -211,7 +254,7 @@ export function answer(window: () => BrowserWindow | undefined) {
         if (picked.canceled || !picked.filePath) return { canceled: true, included: [], missing: [], unsupported: [] };
         dest = picked.filePath.endsWith('.zip') ? picked.filePath : `${picked.filePath}.zip`;
       }
-      const summary = exportStepZip(s, id, which, dest);
+      const summary = exportStepZip(s, id, which, dest, firstReference);
       if (!process.env.TRELLIS_EXPORT_ZIP) shell.showItemInFolder(dest);
       return summary;
     },
@@ -226,6 +269,7 @@ export function answer(window: () => BrowserWindow | undefined) {
       const name = `${dash(basename(s.folder))}-to-run`; let dir = join(to, name); for (let i = 2; existsSync(dir); i++) dir = join(to, `${name}-${i}`);
       mkdirSync(dir); for (const [f, data] of Object.entries(files)) writeFileSync(join(dir, f), data); if (!process.env.TRELLIS_PICK_KIT) shell.showItemInFolder(join(dir, 'How-to-run-it.txt'));
     },
+    async finishVoting(id, attempt) { runner.finishVoting(need(), id, attempt); },
     async enough(id) { runner.enough(need(), id); },
     async moreTime(id) { runner.moreTime(need(), id); },
     async tried(id, which) { return need().tried(id, which); },
@@ -235,14 +279,21 @@ export function answer(window: () => BrowserWindow | undefined) {
     async correct(id) { runner.correct(need(), id); },
     async recheck(id) { void runner.start(need(), id, true); },
     async retryReview(id, which) { void runner.retryReview(need(), id, which); },
-    async changeIn(folder, changes, coord) {
+    async changeIn(folder, changes, coord, unstartedOnly) {
       const s = projects.load(listed(folder));
+      if (unstartedOnly && changes.some((c) => c.do !== 'change' || s.state(c.id) !== 'waiting' || s.current(c.id) || s.project.attempts[c.id] || s.step(c.id).lock)) throw new Plain('Choose only unstarted, unlocked steps.');
       if (changes.length) s.change(changes);
       if (coord) { if (!leads(coord.provider)) throw new Plain('Gemini cannot be the coordinator, because Google’s terms do not allow it.'); s.setCoordinator(coord); }
     },
     async unlock(id, why) { need().unlock(id, why); },
-    async addFiles(from) { const s = need(), files = await chosen(from); if (files.length) s.addFiles(files); },
-    async change(changes) { need().change(changes); },
+    async addFiles(from) {
+      const s = need();
+      if (from !== undefined && (!Array.isArray(from) || !from.every((f) => me.allowed.has(f)))) throw new Plain('Choose the files again.');
+      const files = !me.away && from ? from : await chosen(from);
+      return files.length ? s.addFiles(files) : [];
+    },
+    async addPage(url) { const s = need(), { name, data } = await fetchWhole(url, AbortSignal.timeout(60_000)), dir = mkdtempSync(join(tmpdir(), 'trellis-page-')); try { writeFileSync(join(dir, name), data); return s.addFiles([join(dir, name)]); } finally { rmSync(dir, { recursive: true, force: true }); } },
+    async change(changes) { need().edit(changes); },
     async returnStep(id) { need().returnStep(id); },
     async say(text, about) { const s = need(); if (!text.trim()) throw new Plain('Write a message first.'); if (s.thinking) throw new Plain('The coordinator is still answering. Wait for it, or stop it first.'); say(s, text, about); },
     async hush() { coordinator.hush(need()); },
@@ -250,7 +301,7 @@ export function answer(window: () => BrowserWindow | undefined) {
     async decide(message, answer) { const s = need(); s.decide(message, answer !== 'no'); if (answer === 'start') runner.go(s); },
     async coordinator(choice) { if (!leads(choice.provider)) throw new Plain('Gemini cannot be the coordinator, because Google’s terms do not allow it.'); need().setCoordinator(choice); },
     async pilot(on) {
-      const s = need(); if (!on) { pilot.halt(s); s.setPilot(null); return; }
+      const s = need(); if (on !== true) { pilot.halt(s); s.setPilot(on === 'keys' ? on : null); return; }
       s.setPilot(deciders(s)); if (!s.project.chat.some((m) => m.plan?.state === 'open')) try { runner.go(s); } catch (e) { if (!(e instanceof Plain)) throw e; s.flying = true; } // nothing to start, but perhaps something to decide
       pilot.allow(s);
     },
@@ -294,7 +345,12 @@ export function answer(window: () => BrowserWindow | undefined) {
       const key = sha(pdf); if (!slideCache.has(key)) { const imgs = await renderSlides(pdf, AbortSignal.timeout(45_000)); if (imgs.length) slideCache.set(key, imgs); return imgs; }
       return slideCache.get(key)!;
     },
-    async evidence(id, which) { return evidence(need(), id, which); },
+    async evidence(id, which) {
+      const s = need(), report = evidence(s, id, which);
+      const pdf = report && s.pages(id, which);
+      if (report && pdf) mapEvidencePages(report, (await seePages(pdf, 0, AbortSignal.timeout(12_000))).texts);
+      return report;
+    },
     async files(id, which) { return need().made(id, which); },
     async skills() { return library(); },
     async pinned(sha) { return need().skill(sha); },
@@ -321,6 +377,27 @@ export function answer(window: () => BrowserWindow | undefined) {
     async folders() { return { home: homeFolder(), projects: (readSettings().recent ?? []).map(({ folder, name }) => ({ folder, name, there: existsSync(folder) })) }; },
     async setHome() { const f = process.env.TRELLIS_PICK_HOME ?? (await dialog.showOpenDialog(window()!, { properties: ['openDirectory', 'createDirectory'], buttonLabel: 'Save new projects here' })).filePaths[0]; if (f) keep({ home: f }); },
     async openAt(folder) { return use(projects.load(listed(folder))); },
+    async renameProject(folder, name) {
+      const s = projects.load(listed(folder)), next = typeof name === 'string' ? name.trim() : '';
+      if (s.folder !== folder || protectedFolder(folder, realpathSync(folder))) throw new Plain('Trellis cannot rename this folder.');
+      const why = occupied(folder);
+      if (why) throw new Plain(why);
+      if (overview.thinking) throw new Plain('The coordinator is still answering. Wait for it, or stop it first.');
+      const settings = readSettings();
+      try {
+        projects.rename(s, next, (target) => {
+          if (target !== folder && settings.recent!.some((r) => r.folder === target)) throw new Plain('That folder name is already taken. Choose another name.');
+          const recent = settings.recent!.map((r) => r.folder === folder ? { id: s.project.id, folder: target, name: next } : r);
+          write(settingsFile(), JSON.stringify({ ...settings, recent, ...(settings.last === folder ? { last: target } : {}) }));
+        });
+      } catch (error) {
+        if (error instanceof Plain) throw error;
+        console.error(error);
+        throw new Plain('Trellis cannot rename this folder.');
+      }
+      try { overview.rename(folder, s.folder, next); } catch (error) { console.error(error); }
+      return s.folder;
+    },
     async showProject(folder) { shell.showItemInFolder(listed(folder)); },
     async leaving(folder) {
       listed(folder, true); const there = Store.has(folder); let others: string[] = [];
@@ -333,7 +410,7 @@ export function answer(window: () => BrowserWindow | undefined) {
         if (me.away) throw new Plain('A folder can be deleted only at the computer where Trellis runs.');
         // only a folder that holds a project, and never one that holds more than that by its place
         const at = Store.has(folder) ? realpathSync(folder) : ''; if (!at) throw new Plain('There is no Trellis project in this folder now, so it was left alone.');
-        if ([homedir(), homeFolder(), app.getPath('userData')].some((p) => { const x = existsSync(p) ? realpathSync(p) : p; return x === at || x.startsWith(`${at}/`); }) || readSettings().recent!.some((x) => x.folder !== folder && existsSync(x.folder) && realpathSync(x.folder).startsWith(`${at}/`))) throw new Plain('This folder also holds other projects or your own folders, so Trellis does not delete it. You can still remove the project from Trellis.');
+        if (protectedFolder(folder, at)) throw new Plain('This folder also holds other projects or your own folders, so Trellis does not delete it. You can still remove the project from Trellis.');
         try { await (process.env.TRELLIS_TRASH ? renameSync(at, join(process.env.TRELLIS_TRASH, basename(at))) : shell.trashItem(at)); } catch { throw new Plain('The folder could not be moved to the Trash, so nothing was changed.'); }
       }
       projects.at(folder)?.queue.clear(); projects.close(folder); const { last, recent = [] } = readSettings(); keep({ recent: recent.filter((r) => r.folder !== folder), ...(last === folder ? { last: undefined } : {}) });
@@ -346,7 +423,18 @@ export function answer(window: () => BrowserWindow | undefined) {
       w.setMinimumSize(...least); if (x < least[0] || y < least[1]) w.setSize(Math.max(x, least[0]), Math.max(y, least[1]));
     },
     async look() { return me.store?.view() ?? null; },
-    async show(id) { const s = need(); const file = id ? s.at(s.step(id)) : s.folder, pages = file.replace(/\.tex$/i, '.pdf'), path = existsSync(pages) ? pages : file; if (!existsSync(path)) throw new Plain('It is not in the folder yet.'); shell.showItemInFolder(path); },
+    async folderReview(id, n) { const s = need(); return s.folders.review(s, id, n).review; },
+    async saveFolderEdits(id, n, token) { await runner.saveFolderEdits(need(), id, n, token); },
+    async restoreFolder(id, n, token) { need().restoreFolder(id, n, token); },
+    async show(id, version) {
+      const s = need();
+      if (id && version !== undefined) {
+        const path = s.versionFolder(id, version);
+        const file = join(path, s.step(id).file);
+        shell.showItemInFolder(existsSync(file) ? file : path);
+        return;
+      }
+      const file = id ? s.at(s.step(id)) : s.folder, pages = file.replace(/\.tex$/i, '.pdf'), path = existsSync(pages) ? pages : file; if (!existsSync(path)) throw new Plain('It is not in the folder yet.'); shell.showItemInFolder(path); },
     async draft(words, now, using) {
       const s = need(); if (!words.trim()) throw new Plain('Say what the step should do first.');
       return draftStep(agents, s, known, readSettings().usual ?? {}, { words: words.trim().slice(0, 20_000), now, using }, AbortSignal.timeout(3 * 60_000)).catch((e) => { if (!(e instanceof Plain)) console.error(e); throw e instanceof Plain ? e : new Plain(e?.name === 'TimeoutError' ? 'It took too long to make the step. Try again.' : 'The step could not be made now. Try again.'); });

@@ -7,7 +7,7 @@ import type { Agents } from '../src/agents/agent.ts';
 import { checkQuotes, judgePrompt, readJudgments, type Judgment } from '../src/engine/checks.ts';
 import { Plain, Store } from '../src/engine/project.ts';
 import { Runner } from '../src/engine/run.ts';
-import { stale, verdict } from '../src/shared/plan.ts';
+import { stale, verdict, wentOn } from '../src/shared/plan.ts';
 import { codex, claude, make, step } from './make.ts';
 
 type Turn = (folder: string, prompt: string, signal: AbortSignal) => void | Promise<void>;
@@ -35,7 +35,7 @@ test('a passing draft waits for the person', async () => {
 test('a false quote is caught by code and corrected on the second try', async () => {
   const t = setup([writes('"Attendance rose by 18 points." [data.csv]'), writes('"Attendance rose by 1.8 points." [data.csv]')]);
   await t.runner.start(t.store, 'report');
-  assert.match(t.prompts[2]!, /did not pass:\n- Every quote matches its source: These words are not in data\.csv\. The words in question: "Attendance rose by 18 points\."/);
+  assert.equal(t.prompts.length, 3); assert.match(t.prompts[1]!, /did not pass:\n- Every quote matches its source: These words are not in data\.csv\. The words in question: "Attendance rose by 18 points\."/);
   assert.ok(t.done().results.every((r) => r.pass)); assert.equal(t.done().tryNo, 2);
 });
 
@@ -58,6 +58,11 @@ test('stopping and running out of time', async () => {
   const wait = (_f: string, _p: string, s: AbortSignal) => new Promise<void>((_r, no) => s.addEventListener('abort', () => no(s.reason)));
   const t = setup([wait]), end = t.runner.start(t.store, 'report'); assert.equal(t.store.state('report'), 'working');
   t.runner.stop(t.store, 'report'); await end; assert.equal(t.store.state('report'), 'stopped'); assert.equal(t.done().note, 'You stopped this.'); assert.ok(!t.runner.busy);
+  assert.ok(!t.store.project.events.some((e) => e.what.includes('returned a response')));
+  const retry = t.runner.start(t.store, 'report');
+  assert.equal(t.store.project.tries?.report?.at(-1)?.why, 'stopped');
+  assert.equal(t.store.project.tries?.report?.at(-1)?.sha, undefined);
+  t.runner.stop(t.store, 'report'); await retry;
   const l = setup([wait], undefined, 1, 5); l.store.step('report').minutes = 0.002; const hold = setTimeout(() => {}, 5000); await l.runner.start(l.store, 'report'); clearTimeout(hold); assert.match(l.done().note, /past the limit/);
 });
 
@@ -128,9 +133,57 @@ test('what you started goes on from step to step, and stops where you decide', a
   assert.throws(() => t.runner.go(s, ['report']), /uses Method, which is not finished/);
 });
 
+test('stopping a rerun restores downstream approvals without launching the queued replacements', async () => {
+  const t = setup([any, any, hangs]), s = t.store;
+  s.change([{ do: 'add', id: 'next', set: step({ name: 'Next', needs: ['report'] }) }]);
+  for (const id of ['report', 'next']) {
+    await t.runner.start(s, id);
+    s.approve(id, s.project.attempts[id]!.sha!);
+  }
+  const versions = structuredClone(s.project.versions);
+  t.runner.go(s, ['report', 'next']);
+  assert.deepEqual(s.view().queued, ['next']);
+  t.runner.stop(s, 'report');
+  await settled(t.runner);
+  assert.deepEqual(s.view().queued, []);
+  for (const saved of [s, Store.open(s.folder)]) {
+    assert.equal(saved.state('report'), 'accepted');
+    assert.equal(saved.state('next'), 'accepted');
+    assert.equal(saved.project.attempts.report?.state, 'stopped');
+    assert.equal(saved.project.attempts.next, undefined);
+    assert.deepEqual(saved.project.versions, versions);
+    assert.throws(() => t.runner.go(saved), /nothing to start/);
+  }
+});
+
 test('a step set to go on by itself waits after all when a check fails', async () => {
   const t = setup([any], () => [{ id: 'check-1', pass: false, reason: 'no', quote: '' }], 1); t.store.change([{ do: 'change', id: 'report', set: { auto: true } }]);
   t.runner.go(t.store); await settled(t.runner); assert.equal(t.store.state('report'), 'needs-you');
+});
+
+test('asked only at key decisions, a clean step goes on, and the next pause says what nobody but programs read', async () => {
+  const chain = (t: ReturnType<typeof setup>) => { t.store.change([{ do: 'change', id: 'report', set: { checker: null } }, { do: 'add', id: 'm', set: step({ name: 'Method', needs: ['report'] }) }, { do: 'add', id: 'b', set: step({ name: 'Budget justification', needs: ['method'] }) }, { do: 'add', id: 'e', set: step({ name: 'End', needs: ['budget-justification'] }) }]); return t.store; };
+  const t = setup([any]), s = chain(t); s.setPilot('keys'); t.runner.go(s); await settled(t.runner);
+  assert.deepEqual(['report', 'method', 'budget-justification', 'end'].map((x) => s.state(x)), ['accepted', 'accepted', 'needs-you', 'waiting']);
+  assert.deepEqual(wentOn(s.project).map((x) => [x.name, x.read]), [['Report', false], ['Method', true]]);
+  s.approve('budget-justification', s.project.attempts['budget-justification']!.sha!); assert.deepEqual(wentOn(s.project), []);
+  t.runner.advance(s); await settled(t.runner); assert.equal(s.state('end'), 'needs-you', 'nothing is made from it');
+  await t.runner.revise(s, 'report', 'Shorter.'); await settled(t.runner); assert.equal(s.state('report'), 'needs-you', 'you see a change that you asked for');
+  s.setPilot(null); assert.equal(s.project.keys, undefined);
+  const flagged = setup([writes('Attendance rose by 73.9%.')]), f = chain(flagged); f.setPilot('keys'); flagged.runner.go(f); await settled(flagged.runner); assert.equal(f.state('report'), 'needs-you');
+  const bad = setup([any], () => [{ id: 'check-1', pass: false, reason: 'no', quote: '' }], 1), b = chain(bad); b.setPilot('keys'); bad.runner.go(b); await settled(bad.runner); assert.deepEqual(['report', 'method'].map((x) => b.state(x)), ['accepted', 'needs-you']);
+});
+
+test('when only an input changed, the approved text is brought up to date instead of being written again', async () => {
+  const seen: string[] = [], t = setup([(f, p) => { const at = join(f, 'Report.md'), was = existsSync(at) ? readFileSync(at, 'utf8') : ''; seen.push(was); prompts.push(p); writeFileSync(at, was ? was.replace('1.8', '1.9') : 'Attendance rose by 1.8 points.\n\nTen schools moved.'); }]), prompts: string[] = [], s = t.store, csv = s.project.steps[1]!.id;
+  s.change([{ do: 'change', id: 'report', set: { needs: ['question', csv] } }]);
+  await t.runner.start(s, 'report'); s.approve('report', t.done().sha!);
+  s.rewrite('question', 'Did attendance change in large schools?'); await t.runner.start(s, 'report');
+  assert.deepEqual(t.done().updates, ['question']); assert.equal(seen[1], 'Attendance rose by 1.8 points.\n\nTen schools moved.');
+  assert.match(prompts[1]!, /Question\.md has a new version[\s\S]*\+ Did attendance change in large schools\?[\s\S]*keep all other sentences word for word/);
+  assert.match(t.prompts.at(-1)!, /Whatever still follows the old input is wrong[\s\S]*THE VERSION BEFORE IT/);
+  await t.runner.start(s, 'report'); assert.equal(t.done().updates, undefined, 'done again with the draft there, it is written anew'); assert.equal(seen[2], '');
+  s.discard('report'); s.change([{ do: 'change', id: 'report', set: { goal: 'Answer in one line.' } }]); await t.runner.start(s, 'report'); assert.equal(t.done().updates, undefined, 'other instructions need another text'); assert.equal(seen[3], '');
 });
 
 test('stopping everything also forgets what had not begun', async () => {
@@ -144,11 +197,11 @@ test('Codex can do a step from text alone, and then Claude checks it', async () 
   assert.match(t.prompts[0]!, /Ten schools moved/); assert.doesNotMatch(t.prompts[0]!, /current folder/); assert.match(t.prompts[2]!, /YOUR PREVIOUS VERSION[\s\S]*By Codex/);
 });
 
-test('asking for a change starts from the text that was there, stays with the step, and is checked', async () => {
+test('a standing request starts from the original text, stays with the step, and is checked', async () => {
   const seen: string[] = [], t = setup([writes('It rose.'), (f) => { seen.push(readFileSync(join(f, 'Report.md'), 'utf8')); writes('It rose, in one district.')(f); }, writes('A third text.')], (p) => [...p.matchAll(/^(check-\d+): /gm)].map((m) => ({ id: m[1]!, pass: true, reason: 'ok', quote: '' })));
   assert.throws(() => t.runner.revise(t.store, 'report', 'Shorter'), /nothing to change yet/);
   await t.runner.start(t.store, 'report'); assert.throws(() => t.runner.revise(t.store, 'report', '  '), /Say what/);
-  t.runner.revise(t.store, 'report', 'Say that it is one district'); while (t.runner.busy) await new Promise((r) => setTimeout(r, 5));
+  t.runner.revise(t.store, 'report', 'Say that it is one district', undefined, undefined, true); while (t.runner.busy) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(seen, ['It rose.']); assert.match(t.prompts[2]!, /The person asked for a change: Say that it is one district/); assert.match(t.prompts[3]!, /What was asked for was done: Say that it is one district/);
   assert.equal(t.done().results.at(-1)!.check, 'What was asked for was done: Say that it is one district');
   t.store.approve('report', t.done().sha!); assert.deepEqual(t.store.current('report')?.wishes, ['Say that it is one district']); assert.equal(t.store.state('report'), 'accepted');
@@ -164,8 +217,8 @@ test('asking for a change starts from the text that was there, stays with the st
 test('what the author and the checker say to each other stays out of the document', async () => {
   const LIMIT = 'The files do not say how the two schools without records were treated, so nobody can tell whether the average is right.', leak = `It rose, in one district. ${LIMIT}`;
   const t = setup([writes('It rose everywhere.'), writes(leak), (f) => { writes('It rose, in one district.')(f); writeFileSync(join(f, 'remarks-to-the-person.txt'), 'Two schools have no records. I could not find out why.'); }], (p, n) => [...p.matchAll(/^(check-\d+): /gm)].map((m) => ({ id: m[1]!, pass: n > 0, reason: LIMIT, quote: '' })), 3);
-  await t.runner.start(t.store, 'report'); const a = t.done(); assert.equal(a.tryNo, 3, 'the leak is sent back'); assert.match(t.prompts[4]!, /No notes from the review are in the text: This speaks about the review/); assert.equal(t.store.draft('report'), 'It rose, in one district.'); assert.equal(a.remarks, 'Two schools have no records. I could not find out why.');
-  assert.match(t.prompts[2]!, /never mention either in the document/); assert.doesNotMatch(t.prompts[2]!, /say so in the document/); assert.match(t.prompts[3]!, /THE VERSION BEFORE IT, only to compare: Report\.md[\s\S]*It rose everywhere\./);
+  await t.runner.start(t.store, 'report'); const a = t.done(); assert.equal(a.tryNo, 3, 'the leak is sent back'); assert.match(t.prompts[3]!, /No notes from the review are in the text: This speaks about the review/); assert.equal(t.store.draft('report'), 'It rose, in one district.'); assert.equal(a.remarks, 'Two schools have no records. I could not find out why.');
+  assert.match(t.prompts[2]!, /never mention either in the document/); assert.doesNotMatch(t.prompts[2]!, /say so in the document/); assert.match(t.prompts[4]!, /THE VERSION BEFORE IT, only to compare: Report\.md[\s\S]*It rose everywhere\./);
   t.store.approve('report', a.sha!); assert.equal(t.store.current('report')!.remarks, a.remarks); assert.equal(Store.open(t.store.folder).current('report')!.remarks, a.remarks); assert.doesNotMatch(readFileSync(join(t.store.folder, 'steps/Report.md'), 'utf8'), /records/);
   assert.equal(t.store.current('report')!.results.find((r) => /No notes/.test(r.check))?.pass, true);
 });
@@ -214,4 +267,60 @@ test('an automatic plan runs once per chosen feedback version and the checker se
   assert.deepEqual(s.view().queued, []);
   assert.equal(s.state('report'), 'accepted');
   assert.equal(s.state('review'), 'accepted');
+});
+
+test('activity persists step calls, automatic retries, and incomplete token coverage', async () => {
+  const t = setup([writes('"Wrong." [data.csv]'), writes('Corrected.')]);
+  await t.runner.start(t.store, 'report');
+  const log = Store.open(t.store.folder).project.events;
+  const { usageSummary, reportedTokens } = await import('../src/shared/usage.ts');
+  const stats = usageSummary(log);
+  assert.equal(stats.calls, 3, 'two writes and only one review');
+  assert.equal(stats.retries, 1);
+  assert.equal(stats.totals.get(claude.name)?.timed, 2);
+  assert.equal(stats.totals.get(codex.name)?.reported, 0);
+  assert.equal(reportedTokens({ input_tokens: 100, cached_input_tokens: 50, output_tokens: 10 }), 110);
+  assert.equal(reportedTokens({ input_tokens: 10, cache_read_input_tokens: 50, cache_creation_input_tokens: 5, output_tokens: 5 }), 70);
+  assert.equal(reportedTokens({ total_tokens: 90, completion_tokens: 10 }), 90);
+  assert.equal(reportedTokens({ input_tokens: 10 }), undefined);
+});
+
+test('a standalone draft checks arithmetic even without a program input or a second model', async () => {
+  const t = setup([writes('Time was 1 second + 200 ms = 201 ms.')], undefined, 1);
+  t.store.change([{ do: 'change', id: 'report', set: { checker: null } }]);
+  await t.runner.start(t.store, 'report');
+  const result = t.done().results.find((r) => r.check === 'Displayed arithmetic');
+  assert.equal(result?.pass, false);
+  assert.equal(result?.quote, '1 second + 200 ms = 201 ms');
+  assert.throws(() => t.store.approve('report', t.done().sha!), /Say why/);
+});
+
+test('an otherwise passing automated step waits for unresolved evidence', async () => {
+  const t = setup([writes('Attendance rose by 73.9%.')]);
+  t.store.change([{ do: 'change', id: 'report', set: { auto: true } }]);
+  await t.runner.start(t.store, 'report');
+  assert.ok(t.done().results.every((r) => r.pass));
+  assert.equal(t.store.state('report'), 'needs-you');
+  assert.equal(t.store.view().draftFlags?.report?.numbers, 1);
+  assert.equal(t.store.versions('report').length, 0);
+});
+
+test('review keeps the complete current document, old wording and sources without duplicating unchanged sections', () => {
+  const intro = 'Unchanged opening\n' + 'A paragraph of context.\n'.repeat(250);
+  const end = '\n' + 'More context for the reviewer.\n'.repeat(250) + 'Unchanged conclusion';
+  const before = intro + 'Earlier finding' + end;
+  const text = intro + 'New finding' + end;
+  const prompt = judgePrompt('Review', ['Accurate'], { file: 'Draft.md', text }, [{ file: 'Notes.md', text: 'All supporting notes.' }], '', { before, pages: 0, old: 0 });
+  assert.ok(prompt.includes(text) && prompt.includes('Earlier finding') && prompt.includes('All supporting notes.'));
+  assert.equal(prompt.split('Unchanged opening').length, 2);
+  assert.equal(prompt.split('Unchanged conclusion').length, 2);
+  assert.ok(prompt.length < text.length * 1.25);
+});
+
+test('the last available draft still gets a review when the program finds a bad quote', async () => {
+  const t = setup([writes('"Wrong." [data.csv]')]);
+  await t.runner.start(t.store, 'report');
+  assert.equal(t.prompts.length, 3);
+  assert.ok(t.done().results.some((r) => !r.pass && r.by === 'program'));
+  assert.ok(t.done().results.some((r) => r.by === 'codex'));
 });

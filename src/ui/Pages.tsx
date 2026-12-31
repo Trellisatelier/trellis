@@ -1,7 +1,7 @@
 // Each kind of work has a page of its own. Which one a step gets follows from what it does, so it is the same in every plan.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { opened, readCode, readResults, readStages, RESULTS } from '../shared/code.ts';
-import { COVERED, DESCRIBED, heading, modelsOf, near, RECOMPUTED, STAGED, verdict } from '../shared/plan.ts';
+import { COVERED, DESCRIBED, heading, modelsOf, near, RECOMPUTED, rounds, STAGED, verdict } from '../shared/plan.ts';
 import { parse } from '../shared/sources.ts';
 import { isTex, type Job, type RegionBox, type Result, type RevisionTarget, type Section, type Step, type There } from '../shared/types.ts';
 import { describeRegion } from '../shared/revision.ts';
@@ -26,12 +26,12 @@ export const PAGES: Record<Kind, { tab: string; main: Part[]; side: Part[] }> = 
   plan: { tab: 'Plan', main: [['cards', 'The plan, part by part', 'For example the question, the data, the method, the main measure, and what would speak against the idea.']], side: [['lock', 'Locked once you approve', 'Results that come later cannot change the plan. Only you can unlock it, and the reason is kept.']] },
   program: { tab: 'Program', main: [['lines', 'How it works', 'Stage by stage, in plain words, with the part of the plan that each one carries out. {checker} compares the words with the code. Nothing runs until you approve it.'], ['list', 'What comes out', 'Every number and figure, with its meaning.']], side: [['code', 'The program', 'Written by {worker}. You can open the code of each stage, or read all of it.'], ['list', 'Where it runs', 'In Trellis on this Mac, or on your own hardware, and what has to be installed there.']] },
   running: { tab: 'Run', main: [['chart', 'Figures', 'Drawn by the approved program. It is run exactly as it is.'], ['lines', 'The report', 'Written from the results only. A program compares every number in it.']], side: [['table', 'Numbers', 'If the program runs here, {checker} writes one of its own and both must agree. If it needs your own hardware, you run it there and bring the results back.']] },
-  coding: { tab: 'Code', main: [['code', 'The program', 'Written by {worker}. {checker} writes a second one without seeing it, and you can read both.'], ['lines', 'What it printed', 'Remarks about the data, as the program ran.']], side: [['table', 'Numbers, calculated twice', 'Each number from both programs, side by side. A difference is marked.'], ['chart', 'Figures', 'Drawn by the program.']] },
+  coding: { tab: 'Results', main: [['code', 'The program', 'Written by {worker}. {checker} writes a second one without seeing it, and you can read both.'], ['lines', 'What it printed', 'Remarks about the data, as the program ran.']], side: [['table', 'Numbers, calculated twice', 'Each number from both programs, side by side. A difference is marked.'], ['chart', 'Figures', 'Drawn by the program.']] },
   results: { tab: 'Results', main: [['lines', 'The findings', 'Beside each paragraph you see which calculation it rests on.']], side: [['table', 'Numbers it can use', 'All numbers of the program. Those in the text are marked.'], ['chart', 'Figures', 'The figures of the program.']] },
   choice: { tab: 'Options', main: [['cards', 'Two to four options', 'Each with what speaks for it and its risk. You choose one with a click.']], side: [['lines', 'What the agents would choose', '{worker} and {checker} each say what they would choose, without seeing the other’s answer first.']] },
   ideas: { tab: 'Ideas', main: [['cards', 'Three ideas from each model', '{models} do not see each other’s ideas. Each idea says what it would add and what could go wrong. You choose one with a click.']], side: [['lines', 'What they would choose', 'Each then names the best one, without being told who proposed it.']] },
   reviews: { tab: 'Reviews', main: [['cards', 'One review from each model', '{models} review the same files, and none sees what the others say. Each says what is good, what must be fixed and how, and what it recommends.']], side: [['list', 'Reviewers', 'All reviews are kept, under the name of their model.']] },
-  paper: { tab: 'Paper', main: [['page', 'The finished pages', 'You can switch to the evidence for each paragraph, and to the LaTeX.']], side: [['list', 'Contents', 'A click leads to the part and what it rests on.'], ['list', 'References', 'A program looks each one up in your files.']] },
+  paper: { tab: 'Paper', main: [['page', 'The finished pages', 'You can switch to the evidence for each paragraph.']], side: [['list', 'Contents', 'Jump to a section in the current view.'], ['list', 'References', 'A program looks each one up in your files.']] },
   slides: { tab: 'Slides', main: [['slide', 'One slide at a time', 'Go through them with the arrow keys.']], side: [['list', 'All slides', 'The titles in order, so you can see the thread of the talk.']] },
   text: { tab: 'Document', main: [['lines', 'The text', 'Beside each paragraph you see what it rests on.']], side: [] },
   given: { tab: 'Document', main: [['page', 'What you provide', 'A file, or something you write here.']], side: [] },
@@ -58,11 +58,19 @@ export const Sketch = ({ d }: { d: Draw }) => <svg className="sketch" viewBox="0
 
 const AS: Record<Section['show'], Draw> = { text: 'lines', list: 'list', table: 'table', cards: 'cards', timeline: 'timeline' };
 /** The page of a step that has made nothing yet: what it will do, and how the page will look. */
-export function Blank({ s, kind, steps, head, says, onOpen, onAdd }: { s: Step; kind: Kind; steps: Step[]; head: string; says: string; /** Missing while the step is not in the plan. */ onOpen?: (id: string) => void; /** Adds a file that this step can open. */ onAdd?: () => void }) {
+function Instructions({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  if (text.length <= 400) return <p className="todo">{text}</p>;
+  const chunks = text.match(/[\s\S]{1,380}(?:\s+|$)|[\s\S]{380}/g) ?? [text];
+  return <div className="todo"><p style={{ whiteSpace: 'pre-wrap' }}>{expanded ? chunks.map((part, i) => <span key={i}>{part}</span>) : chunks[0]!.trimEnd() + '…'}</p>
+    <button className="lk" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Collapse instructions' : 'Show full instructions'}</button></div>;
+}
+
+export function Blank({ s, kind, steps, head, says, limits, onOpen, onAdd }: { /** Pages that its files allow for each part. */ limits?: string | undefined; s: Step; kind: Kind; steps: Step[]; head: string; says: string; /** Missing while the step is not in the plan. */ onOpen?: (id: string) => void; /** Adds a file that this step can open. */ onAdd?: () => void }) {
   const fill = (t: string) => t.replaceAll('{models}', list(modelsOf(s).map((c) => c.name))).replaceAll('{worker}', s.worker?.name ?? 'One agent').replaceAll('{checker}', s.checker?.name ?? 'Another'), own = (beside: boolean) => s.page!.filter((p) => p.beside === beside).map((p): Part => [AS[p.show], p.title, p.what]), { main, side } = s.page ? { main: own(false), side: own(true) } : (!s.checker && ALONE[kind]) || PAGES[kind];
   const pane = ([d, title, what]: Part) => <section key={title} className="pane"><h3>{title}</h3><p className="g">{fill(what)}</p><Sketch d={d} /></section>;
-  return <div className="blank">{head && <h2>{head}</h2>}<p className="todo">{says}</p>
-    <div className="row"><span className="g">It can open</span>{steps.filter((x) => s.needs.includes(x.id)).map((x) => (onOpen ? <button key={x.id} className="chip" onClick={() => onOpen(x.id)}><i className="dot" style={{ background: colorOf(x) }} />{x.name}</button> : <span key={x.id} className="chip"><i className="dot" style={{ background: colorOf(x) }} />{x.name}</span>))}{onAdd && <button className="b sm" onClick={onAdd}>Add a file</button>}</div>
+  return <div className="blank">{head && <h2>{head}</h2>}<Instructions text={says} key={says} />{limits && <p className="g">Page limits from {limits}</p>}
+    {onAdd && <div className="row"><span className="g">Inputs</span>{steps.filter((x) => s.needs.includes(x.id)).map((x) => (onOpen ? <button key={x.id} className="chip" onClick={() => onOpen(x.id)}><i className="dot" style={{ background: colorOf(x) }} />{x.name}</button> : <span key={x.id} className="chip"><i className="dot" style={{ background: colorOf(x) }} />{x.name}</span>))}<button className="b sm" title="Select one or more files for this step" onClick={onAdd}>Add a file</button></div>}
     <h2>How this page will look</h2><div className={side.length && main.length ? 'desk' : 'alone'}><div>{main.map(pane)}</div>{side.length > 0 && <aside>{side.map(pane)}</aside>}</div></div>;
 }
 
@@ -146,7 +154,7 @@ export function Coding({ id, which, sha, s, by, results }: { /** Who wrote the p
       {!other && printed && <section className="pane"><h3>What it printed</h3><pre className="printed">{printed.trim()}</pre></section>}
       {first?.on && <p>It ran on your own hardware: {first.on}.</p>}<p className="g">{runNote}</p></div>
     <aside>{first && <section className="pane"><h3>Numbers</h3>{agree && <p className={agree.pass ? 'g' : 'err'}>{verdict(agree) === 'passed' ? 'Both programs agree.' : agree.reason}</p>}
-      <table className="nums"><thead><tr><th>Name</th><th className="n">First</th>{second && <th className="n">Second</th>}</tr></thead><tbody>{first.values.map((v) => { const w = theirs(v.name), ok = w !== undefined && near(v.value, w); return <tr key={v.name} className={second && !ok ? 'off' : ''}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="n">{short(v.value)}</td>{second && <td className="n">{w === undefined ? 'missing' : short(w)}{!ok && <small>differs</small>}</td>}</tr>; })}</tbody></table>
+      <table className="nums"><thead><tr><th>Name</th><th className="n">First</th>{second && <th className="n">Second</th>}</tr></thead><tbody>{first.values.map((v) => { const w = theirs(v.name), ok = w !== undefined && (near(v.value, w) || (!!agree?.pass && rounds(v.value, w))); return <tr key={v.name} className={second && !ok ? 'off' : ''}><td>{v.name.replaceAll('_', ' ')}<small>{v.meaning}</small></td><td className="n">{short(v.value)}</td>{second && <td className="n">{w === undefined ? 'missing' : short(w)}{!ok && <small>differs</small>}</td>}</tr>; })}</tbody></table>
       {first.rules && <p className="g">{first.rules}</p>}</section>}<Figures made={first} urls={figures} /></aside></div>;
 }
 
@@ -170,6 +178,12 @@ export const partsOf = (text: string) => { const out: { title: string; text: str
 function Laid({ text, page }: { text: string; page: Section[] }) {
   const [top = '', ...rest] = text.split(/^##(?=\s)/m), parts = rest.map((p) => { const i = p.search(/\n|$/), title = p.slice(0, i).replace(/[#*_`]/g, '').trim(); return { title, text: p.slice(i + 1), as: page.find((x) => heading(x.title) === heading(title)) }; });
   const one = (p: (typeof parts)[number], i: number) => { const [lead = '', ...cards] = p.as?.show === 'cards' ? p.text.split(/^###(?=\s)/m) : [p.text]; return <section key={i} className={`pane as-${p.as?.show ?? 'text'}`}><h3>{p.title}</h3>{lead.trim() && <Words text={lead} />}{cards.length > 0 && <div className="cds">{cards.map((c, j) => <Words key={j} text={`###${c}`} />)}</div>}</section>; };
+  // Long tables need the width of the sheet. Keep all sections in reading
+  // order so the shorter ones can share the space between full-width tables.
+  const wide = (p: (typeof parts)[number]) => /^\s*\|?(?:[ \t]*:?-+:?[ \t]*\|){2,}[ \t]*:?-+:?[ \t]*\|?[ \t]*$/m.test(p.text)
+    || (p.as?.show === 'cards' && /^\s*\|.+\|/m.test(p.text));
+  if (parts.some(wide))
+    return <>{top.trim() && <Words text={top} />}<div className="parts laid">{parts.map(one)}</div></>;
   const side = parts.filter((p) => p.as?.beside), main = parts.filter((p) => !p.as?.beside);
   return <>{top.trim() && <Words text={top} />}<div className={side.length && main.length ? 'desk' : 'alone'}><div>{main.map(one)}</div>{side.length > 0 && <aside>{side.map(one)}</aside>}</div></>;
 }
@@ -177,10 +191,24 @@ export const Plan = ({ text, says, page }: { text: string; /** Empty if it is no
 
 const plainTex = (t: string) => t.replace(/\\(?:emph|text\w*)\{([^{}]*)\}/g, '$1').replace(/\\([%&$#_])/g, '$1').replace(/\\[a-zA-Z]+\*?|[{}~]/g, ' ').replace(/\s+/g, ' ').trim();
 /** What stands beside a paper: its parts, and the works it cites. */
-export function Contents({ tex, says, onPart }: { tex: string; says: string; onPart: (title: string) => void }) {
-  const body = tex.replace(/(?<!\\)%.*$/gm, ''), heads = [...body.matchAll(/\\(sub)*section\*?\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => ({ sub: !!m[1], title: plainTex(m[2]!) })), refs = [...body.matchAll(/\\bibitem\s*(?:\[[^\]]*\])?\s*\{([^}]+)\}([\s\S]*?)(?=\\bibitem|\\end\{thebibliography\}|$)/g)].map((m) => ({ key: m[1]!, says: plainTex(m[2]!), times: [...body.matchAll(/\\\w*cite\w*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)].filter((c) => c[1]!.split(',').some((k) => k.trim() === m[1]!.trim())).length }));
-  return <aside><section className="pane"><h3>Contents</h3>{says && <p className="g">{says}</p>}<ol className="heads">{heads.map((h, i) => <li key={i} className={h.sub ? 'sub' : ''}><button className="lk" onClick={() => onPart(h.title)}>{h.title}</button></li>)}</ol></section>
-    {refs.length > 0 && <section className="pane"><h3>References</h3><ul className="cites">{refs.map((r) => <li key={r.key} className={r.times ? '' : 'un'}>{r.says}<small>{r.times ? `Cited ${r.times === 1 ? 'once' : `${r.times} times`}` : 'Listed, but not cited'}</small></li>)}</ul></section>}</aside>;
+export function Contents({ tex, says, onPart }: { tex: string; says: string; onPart: (title: string, occurrence: number) => void }) {
+  // Percent-escapes in a URL are part of the reference, not a TeX comment.
+  const body = tex.replace(/\\url\{[^{}]*\}|(?<!\\)%.*$/gm, (m) => m.startsWith('%') ? '' : m);
+  const heads = [...body.matchAll(/\\(?:(sub)*section|chapter)\*?(?:\[[^\]]*\])?\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => ({ sub: !!m[1], title: plainTex(m[2]!) }));
+  const counts = new Map<string, number>();
+  for (const cite of body.matchAll(/\\\w*cite\w*\*?(?:\[[^\]]*\])*\{([^}]+)\}/g)) {
+    for (const key of new Set(cite[1]!.split(',').map((k) => k.trim()))) counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const refs = [...body.matchAll(/\\bibitem\s*(?:\[(?:[^\][]|\{[^}]*\})*\])?\s*\{([^}]+)\}([\s\S]*?)(?=\\bibitem|\\end\{thebibliography\}|$)/g)].map((m) => ({
+    says: m[2]!.split(/\\url\{([^{}]*)\}/g).map((p, i) => i % 2 ? p : plainTex(p)).join(' ').trim().replace(/ +([.,;])/g, '$1'),
+    times: counts.get(m[1]!.trim()) ?? 0,
+  }));
+  return <aside><section className="pane"><h3>Contents</h3>{says && <p className="g">{says}</p>}<ol className="heads">{heads.map((h, i) => <li key={i} className={h.sub ? 'sub' : ''}><button className="lk" onClick={() => onPart(h.title, heads.slice(0, i).filter((x) => x.title === h.title).length)}>{h.title}</button></li>)}</ol></section>
+    {refs.length > 0 && <section className="pane"><h3>References</h3>
+      <ol className="cites">{refs.map((r, i) => <li key={i} className={r.times ? '' : 'un'}>
+        {r.says}<small>{r.times ? `Cited ${r.times === 1 ? 'once' : `${r.times} times`}` : 'Listed, but not cited'}</small>
+      </li>)}</ol>
+    </section>}</aside>;
 }
 
 /** The titles of the slides, if the document has one page for each. */

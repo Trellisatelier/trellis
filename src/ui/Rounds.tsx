@@ -30,6 +30,10 @@ function TextDiff({ read, id, before, after }: Pick<Props, 'read' | 'id'> & { be
   }, [read, id, before, after]);
   if (result === null) return <progress />;
   if (typeof result === 'string') return <p className="err" role="alert">{result}</p>;
+  return <ChangeLines result={result} />;
+}
+
+export function ChangeLines({ result }: { result: ReturnType<typeof textChanges> }) {
   const { lines, added, removed, cut } = result;
   if (!cut && !added && !removed) return <p className="g">The text is unchanged.</p>;
   return <>

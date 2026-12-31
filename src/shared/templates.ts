@@ -1,5 +1,6 @@
 // Ready-made plans use ordinary steps. Every step and dependency can be edited before approval.
-import type { Limit, Section, StepSettings } from './types.ts';
+import { wantsChecker } from './plan.ts';
+import type { Limit, ReviewLevel, Section, StepSettings } from './types.ts';
 
 /** "files" expands to the initial attachments. "unlessFiles" asks for an input only when there are none. */
 export type TemplateStep = {
@@ -12,6 +13,16 @@ export type Template = { id: string; name: string; prompt: string; says: string;
 
 const WRITING = 'artlands-human-writing';
 const FIGURES = 'chenliu-1996-scientific-figure-making';
+/** The part in which a step names rule documents that it was not given. The page offers to add them. */
+export const MISSING = 'Missing documents';
+/** What only the applicant knows, asked before anything is written. */
+const TEAM = `Fill in what you know. What you leave as it is stays open, and nobody will guess it:
+- Principal investigator, other key people and their roles: not decided yet
+- Who will use the results, and which of them have already agreed: not decided yet
+- Total to request, and how long the project lasts: not decided yet
+- Salary, fringe and indirect cost rates, or who can give them: not decided yet
+- Equipment or services already chosen, with prices or quotes: not decided yet
+- Commitments that exist already, such as space, staff time or letters from partners: not decided yet`;
 const part = (title: string, show: Section['show'], what: string, beside = false): Section => ({ title, show, what, beside });
 
 const paper: Template = {
@@ -59,7 +70,7 @@ const paper: Template = {
       checks: ['The program implements the locked plan including its baseline and robustness check', 'Missing inputs cannot silently become simulated data', 'Reported values and figure labels identify the groups, units and data source'],
     },
     {
-      id: 'run', name: 'Experiment', format: 'run', opens: ['plan', 'code', 'files'], minutes: 60,
+      id: 'run', name: 'Experiment', format: 'run', opens: ['plan', 'code', 'files'],
       goal: 'Run the approved program. Report the data source, sample flow, primary estimate, uncertainty, comparison, figure and sensitivity results it actually produced. Mark any omitted analysis, warning or discrepancy and explain its effect on interpretation.',
       checks: ['The report distinguishes observed and simulated results', 'Departures from the plan and missing outputs are explicit'],
     },
@@ -126,6 +137,11 @@ const grant: Template = {
       goal: 'Attach the current funding call or paste its full text, including amendments, review criteria and budget rules. Include the funder, opportunity number and deadline if known.',
     },
     {
+      id: 'team', name: 'Team and budget', format: 'you', opens: [],
+      goal: 'Who does the work, for whom, and with how much money? These facts decide what can be proposed, and only you have them. A rough answer is enough.',
+      starts: TEAM,
+    },
+    {
       id: 'requirements', name: 'Requirements', format: 'md', opens: ['question', 'call', 'files'],
       goal: 'Identify the governing call and amendments among the files. Separate official rules from applicant preferences. Cite the page or section for each rule and retain exact limits, units and dates. If the call is missing or incomplete, identify what must be supplied before eligibility or compliance can be assessed.',
       page: [
@@ -134,28 +150,29 @@ const grant: Template = {
         part('Funding rules', 'list', 'Award range, duration, allowable costs, matching funds, indirect cost rules and exceptions.'),
         part('Review criteria', 'table', 'Criterion, weight if stated and evidence reviewers expect.'),
         part('Deadlines', 'timeline', 'Letters of intent, internal dates if supplied, submission route, deadline and time zone.', true),
+        part(MISSING, 'list', 'Every guide, form or amendment that the call says applies and that is not among the files, one in each line: its name, what it governs, and its web address exactly as the call gives it. Write none if there is none.', true),
         part('Open questions', 'list', 'Missing instructions, conflicts, disqualifiers and who can clarify each issue.', true),
       ],
       checks: ['Rules are traceable to the supplied call or marked unknown', 'Eligibility, deadlines, limits, costs and scoring are covered'],
     },
     {
-      id: 'direction', name: 'Direction', format: 'pick', opens: ['question', 'requirements', 'files'],
-      goal: 'Compare distinct ways to frame the project for the funder. Give each a central aim, audience, evidence of need, potential impact, resource trade-off and biggest reviewer objection. Compare against the actual scoring criteria. Include deferring or seeking clarification if fit is weak or eligibility uncertain.',
+      id: 'direction', name: 'Direction', format: 'ideas', opens: ['question', 'team', 'requirements', 'files'],
+      goal: 'Propose distinct directions for this funding call. Vary the central aim, approach or intended beneficiaries. For each direction, explain the aim and audience, evidence of need, potential impact, fit with the published review criteria, resource trade-offs and strongest likely reviewer objection. If fit is weak or eligibility uncertain, say what to clarify before proceeding and when to defer.',
       checks: ['Each option states its fit and risks', 'No option assumes an unconfirmed commitment'],
     },
     {
-      id: 'outline', name: 'Outline', format: 'md', opens: ['question', 'requirements', 'direction', 'files'],
+      id: 'outline', name: 'Outline', format: 'md', opens: ['question', 'team', 'requirements', 'direction', 'files'],
       goal: 'Turn the chosen direction into a proposal outline in the order required by the call. Open with the unmet need, the central idea and why this team could deliver it. Give each specific aim a measurable outcome. Map sections to evaluation criteria, evidence, owner and length. Reconcile section allocations with each cap, separating attachments. List applicant decisions and any missing commitments.',
       checks: ['The aims follow the selected direction', 'Every required section and criterion has a place', 'Length allocations fit the stated limits'],
     },
     {
-      id: 'evidence', name: 'Evidence of need', format: 'src', opens: ['question', 'outline'],
+      id: 'evidence', name: 'Evidence of need', format: 'src', opens: ['question', 'outline', 'files'],
       goal: 'Find public evidence for the scale of the problem, gaps in existing approaches and feasibility of the proposed work. Prioritize original statistics, relevant populations, rigorous evaluations and competing explanations. Use public topic terms only. Keep confidential project details out of searches.',
       checks: ['Evidence addresses the proposed aims and target population', 'Each source has a clear use in the proposal'],
     },
     {
-      id: 'work', name: 'Work plan', format: 'md', opens: ['question', 'requirements', 'outline', 'files'],
-      goal: 'Design a feasible delivery plan within the funding period. Use roles when names are unknown. Distinguish proposed responsibilities from confirmed commitments. Make the plan concrete enough to cost and evaluate.',
+      id: 'work', name: 'Work plan', format: 'md', opens: ['question', 'team', 'requirements', 'outline', 'evidence', 'files'],
+      goal: 'Design a feasible delivery plan within the funding period. Use the approved evidence to compare alternatives and identify assumptions to test before committing resources. Use roles when names are unknown. Distinguish proposed responsibilities from confirmed commitments. For an instrument or other system choose one concrete design: name each main part with its type, its capacity and a target value that can be tested, and say what a quote or a trial still has to confirm. Make the plan concrete enough to cost and evaluate.',
       page: [
         part('Specific aims', 'cards', 'For each aim specify the problem, approach, dependencies, deliverable and completion test.'),
         part('Milestones', 'timeline', 'Sequence activities, decision points and deliverables by project period. Show which tasks can overlap.'),
@@ -167,12 +184,12 @@ const grant: Template = {
     },
     {
       id: 'evaluation', name: 'Evaluation and impact', format: 'md', opens: ['question', 'requirements', 'outline', 'work', 'evidence', 'files'],
-      goal: 'Explain how the activities lead to outputs, outcomes and longer-term benefits. Link each aim to an indicator, baseline, proposed target, data source, measurement schedule and responsible role. Explain the comparison, limitations, action if progress falls short, dissemination and sustainability after funding. Cite supporting evidence and label proposed targets separately from observed results.',
+      goal: 'Explain how the activities lead to outputs, outcomes and longer-term benefits. Link each aim to an indicator, baseline, proposed target, data source, measurement schedule and responsible role. For a target stated as a rate, say how many observations it takes to show it. Explain the comparison, limitations, action if progress falls short, dissemination and sustainability after funding. Cite supporting evidence and label proposed targets separately from observed results.',
       checks: ['Each outcome has an observable measure and a feasible evaluation method', 'The impact case identifies beneficiaries, uncertainty and a plan for sharing results'],
     },
     {
-      id: 'budget', name: 'Budget justification', format: 'md', opens: ['question', 'requirements', 'work', 'evaluation', 'files'],
-      goal: 'Build a costed budget and narrative justification in the call’s currency and categories. Use supplied rates and documented assumptions. Leave unsupported amounts pending and show the formula and missing input. Never substitute zero for an unknown cost or describe a partial total as complete.',
+      id: 'budget', name: 'Budget justification', format: 'md', opens: ['question', 'team', 'requirements', 'work', 'evaluation', 'files'],
+      goal: 'Build a costed budget and narrative justification in the call’s currency and categories. Use supplied rates and documented assumptions. Leave unsupported amounts pending and show the formula and missing input. Give price ranges only when supplied or supported by a cited source. Add up estimates apart from confirmed amounts. Never substitute zero for an unknown cost or describe a partial total as complete.',
       page: [
         part('Cost breakdown', 'table', 'Period, aim, category, quantity or effort, rate, calculation, amount and source. Include evaluation and dissemination.'),
         part('Totals and limits', 'table', 'Reconcile yearly and overall direct costs, applicable indirect base and rate, cost share, request, cap and remaining margin. Label incomplete totals.'),
@@ -183,32 +200,32 @@ const grant: Template = {
     },
     {
       id: 'draft', name: 'Draft', format: 'tex', skill: WRITING,
-      opens: ['question', 'call', 'files', 'requirements', 'direction', 'outline', 'evidence', 'work', 'evaluation', 'budget'],
-      goal: 'Write the full application narrative in the required order and format. Connect need, significance, specific aims, approach, team, milestones, evaluation, impact and resources. Use the approved evidence and reconcile the narrative with the budget. Respect separate attachment and portal requirements. Flag missing facts explicitly. Never invent preliminary results, partners, endorsements or approvals.',
-      checks: ['Required sections and length limits follow the call', 'The narrative, effort, timeline and budget agree', 'Factual claims are sourced and proposed work is described as future work'],
+      opens: ['question', 'team', 'call', 'files', 'requirements', 'direction', 'outline', 'evidence', 'work', 'evaluation', 'budget'],
+      goal: 'Write the full application narrative in the required order and format. Report survey percentages with item denominators. Distinguish exact results from approximations and state rounding precision. Connect need, significance, specific aims, approach, team, milestones, evaluation, impact and resources. Use every approved list of sources, compare the project by name with the closest work and products in them, and say in your remarks which sources you left out. Reconcile the narrative with the budget. Respect separate attachment and portal requirements. Unless the call forbids it, include a figure that shows the main parts and how they connect. Reviewers read these pages, so state what is decided and what will be done. Where only the applicant can supply a fact, leave a short blank in square brackets, such as [name of the lead engineer], and list every blank in your remarks. Leave the project summary or abstract out unless the call wants it inside this document, because the Summary step writes it. Never invent preliminary results, partners, endorsements or approvals.',
+      checks: ['Required sections and length limits follow the call', 'The narrative, effort, timeline and budget agree', 'What the applicant still has to supply stands in short blanks and in the remarks, not as doubts in the narrative', 'Factual claims are sourced and proposed work is described as future work'],
     },
     {
       id: 'review', name: 'Panel review', format: 'review',
       opens: ['question', 'call', 'files', 'requirements', 'outline', 'evidence', 'work', 'evaluation', 'budget', 'draft'],
-      goal: 'Read the draft as an independent panelist. Start with eligibility and potential rejection without review. Assess every published criterion using weights and scores only if supplied. Challenge significance, feasibility, team capacity, evaluation, value for money and fit. Locate each weakness in the draft, identify the applicable rule or criterion, and prioritize specific revisions by consequence.',
+      goal: 'Read the draft as an independent panelist. Assess only this stage. Identify separately scheduled deliverables such as Summary as pending, without penalizing their absence here. Start with eligibility and potential rejection without review. Assess every published criterion using weights and scores only if supplied. Challenge significance, feasibility, team capacity, evaluation, value for money and fit. Locate each weakness in the draft, identify the applicable rule or criterion, and prioritize specific revisions by consequence.',
     },
     {
       id: 'proposal', name: 'Proposal', format: 'tex', skill: WRITING,
-      opens: ['question', 'call', 'files', 'requirements', 'outline', 'evidence', 'work', 'evaluation', 'budget', 'draft', 'review'],
-      goal: 'Revise the full proposal for the funder. Address mandatory panel concerns first. Use the call and evidence to resolve conflicting advice. Preserve approved scope, dates, staffing and amounts. Reconcile aims, milestones, evaluation and budget throughout. Keep review commentary separate and make any applicant-dependent blanks unmistakable. Do not claim submission or sign on anyone’s behalf.',
+      opens: ['question', 'team', 'call', 'files', 'requirements', 'outline', 'evidence', 'work', 'evaluation', 'budget', 'draft', 'review'],
+      goal: 'Revise the full proposal for the funder. Address mandatory panel concerns first. Use the call and evidence to resolve conflicting advice. Preserve approved scope, dates, staffing, amounts, corrected bylines and worked examples. Keep item denominators with survey percentages. Distinguish approximate from exact equalities and recheck all changed calculations. Reconcile aims, milestones, evaluation and budget throughout. Identify changed quantities, personnel, years and eligibility in your remarks. For NSF include all authors in publication order and complete publication details. Keep URLs in References Cited only. Begin the bibliography on a fresh page using a clearpage command. Leave the project summary or abstract to the Summary step unless the call wants it inside this document. Keep review commentary separate and make any applicant-dependent blanks unmistakable. Do not claim submission or sign on anyone’s behalf.',
       checks: ['The final text covers the call and stays within documented limits', 'Each major objection is resolved or identified as pending', 'Commitments and figures match the supporting materials'],
     },
     {
-      id: 'summary', name: 'Summary', format: 'tex', opens: ['requirements', 'proposal', 'budget'], skill: WRITING, limit: { of: 'pages', most: 1 },
-      goal: 'Write a standalone one-page summary in plain language. Follow any shorter abstract limit and required headings. Explain who benefits, why action is needed, the proposed work, how success will be measured and what changes if it works. Include amount and duration only if confirmed and appropriate. Exclude confidential details.',
+      id: 'summary', name: 'Summary', format: 'tex', opens: ['question', 'requirements', 'proposal', 'budget'], skill: WRITING, limit: { of: 'pages', most: 1 },
+      goal: 'Preserve the project name, setting, comparison baseline and limits in the revised proposal. For NSF use Overview, Intellectual Merit and Broader Impacts. Write a standalone one-page summary in plain language. Follow any shorter abstract limit and required headings. Explain who benefits, why action is needed, the proposed work, how success will be measured and what changes if it works. Include amount and duration only if confirmed and appropriate. Exclude confidential details.',
       checks: ['The summary agrees with the final proposal', 'A reader outside the field can understand the need and expected benefit'],
     },
     {
       id: 'submission', name: 'Submission checklist', format: 'md',
-      opens: ['call', 'files', 'requirements', 'work', 'evaluation', 'budget', 'review', 'proposal', 'summary'],
-      goal: 'Audit the package against the actual call. State whether it is ready for applicant review, needs clarification or is blocked. Identify missing evidence and checks that require a rendered PDF, institutional approval or the portal. Do not submit anything.',
+      opens: ['question', 'team', 'call', 'files', 'requirements', 'evidence', 'work', 'evaluation', 'budget', 'review', 'proposal', 'summary'],
+      goal: 'Audit the package against the call, the original brief and the approved sources. Compare the success criteria, baselines, roles, timing and costs across the plan, budget, proposal and summary. For each conflict quote both passages and identify the decision needed. Respect explicit corrections over older planning assumptions. Distinguish inaccessible inputs from missing documents. Do not infer corporate authorship from a website domain. Identify missing evidence and checks that require a rendered PDF, institutional approval or the portal. Do not submit anything.',
       page: [
-        part('Readiness', 'text', 'Lead with the recommendation and highest-priority blockers. Separate verified facts from outstanding checks.'),
+        part('Readiness', 'text', 'Start with a status of Blocked, Needs clarification or Ready for applicant review. If blocked, list open issues in a Markdown table with columns Blocker, Owner and Evidence needed. Distinguish funder rules from local decisions. Keep unknown owners unassigned.'),
         part('Compliance matrix', 'table', 'Rule and call location, proposal section or separate file, status, owner and action. Include length, format, eligibility, attachments and budget.'),
         part('Panel concerns', 'table', 'Major concern, change in the proposal and any remaining risk.'),
         part('Submission schedule', 'timeline', 'Order the remaining tasks, responsible roles, sign-offs, portal validation, submission deadline with time zone and receipt check. Distinguish suggested dates from official dates.'),
@@ -220,3 +237,14 @@ const grant: Template = {
 };
 
 export const TEMPLATES: Template[] = [paper, grant];
+
+const keyReviews = new Set(['plan', 'run', 'results', 'final', 'requirements', 'budget', 'proposal', 'summary', 'submission']);
+
+/** The preview and proposed plan use exactly the same assignments. */
+export function templateSteps(template: Template, level: ReviewLevel, hasFiles: boolean) {
+  return template.steps.filter((s) => !(s.unlessFiles && hasFiles)).map((s) => {
+    const extra = level === 'rigorous' || (level === 'standard' && keyReviews.has(s.id));
+    const checked = s.format !== 'review' && s.format !== 'you' && (extra || wantsChecker(s.format, s.opens.includes('code')));
+    return { ...s, checked };
+  });
+}

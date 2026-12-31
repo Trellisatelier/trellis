@@ -7,7 +7,7 @@ import { find, run } from '../agents/process.ts';
 import { PDF_MADE, REFERENCES } from '../shared/plan.ts';
 import { isPdf, isPicture, Plain, type Result } from '../shared/types.ts';
 import { finder, type Source } from './checks.ts';
-import { box } from './files.ts';
+import { box, type Mark } from './files.ts';
 
 const LONGEST = 180_000;
 /** The folder of the figures, beside the document here and in the person's project, so the file makes the same pages in both. */
@@ -21,7 +21,7 @@ export async function needTectonic(): Promise<string> {
 }
 
 /** Makes the PDF. A problem in the document is a result, so the agent can correct it. The other files may hold a class, a style or references. */
-export async function makePdf(tex: string, others: Source[], signal: AbortSignal): Promise<{ result: Result; pdf?: Buffer }> {
+export async function makePdf(tex: string, others: Source[], signal: AbortSignal): Promise<{ result: Result; pdf?: Buffer; marks?: Mark[] }> {
   const program = realpathSync(await needTectonic()), cache = process.env.TECTONIC_CACHE_DIR ?? join(homedir(), 'Library/Caches/Tectonic');
   const no = (reason: string, quote?: string) => ({ result: { check: PDF_MADE, by: 'program' as const, pass: false, reason, ...(quote ? { quote } : {}) } });
   mkdirSync(cache, { recursive: true });
@@ -29,7 +29,7 @@ export async function makePdf(tex: string, others: Source[], signal: AbortSignal
   try {
     mkdirSync(join(dir, FIGURES));
     for (const f of others) { if (!isPdf(f.file) && !isPicture(f.file)) writeFileSync(join(dir, f.file), f.text); for (const x of f.figures ?? []) for (const name of [x.file, x.was]) if (name) writeFileSync(join(dir, name), x.data); }
-    writeFileSync(join(dir, 'document.tex'), tex);
+    const { marked, titles, nested } = markParts(tex); writeFileSync(join(dir, 'document.tex'), marked);
     const late = AbortSignal.timeout(LONGEST); let err = '';
     try { ({ err } = await run('sandbox-exec', ['-p', box([dir, realpathSync(cache), program], true), program, '-X', 'compile', '--untrusted', '--keep-logs', 'document.tex'], { cwd: dir, signal: AbortSignal.any([signal, late]) })); }
     catch (e) { if (late.aborted && !signal.aborted) return no('Making the PDF took more than three minutes, so it was stopped.'); throw e; }
@@ -44,10 +44,31 @@ export async function makePdf(tex: string, others: Source[], signal: AbortSignal
     if (lost.length) return no(`It refers to ${lost.slice(0, 5).join(', ')}, which ${lost.length === 1 ? 'is' : 'are'} not defined in the document.`);
     if (blank.length) return no(`These letters or signs would be missing from the pages, because the font does not have them: ${blank.slice(0, 10).join(' ')}. Use another font or other signs.`);
     const off = [...flat.matchAll(/Overfull \\([hv])box \((\d+(?:\.\d+)?)pt too (?:wide|high)\)(?: in \w+ at lines (\d+)| detected at line (\d+)|)/g)].map((m) => ({ far: Number(m[2]), line: Number(m[3] ?? m[4]) || 0 })).filter((m) => m.far > OFF).sort((a, b) => b.far - a.far);
-    if (off[0]) return { pdf: readFileSync(join(dir, 'document.pdf')), result: { check: PDF_MADE, by: 'program', pass: false, reason: `Something runs ${Math.round(off[0].far * 0.35)} mm over the edge of its place on the page${off.length > 1 ? `, and so do ${off.length - 1} more` : ''}. Shorten it, or let it break or shrink.`, ...(off[0].line && tex.split('\n')[off[0].line - 1]?.trim() ? { quote: tex.split('\n')[off[0].line - 1]!.trim().slice(0, 300) } : {}) } };
+    const found = [...flat.matchAll(/TRELLIS-PART (\d+) (\d+)\./g)].filter((m) => titles[Number(m[1])]);
+    const entry = (m: RegExpMatchArray) => ({ title: titles[Number(m[1])]!, page: Number(m[2]) });
+    const headings = found.map(entry), marks = found.filter((m) => !nested.has(Number(m[1]))).map(entry);
+    if (off[0]) return { marks, pdf: readFileSync(join(dir, 'document.pdf')), result: { ...(headings.length ? { headings } : {}), check: PDF_MADE, by: 'program', pass: false, reason: `Something runs ${Math.round(off[0].far * 0.35)} mm over the edge of its place on the page${off.length > 1 ? `, and so do ${off.length - 1} more` : ''}. Shorten it, or let it break or shrink.`, ...(off[0].line && tex.split('\n')[off[0].line - 1]?.trim() ? { quote: tex.split('\n')[off[0].line - 1]!.trim().slice(0, 300) } : {}) } };
     const pages = Number(/Output written on document\.\w+ \((\d+) page/.exec(flat)?.[1]);
-    return { pdf: readFileSync(join(dir, 'document.pdf')), result: { check: PDF_MADE, by: 'program', pass: true, reason: pages ? `It has ${pages} ${pages === 1 ? 'page' : 'pages'}.` : 'The PDF was made.' } };
+    return { marks, pdf: readFileSync(join(dir, 'document.pdf')), result: { ...(headings.length ? { headings } : {}), check: PDF_MADE, by: 'program', pass: true, reason: pages ? `It has ${pages} ${pages === 1 ? 'page' : 'pages'}.` : 'The PDF was made.' } };
   } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** The document with a silent mark behind the heading of each part, so that the log of LaTeX tells its page. Like a \\label, a mark changes nothing on the pages, and no line moves. */
+export function markParts(tex: string) {
+  const nested = new Set<number>();
+  const start = /\\begin\{document\}/.exec(tex), titles: string[] = []; if (!start || /\\documentclass[^{]*\{beamer\}/.test(tex)) return { marked: tex, titles, nested };
+  const from = start.index + start[0].length, head = tex.slice(0, from), body = tex.slice(from), top = /^[^%\n]*\\chapter\*?\s*[[{]/m.test(body) ? 'chapter' : 'section';
+  const skip = [...body.matchAll(/(?<!\\)%.*|\\begin\{(verbatim|lstlisting|minted|comment)\*?\}[\s\S]*?\\end\{\1\*?\}|\\(?:re)?newcommand.*|\\def.*/g)].map((m) => [m.index, m.index + m[0].length] as const);
+  let out = '', at = 0; const mark = (end: number, title: string, before = '', after = '') => { out += `${body.slice(at, end)}${before}\\trellispart{${titles.push(title) - 1}}${after}`; at = end; };
+  for (const m of body.matchAll(/\\(?:chapter|(?:sub){0,2}section)\*?(?![a-zA-Z])|\\begin\{thebibliography\}/g)) {
+    if (m.index < at || skip.some(([a, b]) => m.index >= a && m.index < b)) continue;
+    const end = m.index + m[0].length;
+    if (m[0].startsWith('\\begin')) { const first = /\\bibitem\s*(?:\[(?:[^\][]|\{[^}]*\})*\])?\s*\{[^}]+\}/g; first.lastIndex = end; const b = first.exec(body); if (b) mark(b.index + b[0].length, 'References', '\\leavevmode', '\\ignorespaces '); continue; } // behind the first entry, which stays with its heading
+    const g = takeGroup(body, takeOpt(body, end)?.end ?? end); if (g && !m[0].startsWith('\\' + top)) nested.add(titles.length);
+    if (g) mark(g.end, detex(g.content).replace(/\\[a-zA-Z]+\*?/g, ' ').replace(/\s+/g, ' ').trim());
+  }
+  if (!titles.length) return { marked: tex, titles, nested };
+  return { titles, nested, marked: `${head}\\makeatletter\\def\\trellispart#1{\\write16{TRELLIS-PART #1 \\the\\ReadonlyShipoutCounter.}\\ifvmode\\if@nobreak\\nobreak\\fi\\fi}\\makeatother ${out}${body.slice(at)}` };
 }
 
 /** The files a document shows, under the names it calls them by. They are saved with it. */
@@ -56,8 +77,12 @@ export const shows = (tex: string, sources: Source[]): Record<string, Buffer> =>
 /** Which file each cited work comes from, as the document says in lines such as: % file smith2020 = Smith 2020.pdf */
 const origins = (tex: string) => new Map([...tex.matchAll(/^[ \t]*%+[ \t]*file[ \t]+(\S+)[ \t]*=[ \t]*(.+?)[ \t]*$/gm)].map((m) => [m[1]!, m[2]!.replace(/(\.pdf)\.txt$/i, '$1')]));
 const source = (sources: Source[], file?: string) => sources.find((s) => s.file.toLowerCase() === file?.toLowerCase());
-/** The source with this key, in a list the step was given. */
-const listed = (sources: Source[], key: string) => sources.find((s) => s.entry?.key === key);
+/** The sources a key can mean: the file the document names for it, an entry of a list it names, or the entries with this key. */
+function meant(sources: Source[], key: string, file?: string): Source[] {
+  if (!file) return sources.filter((s) => s.entry?.key === key);
+  const f = file.toLowerCase(), inList = sources.filter((s) => s.entry && s.file.toLowerCase().startsWith(`${f}, `)), same = inList.filter((s) => s.entry!.key === key);
+  return same.length ? same : inList.length ? inList : sources.filter((s) => s.file.toLowerCase() === f);
+}
 const withoutComments = (tex: string) => tex.replace(/(?<!\\)%.*$/gm, '');
 
 const letters = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
@@ -65,7 +90,7 @@ const letters = (s: string) => s.normalize('NFKD').replace(/\p{M}/gu, '').toLowe
 /** The words as a reader sees them. */
 export function detex(s: string): string {
   let out = s; for (let i = 0; i < 3; i++) out = out.replace(/\\(?:emph|text|textit|textbf|textsc|textrm|texttt|textsf|textup|textmd|textnormal|mbox|hbox|underline|mathrm|mathbf|mathit|mathsf|mathtt|mathcal|operatorname|alert|structure|enquote)\s*\{([^{}]*)\}/g, '$1');
-  return out.replace(/\\(?:ldots|dots|textellipsis)(?:\{\}|(?![a-zA-Z]))/g, '…').replace(/\\([%&$#_])/g, '$1').replace(/``|''/g, '"').replace(/~|\\[, ;:]/g, ' ').replace(/-{2,3}/g, '-').replace(/[{}$]/g, '');
+  return out.replace(/\\(?:ldots|dots|textellipsis)(?:\{\}|(?![a-zA-Z]))/g, '…').replace(/(?<!\\)\$/g, '').replace(/\\([%&$#_])/g, '$1').replace(/``|''/g, '"').replace(/~|\\[, ;:]/g, ' ').replace(/-{2,3}/g, '-').replace(/[{}]/g, '');
 }
 
 /** Reads a balanced `{...}` group starting at `start` (ignoring leading whitespace). */
@@ -298,9 +323,21 @@ function renderLatexTable(body: string): string {
   return `\n\n| ${head.join(' | ')} |\n| ${head.map(() => '---').join(' | ')} |${rest.length ? `\n${rest.map((r) => `| ${r.join(' | ')} |`).join('\n')}` : ''}\n\n`;
 }
 
-/** Converts LaTeX environments and formatting into clean Markdown/text for Evidence view while preserving headings, table values, quotes, and numbers. */
+/** Keep visible node text but drop drawing coordinates, dimensions and routing instructions. */
+export function diagramLabels(tex: string) {
+  return tex.replace(/\\begin\{tikzpicture\}[\s\S]*?\\end\{tikzpicture\}/g, (diagram) => {
+    const labels: string[] = [];
+    for (const node of diagram.matchAll(/(?:\\node\b|\bnode(?=\s*\[))(?:\[[^\]]*\]|[^;\[{])*?(?=\{)/gi)) {
+      const group = takeGroup(diagram, node.index! + node[0].length);
+      if (group) labels.push(group.content.replace(/\\\\/g, ' '));
+    }
+    return '\n\n' + labels.join(' · ') + '\n\n';
+  });
+}
+
+/** Convert LaTeX to readable text while preserving headings, tables, quotes and numbers. */
 export function readableTex(tex: string): string {
-  let s = withoutComments(tex);
+  let s = diagramLabels(withoutComments(tex));
   // 1. Convert tabular environments to Markdown tables first
   const tabRe = /\\begin\{(tabular\*?|tabularx|tabulary|longtable|array)\}/g;
   let built = '', at = 0;
@@ -351,39 +388,68 @@ export function readableTex(tex: string): string {
 export function texQuotes(tex: string, sources: Source[] = []): { words: string; name: string; file?: string }[] {
   const from = origins(tex);
   return [...withoutComments(tex).matchAll(/(?:``((?:(?!``|'')[\s\S]){2,2000})''|\\enquote\{([^{}]{2,2000})\}|[“"]([^“”"]{2,2000})[”"])[.,;]?[~\s]*(?:\\footnote\{)?\\[a-zA-Z]*cite[a-zA-Z]*\*?(?:\[[^\]]*\]){0,2}\{([^}]+)\}/g)]
-    .map((m) => { const keys = m[4]!.split(',').map((k) => k.trim()); return { words: detex(m[1] ?? m[2] ?? m[3]!), name: keys[0]!, file: keys.map((k) => from.get(k) ?? listed(sources, k)?.file).find(Boolean) }; });
+    .map((m) => {
+      const keys = m[4]!.split(',').map((k) => k.trim()), words = detex(m[1] ?? m[2] ?? m[3]!), may = keys.flatMap((k) => meant(sources, k, from.get(k)));
+      return { words, name: keys[0]!, file: (may.find((s) => finder(s)(words) !== undefined) ?? (may.length === 1 ? may[0] : undefined))?.file ?? keys.map((k) => from.get(k)).find(Boolean) ?? may[0]?.file };
+    });
 }
 
-/** A work can be cited only if its title is in a file the step was given, or if it is in a .bib file the person provided. */
-export function checkReferences(tex: string, sources: Source[]): Result {
+/** The document of the project itself is cited, such as the paper in the slides about it. */
+const isItself = (s: Source, title: string) => { const own = /\\title(?:\[[^\]]*\])?\s*\{((?:[^{}]|\{[^{}]*\})+)\}/.exec(s.text)?.[1] ?? /^# (.+)$/m.exec(s.text)?.[1], flat = (x: string) => letters(detex(x)).replace(/[^\p{L}\p{N}]+/gu, ' ').trim(); return !!own && !!flat(title) && flat(own) === flat(title); };
+
+/** A work can be cited only if its title is in a file or a source list of the project, or if it is in a .bib file the person provided. A text that an agent wrote shows nothing about whether a work exists.
+ * behind: what the files of this step were made from, such as the source lists a draft was written with. */
+export function checkReferences(tex: string, sources: Source[], behind: Source[] = [], /** Gets the references that name no year, with the year that was looked up. */ undated: { key: string; entry: string; year: string }[] = []): Result {
   const base = { check: REFERENCES, by: 'program' as const }, no = (reason: string, quote?: string) => ({ ...base, pass: false, reason, ...(quote ? { quote } : {}) }), body = withoutComments(tex), from = origins(tex);
   const lists = [...body.matchAll(/\\(?:bibliography|addbibresource)(?:\[[^\]]*\])?\{([^}]*)\}/g)].flatMap((m) => m[1]!.split(',')).map((f) => `${f.trim().replace(/\.bib$/, '')}.bib`);
   for (const f of lists) if (!source(sources, f)) return no(`It takes references from ${f}, which this step was not given.`);
   const items = [...body.matchAll(/\\bibitem\s*(?:\[(?:[^\][]|\{[^}]*\})*\])?\s*\{([^}]+)\}([\s\S]*?)(?=\\bibitem|\\end\{thebibliography\}|$)/g)];
-  let known = 0;
+  const references: NonNullable<Result['references']> = [];
+  let known = 0; const wrong: { reason: string; quote: string }[] = [], bad = (reason: string, quote: string) => { wrong.push({ reason, quote }); }; // all of them at once, so that one correction is enough
   for (const [, key, entry] of items) {
-    const k = key!.trim(), file = from.get(k) ?? listed(sources, k)?.file, src = source(sources, file), title = /\\(?:emph|textit)\s*\{((?:[^{}]|\{[^{}]*\})+)\}/.exec(entry!)?.[1], text = detex(entry!).replace(/\s+/g, ' ').trim().slice(0, 300);
-    if (!file) return no(`It does not say which of your files ${key} comes from.`, text);
-    if (!src) return no(`It says ${key} comes from ${file}, which this step was not given.`, text);
-    if (!title) return no(`The title of ${key} is not marked, so it could not be looked up.`, text);
-    if (finder(src)(detex(title).replace(/[.,]\s*$/, '')) === undefined) return no(`This title is not in ${src.file}.`, text);
-    const e = src.entry; if (!e) continue;
-    const has = letters(text), who = letters(e.authors[0] ?? '').split(/[^\p{L}]+/u).filter((w) => w.length > 1);
-    if (e.year && !text.includes(e.year)) return no(`${key} is from ${e.year}, but the reference does not say so.`, text);
-    if (who.length && !who.some((w) => has.includes(w))) return no(`The first author of ${key} is ${e.authors[0]}, but the reference does not say so.`, text);
-    known++;
+    const k = key!.trim(), file = from.get(k), named = meant(sources, k, file), marked = /\\(?:emph|textit)\s*\{((?:[^{}]|\{[^{}]*\})+)\}/.exec(entry!)?.[1], title = detex(marked ?? '').replace(/[.,]\s*$/, ''), whole = detex(entry!).replace(/\s+/g, ' ').trim(), text = whole.slice(0, 300);
+    const holds = (s: Source) => (s.made ? isItself(s, title) : finder(s)(title) !== undefined), long = title.length > 14; // a short title can stand in any text by chance
+    // The words decide, not the file the writer names for them: a wrong name must neither refuse a good reference nor prove a bad one.
+    const src = marked ? named.find(holds) ?? (long ? [...sources, ...behind].filter((s) => s.entry).find((s) => finder({ ...s, text: s.entry!.title })(title) !== undefined) ?? [...sources, ...behind].filter((s) => !s.entry).find(holds) : undefined) : undefined;
+    if (!src) {
+      if (!file && !named.length) { bad(`It does not say which of your files ${key} comes from.`, text); continue; }
+      if (!named.length) { bad(`It says ${key} comes from ${file}, which this step was not given.`, text); continue; }
+      if (!marked) { bad(`The title of ${key} is not marked, so it could not be looked up.`, text); continue; }
+      if (named.every((s) => s.made)) { bad(`${key} is known only from ${named[0]!.file}, which an AI wrote, so nothing shows that this work exists. Name the source list or the file it comes from.`, text); continue; }
+      bad(`The title of ${key} is not in ${named.length === 1 ? named[0]!.file : file}.`, text); continue;
+    }
+    const e = src.entry;
+    if (!e) { references.push({ key: k, entry: entry!.trim(), scope: 'Title only' }); continue; }
+    const has = letters(detex(entry!.split(/\\(?:emph|textit)\s*\{/)[0]!)).replace(/[^\p{L}]+/gu, ' ').trim().split(' '), who = letters(e.authors[0] ?? '').split(/[^\p{L}]+/u).filter((w) => w.length > 1);
+    const off = !!who.length && !(e.kind === 'page' ? who.every((w) => has.includes(w)) : has.includes(letters(e.authors[0]!.split(',')[0]!).split(/[^\p{L}]+/u).filter(Boolean).at(-1)!));
+    if (e.year && !whole.includes(e.year)) { if (!off && !/\b(?:19|20)\d\d\b/.test(whole.replace(/\d{4}\.\d{4,5}/g, ''))) undated.push({ key: k, entry: entry!.trim(), year: e.year }); bad(`${key} is from ${e.year}, but the reference does not say so.`, text); }
+    if (off) bad(`The first author of ${key} is ${e.authors[0]}, but the reference does not say so.`, text);
+    const author = !!who.length && !off, year = !!e.year && whole.includes(e.year);
+    references.push({ key: k, entry: entry!.trim(), scope: author && year ? 'Title, first author and year' :
+      author ? 'Title and first author' : year ? 'Title and year' : 'Title only' });
+    if (author && year) known++;
   }
-  const parts = [...(known ? [`${known} ${known === 1 ? 'reference agrees' : 'references agree'} with what the program looked up: title, first author and year.`] : []), ...(items.length > known ? [`${items.length - known === 1 ? 'The title of 1 reference was' : `The titles of ${items.length - known} references were`} found in your files. Authors, years and journals were not compared.`] : []), ...(lists.length ? [`References come from ${lists.join(' and ')}, which you provided.`] : [])];
-  return { ...base, pass: true, reason: parts.join(' ') || 'It lists no references, so there was nothing to compare.', ...(items.length || !lists.length ? { seen: { compared: items.length, of: items.length } } : {}) };
+  if (wrong.length) return { ...no(wrong.map((x) => x.reason).join(' '), wrong[0]!.quote), ...(references.length ? { references } : {}) };
+  const parts = [...(known ? [`${known} ${known === 1 ? 'reference agrees' : 'references agree'} with what the program looked up: title, first author and year.`] : []), ...(items.length > known ? [`${items.length - known === 1 ? 'The title of 1 reference was' : `The titles of ${items.length - known} references were`} found in your files. Some author or year details remain unverified. Check publication details.`] : []), ...(lists.length ? [`References come from ${lists.join(' and ')}, which you provided.`] : [])];
+  return { ...base, ...(references.length ? { references } : {}), pass: true, reason: parts.join(' ') || 'It lists no references, so there was nothing to compare.', ...(items.length || !lists.length ? { seen: { compared: items.length, of: items.length } } : {}) };
+}
+
+/** Adds a missing year to a reference whose title and first author are right. A year that differs is left to the writer. */
+export function withYears(tex: string, sources: Source[], behind: Source[] = []): { text: string; keys: string[] } {
+  const undated: { key: string; entry: string; year: string }[] = [], keys: string[] = []; checkReferences(tex, sources, behind, undated);
+  for (const u of undated) { const at = tex.split(u.entry); if (at.length !== 2) continue; tex = at.join(`${u.entry.replace(/\.$/, '')}. ${u.year}.`); keys.push(u.key); }
+  return { text: tex, keys };
 }
 
 /** What a writer of LaTeX has to know, so that a program can do its checks. */
-export const texRules = (inputs: Source[], slides = false) => { const bib = inputs.filter((i) => /\.bib$/i.test(i.file)), pdf = inputs.find((i) => isPdf(i.file)), list = inputs.find((i) => i.list), figures = inputs.flatMap((i) => i.figures ?? []); return `Use LaTeX. Write one complete file, from \\documentclass to \\end{document}. A program makes the PDF from it with Tectonic, which works like XeLaTeX and has the usual packages. Type letters such as é directly. Do not use biblatex, commands that need a shell, or ${figures.length ? 'any picture other than the figures named below' : 'pictures from files'}. ${slides ? 'Make slides with the beamer class and aspectratio=169. Give every frame a title, also the first one, as \\begin{frame}{Title}. Each frame must be exactly one page, so use no \\pause, no overlays and no allowframebreaks. Few words, large enough to read from the back of a room. A figure gets a frame of its own: at most width=0.8\\textwidth, height=0.6\\textheight, keepaspectratio, with a caption of one short line in your own words. If there is a list of cited works, put it in a last frame called References.' : 'For slides, use the beamer class.'} Write only the document itself, with no notes about how you made it.
+export const texRules = (inputs: Source[], slides = false) => { const bib = inputs.filter((i) => /\.bib$/i.test(i.file)), pdf = inputs.find((i) => isPdf(i.file)), lists = inputs.filter((i) => i.list).map((i) => i.file), made = inputs.filter((i) => i.made).map((i) => i.file), figures = inputs.flatMap((i) => i.figures ?? []); return `Use LaTeX. Write one complete file, from \\documentclass to \\end{document}. Trellis compiles the PDF locally with Tectonic (XeLaTeX with the usual packages). Do not compile, render, screenshot or count pages yourself. Type letters such as é directly. Do not use biblatex, commands that need a shell, or ${figures.length ? 'any picture other than the figures named below' : 'pictures from files'}. ${slides ? 'Make slides with the beamer class and aspectratio=169. Give every frame a title, also the first one, as \\begin{frame}{Title}. Each frame must be exactly one page, so use no \\pause, no overlays and no allowframebreaks. Few words, large enough to read from the back of a room. A figure gets a frame of its own: at most width=0.8\\textwidth, height=0.6\\textheight, keepaspectratio, with a caption of one short line in your own words. If there is a list of cited works, put it in a last frame called References.' : 'For slides, use the beamer class.'} Write only the document itself, with no notes about how you made it.
 ${figures.length ? `
 These figures can be used. Include one with \\includegraphics{its path, exactly as given here}, inside a figure environment with a caption that says only what is known about it from the files:
 ${figures.map((f) => `- ${f.file}: ${f.caption}`).join('\n')}
 ` : ''}
 Rules:
 - When you quote a file, copy the words exactly, put them in \`\`...'', and put \\cite{key} right after. A program compares every such quote with its file.
-- For each key you quote or list, add one comment line on its own that names the file it comes from, exactly like this: % file smith2020 = ${pdf?.file ?? inputs[0]?.file ?? 'File.md'}${list ? `\n- ${list.file} lists sources. Cite them with their own keys, the words after ##. They need no such comment line. Give title, first author and year as listed. Quote only their title and the lines that begin with >.` : ''}
+- Do not write TeX programming of your own that changes the font size or the line distance to fit a number of pages, and do not force a page break inside a section. A program makes the PDF, counts the pages of each part and tells you what is too long. Then shorten the text.
+- A line that follows \\\\ must not begin with [, because TeX would read a length there. Write {[}name{]} instead.
+- For each key you quote or list, add one comment line on its own that names the file it comes from, exactly like this: % file smith2020 = ${(pdf ?? inputs.find((i) => !i.made && !i.list) ?? inputs[0])?.file ?? 'File.md'}${lists.length ? `\n- ${lists.join(' and ')} ${lists.length === 1 ? 'lists' : 'list'} sources. Cite them with their own keys, the words after ##. They need no such comment line.${lists.length > 1 ? ' If two lists use one key for different works, add a letter to one of them and give it a comment line with the name of its list.' : ''} Give title, all authors, year, volume, issue, pages and DOI as listed. Quote only their title and the lines that begin with >.` : ''}${made.length ? `\n- An AI wrote ${made.join(', ')} for this project. Never name one of them as the file a reference comes from, unless you cite that document itself by its title. If one cites a work, keep its key and its details: the program looks it up in the files behind it.` : ''}${slides ? '' : '\n- You cannot see the pages. A full page of 11-point text with 1-inch margins holds about 550 words, and headings, tables and figures take room as well. Plan every part that has a limit in pages with this.'}
 - ${bib.length ? `Take references from ${bib.map((b) => b.file).join(' and ')} with \\bibliography, and cite only what is in there. If you need to list another work, ` : 'List the works you cite in a thebibliography environment at the end. For each one, '}write a \\bibitem{key} with the title in \\emph{...}, worded exactly as in its file. A program looks for the title in that file, so list only works that your files name. Never add one from memory. If the text cites nothing, leave the list out.`; };

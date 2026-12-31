@@ -36,6 +36,8 @@ export type Advice = { best: string | null; why: string; others: { id: string; w
 export type Link = { project: string; folder: string; name: string; step: string; by: Maker; /** The newest version there that you chose not to take. */ seen?: number };
 
 export type Step = {
+  /** Only populated on the effective instructions for a run. */
+  limitOrigin?: string;
   id: string;
   name: string;
   /** The file this step's result is saved as, in the project folder. */
@@ -46,11 +48,15 @@ export type Step = {
   /** Feedback uses a saved version. Zero means the first pass has no feedback yet. */
   feedback?: Record<string, number>;
   goal?: string;
+  preserve?: string;
+  /** The instructions before the person changed them. Only while they differ. */
+  given?: string;
   /** Checks in plain words, judged by the checker, or by you if the step has none. */
   checks?: string[];
   worker?: Choice;
   /** A second agent that checks it. Usually only where a program is written. */
   checker?: Choice;
+  /** Optional per-try deadline in minutes. Zero disables it. */
   minutes?: number;
   tries?: number;
   /** Accepted without waiting for you when every check passes. You turn this on, step by step. */
@@ -71,6 +77,7 @@ export type Step = {
   reviews?: true;
   /** The full text of a paper from a list of sources. */
   paper?: true;
+  paperOf?: string;
   reviewers?: Choice[];
   /** What stands in the box already when you are asked for this. */
   starts?: string;
@@ -89,7 +96,7 @@ export type Section = { title: string; show: 'text' | 'list' | 'table' | 'cards'
 export type Limit = { of: 'words' | 'pages'; most: number; /** The list of references does not count. */ bare?: boolean };
 
 /** What can be set for a step. */
-export type StepSettings = { feedback?: Step['feedback']; name: string; goal: string; checks: string[]; needs: string[]; worker: Choice; /** Null if no second agent checks it. */ checker: Choice | null; minutes: number; tries: number; auto: boolean; /** Null for none. */ skill?: SkillRef | null; /** Text in Markdown, LaTeX that is made into a PDF, a list of sources it searched for, an analysis with code, options to choose from, ideas of two or three models to choose from, reviews by several models, LaTeX slides (deck), AI-designed editable slides (slides), a program that is not run yet, or something you provide. Chosen when the step is added. */ format: 'md' | 'tex' | 'src' | 'run' | 'pick' | 'ideas' | 'review' | 'code' | 'deck' | 'slides' | 'you'; /** Only for ideas. */ third?: Choice | null; /** Only for reviews. */ reviewers?: Choice[] | null; /** Only for something you provide. */ starts?: string; limit?: Limit | null; lock?: boolean; /** The parts of its page. Only for a text document. */ page?: Section[] | null };
+export type StepSettings = { preserve?: string; feedback?: Step['feedback']; name: string; goal: string; checks: string[]; needs: string[]; worker: Choice; /** Null if no second agent checks it. */ checker: Choice | null; minutes: number; tries: number; auto: boolean; /** Null for none. */ skill?: SkillRef | null; /** Text in Markdown, LaTeX that is made into a PDF, a list of sources it searched for, an analysis with code, options to choose from, ideas of two or three models to choose from, reviews by several models, LaTeX slides (deck), AI-designed editable slides (slides), a program that is not run yet, or something you provide. Chosen when the step is added. */ format: 'md' | 'tex' | 'src' | 'run' | 'pick' | 'ideas' | 'review' | 'code' | 'deck' | 'slides' | 'you'; /** Only for ideas. */ third?: Choice | null; /** Only for reviews. */ reviewers?: Choice[] | null; /** Only for something you provide. */ starts?: string; limit?: Limit | null; lock?: boolean; /** The parts of its page. Only for a text document. */ page?: Section[] | null };
 /** A step made from the person's own words. Nothing is changed until they add it. note: what was assumed. */
 export type Draft = { set: StepSettings; uses: string[]; note: string };
 /** One change to the plan. Your own edits and the coordinator's proposals are both made of these. */
@@ -115,7 +122,9 @@ export type Message = {
 };
 
 /** pass means that no problem was found. It says nothing about how much was looked at: seen does, for a check that compares things one by one. Only verdict in plan.ts turns both into words. */
-export type Result = { check: string; by: 'program' | Provider; /** The model that judged it. */ model?: string; pass: boolean; reason: string; quote?: string; seen?: { compared: number; of: number } };
+/** A part of a finished PDF and its pages. shared: it begins in the middle of a page. */
+export type PagePart = { title: string; from: number; to: number; shared?: true };
+export type Result = { headings?: { title: string; page: number }[]; parts?: PagePart[]; references?: { key: string; entry: string; scope: 'Title only' | 'Title and year' | 'Title and first author' | 'Title, first author and year' }[]; check: string; by: 'program' | Provider; /** The model that judged it. */ model?: string; pass: boolean; reason: string; quote?: string; seen?: { compared: number; of: number }; /** It did not pass because its checker could not judge it, so its author cannot correct it. */ unseen?: true };
 
 /** A number that a program handed over. Condition, baseline and outcome say what it is about, so that a sentence with the number in it can be compared with them. */
 export type Value = { name: string; value: number; meaning: string; metric?: string; unit?: string; condition?: string; baseline?: string; outcome?: string };
@@ -125,7 +134,13 @@ export type Decider = { name: string; provider: Provider; why: string };
 /** One decision that was made in the person's place. exception: approved although a check did not pass. gave: it assumed what the person was to provide. again: a rule of the app, not a model. left: it did not decide, so the person has to. */
 export type Decision = { at: string; /** The draft, the message or the item it is about. */ on: string; step?: string; name: string; do: 'plan' | 'approved' | 'exception' | 'chose' | 'kept' | 'gave' | 'change' | 'again' | 'left'; /** What was chosen, or asked for. */ what?: string; by: string; provider: Provider | 'app'; why: string; /** The version it approved. */ n?: number | undefined };
 
+export type RevisionDecision = 'open' | 'addressed' | 'deferred' | 'rejected';
+export type RevisionItem = { text: string; decision: RevisionDecision };
 export type Version = {
+  panel?: PanelReply[];
+  items?: RevisionItem[];
+  subject?: string;
+  carry?: string[];
   n: number;
   sha: string;
   at: string;
@@ -139,6 +154,8 @@ export type Version = {
   files?: Record<string, string>;
   /** The version of each input it was made from. */
   from: Record<string, number>;
+  /** Newer versions of its inputs that it still fits, as the person decided. from keeps what it was really made from. */
+  fits?: Record<string, number>;
   /** Which entries in from were feedback from earlier rounds. */
   feedback?: string[];
   /** Fingerprint of the step's instructions when it was made. */
@@ -154,7 +171,7 @@ export type Version = {
   decided?: Decider;
   /** Accepted because no check failed and nothing was left unchecked, as you had set. */
   auto?: boolean;
-  /** What you asked for beyond the step's description. It stays in force for later runs. */
+  /** Instructions applied to this version, including one-time requests. */
   wishes?: string[];
   /** Sentences the checker found no source for. Missing if nobody looked. */
   unsupported?: string[];
@@ -167,7 +184,7 @@ export type Version = {
 };
 
 /** What one model was asked for in a brainstorm, and what came back. Saved as it arrives, so only what is missing has to be asked for again. */
-export type Reply = { choice: Choice; asked: number; state: 'asked' | 'here' | 'failed'; /** Why it did not answer, or not in full. */ problem?: string; question: string; finding: string; ideas: { name: string; what: string; good: string; risk: string }[] };
+export type Reply = { assigned?: Choice; choice: Choice; asked: number; state: 'asked' | 'here' | 'failed'; /** Why it did not answer, or not in full. */ problem?: string; question: string; finding: string; ideas: { by?: string; name: string; what: string; good: string; risk: string }[] };
 
 /** Where a program should run, as the person says it. */
 export type There = { /** The name they use with ssh. */ host: string; slurm: boolean; /** Settings for Slurm, one on each line. */ options: string; /** What has to be done there first, as lines for a shell. */ setup: string; folder: string };
@@ -175,14 +192,14 @@ export type There = { /** The name they use with ssh. */ host: string; slurm: bo
 export type Job = There & { id: string; /** What exactly was sent. */ order: string; at: string; state: 'sending' | 'waiting' | 'running' | 'ended'; failed?: boolean | undefined; /** Its number in Slurm, or of the process. */ job?: string; note: string; /** When it was last looked at. */ seen?: string; /** The end of what it printed. */ said?: string; missed?: number | undefined };
 
 /** What one model is doing for a step, written down when it is asked and when it has answered. Everything the window says about who does what comes from this. */
-export type Doing = { model: string; name: string; provider: Provider; /** For example "writing Report". */ what: string; at: string; end?: 'done' | 'failed' };
+export type Doing = { model: string; name: string; provider: Provider; /** For example "writing Report". */ what: string; at: string; lastEvent?: string; /** Why its program has to try again, in its own words. */ trouble?: string; /** Bytes sent and received so far, and when that last grew. */ moved?: { sent: number; got: number; at: string }; end?: 'done' | 'failed' };
 /** What a model said it would choose. A preference, not a claim about the subject. */
 export type Vote = { model: string; name: string; /** The letter of the option. */ pick: string; why: string; at: string };
 /** What the checker was given, so that anyone can see how far its judgment reaches. */
 export type Given = { name: string; files: string[]; /** Pages it could see, of all. */ pages: number; of: number; /** It could compare with an earlier version. */ before?: boolean };
 
 /** An earlier try that something else took the place of. Its text, its checks and what was said about it are kept. */
-export type Try = { attempt: string; no: number; at: string; model: string; /** The version it was meant to become. */ to: number; why: 'corrected' | 'set-aside' | 'replaced' | 'failed' | 'stopped'; /** Why the person set it aside, or what they asked to change. */ said?: string; sha?: string; from?: Record<string, number>; feedback?: string[]; given?: Given; results: Result[]; unsupported?: string[] };
+export type Try = { items?: RevisionItem[]; wishes?: string[]; carry?: string[]; panel?: PanelReply[]; replies?: Reply[]; attempt: string; no: number; at: string; model: string; /** The version it was meant to become. */ to: number; why: 'corrected' | 'set-aside' | 'replaced' | 'failed' | 'stopped'; /** Why the person set it aside, or what they asked to change. */ said?: string; sha?: string; from?: Record<string, number>; feedback?: string[]; given?: Given; results: Result[]; unsupported?: string[] };
 
 /** A potential inconsistency detected between a targeted revision and the unchanged rest of the document. */
 export type ConsistencyConflict = { kind: 'stale-number' | 'broken-ref' | 'title-mismatch' | 'semantic'; location: string; detail: string; excerpt?: string };
@@ -204,7 +221,16 @@ export type RevisionTarget = {
   version: number | 'draft';
 };
 
+export type PanelInput = { file: string; version: number; bytes: number; sha: string };
+export type PanelReply = { assigned?: Choice; inputs?: PanelInput[]; issue?: string; choice: Choice; report: string; attempt: string };
 export type Attempt = {
+  items?: RevisionItem[];
+  manual?: true;
+  subject?: string;
+  once?: string;
+  panel?: PanelReply[];
+  /** The user explicitly asked to pass these instructions to subsequent writers. */
+  carry?: string[];
   id: string;
   step: string;
   state: 'working' | 'checking' | 'ready' | 'stopped' | 'failed';
@@ -226,6 +252,12 @@ export type Attempt = {
   wishes?: string[];
   /** It started from the text that was there, to change only what you asked for. */
   revised?: true;
+  /** The later document in which this was decided. What was made from this one stays approved. */
+  later?: string;
+  /** It started from the approved text, because only these inputs changed since. */
+  updates?: string[];
+  /** The program that was approved did not fit the new data and was changed. */
+  reprogrammed?: boolean;
   /** Strict marked-revision target when the user marked a specific passage or slide region. */
   target?: { spec: RevisionTarget; comment: string };
   /** Potential inconsistencies between a targeted revision and the unchanged rest of the document (never auto-rewritten). */
@@ -244,6 +276,8 @@ export type Attempt = {
   results: Result[];
   /** The answers to a brainstorm, one for each model. */
   replies?: Reply[];
+  /** Fingerprint of what a search brought, saved before anyone chose from it. */
+  looked?: string;
   /** You went on with fewer ideas than were asked for. */
   enough?: true;
   sha?: string;
@@ -255,10 +289,10 @@ export type Attempt = {
 };
 
 /** What a claim rests on. These are kinds of evidence, not a ladder. */
-export type Mark = { kind: 'computed' | 'sourced' | 'reviewed' | 'judged' | 'unverified'; /** The number or the words it is about. */ words: string; says: string; /** Where it came from, one step after another, back to the beginning. */ chain: { step: string; says: string }[] };
-export type Evidence = { blocks: { text: string; /** Exact verbatim source block when directly mappable (e.g. raw LaTeX paragraph or table). */ raw?: string; marks: Mark[] }[]; /** Who looked for claims without a source. */ reader?: string; /** What stands behind it although not everything passed. */ behind: { step: string; says: string }[] };
+export type Mark = { /** Keep different units, entities and percentage bases separate in review. */ scope?: string; /** Zero-based positions among identical numbers in this block. */ occurrences?: number[]; /** A review prompt, never proof of the value. */ reviewAs?: 'Assumption' | 'Allocation'; kind: 'computed' | 'sourced' | 'reviewed' | 'judged' | 'unverified'; /** The number or the words it is about. */ words: string; says: string; /** Where it came from, one step after another, back to the beginning. */ chain: { step: string; says: string }[] };
+export type Evidence = { chosen?: string; blocks: { option?: string; text: string; page?: number; /** Exact verbatim source block when directly mappable (e.g. raw LaTeX paragraph or table). */ raw?: string; marks: Mark[] }[]; /** Who looked for claims without a source. */ reader?: string; /** What stands behind it although not everything passed. */ behind: { step: string; says: string }[] };
 
-export type Event = { at: string; who: Maker | 'app'; what: string };
+export type Event = { call?: import('./usage.ts').StepCall; at: string; who: Maker | 'app'; what: string };
 
 /** Where the person put each step on the map, as parts of its width and height from 0 to 1. h: the height of the map in units of the drawing. many: names are small, as they were when the first step was moved. */
 export type Places = { h: number; many?: true; at: Record<string, { x: number; y: number }> };
@@ -272,7 +306,7 @@ export type Project = {
   /** Its files lie in one folder for each kind. Projects from before that keep theirs side by side until the person moves them. */
   grouped?: true;
   /** Copies of papers from approved lists of sources, in the folder papers. */
-  papers?: { of: string; file: string }[];
+  papers?: { of: string; file: string; cautions?: string[] }[];
   id: string;
   name: string;
   createdAt: string;
@@ -296,6 +330,8 @@ export type Project = {
   coordinator?: Choice;
   /** You let an AI make every decision. by: the models that can, the first of another company than the author. */
   pilot?: { by: Choice[]; since: string };
+  /** You are asked only at the decisions that matter, and wherever something is open. Neither this nor pilot: you approve every step. */
+  keys?: true;
   /** Everything that was decided in your place, the oldest first. It stays when you decide yourself again. */
   decisions?: Decision[];
 };
@@ -303,9 +339,22 @@ export type Project = {
 export type StepState = 'waiting' | 'working' | 'checking' | 'needs-you' | 'accepted' | 'out-of-date' | 'stopped' | 'failed' | /** You provide it, and it is needed now. */ 'your-turn' | /** Its program runs on another computer of yours. */ 'away';
 export type Outside = 'edited' | 'missing';
 /** Counts of unverified claims in a finished step, by unit. */
-export type FlagCounts = { sentences: number; numbers: number; quotes: number; total: number };
+export type FlagCounts = { unavailable?: true; conflicts?: number; assumptions?: number; sentences: number; numbers: number; quotes: number; total: number };
 /** What the window shows about one project. */
-export type ProjectView = { folder: string; project: Project; states: Record<string, StepState>; outside: Record<string, Outside>; /** Approved, but with changed checks that can be tried on it. */ tryable: string[]; /** Stopped, with a finished draft that the next run goes on from. */ kept: string[]; /** Steps whose approved program runs on your own hardware. */ apart: string[]; /** Steps that will start by themselves when what they use is ready. */ queued: string[]; /** The work goes on without you: what waits is decided by an AI. */ flying: boolean; /** What an AI is deciding now. No step means the plan. */ deciding: { step: string | null; name: string } | null; /** What the coordinator is doing now. */ thinking: string | null; /** Items from other projects that have a newer version there, and which one. */ offers: Record<string, number>; /** Unverified claim counts per approved step (sentences, numbers, quotes). */ flags?: Record<string, FlagCounts> };
+export type BudgetDetail = { summary: string; verified: number; rows: { line: string; kind: string; group?: string; value?: number; source?: { id: string; version: number; file: string; excerpt: string } }[] };
+/** What the approved checklist explicitly reports. Approval never grants permission to submit. */
+export type SubmissionReview = {
+  step: string;
+  version: number;
+  blocked: boolean;
+  blockers: { issue: string; owner: string; evidence: string }[];
+};
+export type FolderReview = {
+  token: string;
+  reason: string;
+  files: { name: string; source: boolean; missing: boolean; before?: string; after?: string }[];
+};
+export type ProjectView = { inputSizes?: Record<string, number>; /** Out of date only because an input has a newer version, so the person can keep them as they are. */ fitting?: string[]; /** For each step, the limits in pages that a table in its files states. */ limits?: Record<string, string>; folderEdits?: Record<string, number[]>; submission?: SubmissionReview; budgets?: Record<string, BudgetDetail>; reusable?: Record<string, string[]>; reviewNotes?: Record<string, string[]>; draftFlags?: Record<string, FlagCounts>; folder: string; project: Project; states: Record<string, StepState>; outside: Record<string, Outside>; /** Approved, but with changed checks that can be tried on it. */ tryable: string[]; /** Stopped, with a finished draft that the next run goes on from. */ kept: string[]; /** Steps whose approved program runs on your own hardware. */ apart: string[]; /** Steps that will start by themselves when what they use is ready. */ queued: string[]; /** The work goes on without you: what waits is decided by an AI. */ flying: boolean; /** What an AI is deciding now. No step means the plan. */ deciding: { step: string | null; name: string } | null; /** What the coordinator is doing now. */ thinking: string | null; /** Items from other projects that have a newer version there, and which one. */ offers: Record<string, number>; /** Unverified claim counts per approved step (sentences, numbers, quotes). */ flags?: Record<string, FlagCounts> };
 /** The conversation about all projects. */
 export type Talk = { chat: Message[]; thinking: string | null };
 /** The models you want for new projects and steps. */
@@ -314,6 +363,7 @@ export type Usual = { coordinator: Choice; worker: Choice; checker: Choice };
 export type Card = { folder: string; name: string; view: ProjectView | null; note: string };
 
 /** What the person fills in to start a project. */
+export type ReviewLevel = 'basic' | 'standard' | 'rigorous';
 export type NewProject = { folder: string; name: string; question: string; files: string[]; coordinator: Choice };
 
 export type Model = { id: string; name: string; /** What its maker says it is for. */ about?: string; efforts: string[]; effort: string };
@@ -355,7 +405,10 @@ export type DevicesView = {
   tailscale: { state: 'missing' | 'off' | 'starting' | 'sign-in' | 'approval' | 'on' | 'problem'; /** Its sign-in page can be opened. */ page: boolean; name: string; address: string; account: string; note: string }; problem: string };
 
 /** Everything the window can ask the app to do. */
+export type InputPick = { file: string; error?: string; pages?: number };
 export type Api = {
+  pickBatch(): Promise<InputPick[]>;
+  selectPages(file: string, first: number, last: number): Promise<string>;
   start(): Promise<Start>;
   agents(): Promise<AgentInfo[]>;
   /** Signs in with the agent's own page, or uses the sign-in this computer has. Ends when that is done or canceled. */
@@ -383,7 +436,7 @@ export type Api = {
   pickFolder(): Promise<string | null>;
   pickFiles(): Promise<string[]>;
   /** Names the project after your question, and makes its folder unless you chose one. Then the coordinator plans it, or the ready-made plan with this id is proposed. */
-  create(input: Omit<NewProject, 'folder' | 'name'> & { folder?: string }, how: string, /** An AI makes every decision. */ pilot?: boolean): Promise<ProjectView>;
+  create(input: Omit<NewProject, 'folder' | 'name'> & { folder?: string }, how: string, /** An AI makes every decision, or you make only the key ones. */ pilot?: boolean | 'keys', review?: ReviewLevel): Promise<ProjectView>;
   /** Gives an item you were asked for: a file, or what you wrote. Without text, a window to choose the file opens. For a step that runs a program, the file is the results you bring from your own hardware. */
   give(id: string, text: string | null, file?: string): Promise<void>;
   /** Saves a folder with the approved program and everything it needs to run on another computer. */
@@ -396,6 +449,7 @@ export type Api = {
   /** Sends an approved program that stopped with an error back to its author, and runs the corrected one once you approve it. */
   correct(id: string): Promise<void>;
   /** Goes on with the ideas that are there, although a model proposed fewer than it was asked for, or none. */
+  finishVoting(id: string, attempt: string): Promise<void>;
   enough(id: string): Promise<void>;
   /** Gives a step at work 30 more minutes for this try. */
   moreTime(id: string): Promise<void>;
@@ -406,7 +460,7 @@ export type Api = {
   /** Re-runs only checks and model review on the current draft or a saved try without regenerating the draft. */
   retryReview(id: string, which?: number): Promise<void>;
   /** Applies step or coordinator model changes to a named project folder. */
-  changeIn(folder: string, changes: Change[], coordinator?: Choice): Promise<void>;
+  changeIn(folder: string, changes: Change[], coordinator?: Choice, unstartedOnly?: boolean): Promise<void>;
   unlock(id: string, why: string): Promise<void>;
   openProject(): Promise<ProjectView | null>;
   /** Every project opened on this computer, the newest first. */
@@ -421,7 +475,14 @@ export type Api = {
   /** Takes the newer version of such a result, or stays with the one that is here. */
   renew(id: string, n: number): Promise<void>;
   keepLinked(id: string): Promise<void>;
+  /** What it was made from has changed, and the approved version stays as it is. */
+  stillFits(id: string): Promise<void>;
+  /** Puts a decision of this document into documents before it. */
+  align(id: string, wish: string, ids: string[]): Promise<void>;
   /** Starts these steps, or everything not finished. Each begins when what it uses is ready. */
+  retryPanelist(id: string, attempt: string, index: number): Promise<void>;
+  markRevision(id: string, attempt: string, index: number, decision: RevisionDecision): Promise<void>;
+  startRound(panel: string, document: string, version: number, follow: string[]): Promise<void>;
   go(ids: string[] | null): Promise<void>;
   /** Stops one step, or everything. */
   stop(id: string | null): Promise<void>;
@@ -430,19 +491,28 @@ export type Api = {
   /** Opens the page of a source in your browser. */
   visit(id: string, which: number | 'draft', key: string): Promise<string | void>;
   /** Tries to add the full text of an approved source to the project. */
-  paper(id: string, key: string): Promise<void>;
+  paper(id: string, key: string, readers?: string[], version?: number): Promise<void>;
+  correctSource(id: string, version: number | 'draft', key: string, details: { title: string; year: string; authors: string; venue: string; doi: string }): Promise<void>;
+  /** Adds a source by its DOI or its address to a list, or to the draft of one. A program looks up the details. */
+  addSource(id: string, which: number | 'draft', what: string): Promise<void>;
+  /** Looks up volume, issue, pages and authors that an earlier list lacks. */
+  completeList(id: string, which: number | 'draft'): Promise<void>;
+  /** Takes another option of a choice that is approved already. */
+  repick(id: string, version: number, pick: string, added: string): Promise<void>;
   /** The reason may be empty. */
   discard(id: string, why: string): Promise<void>;
   /** Takes back something later runs would be told. */
   untell(id: string, words: string): Promise<void>;
   /** Asks the agent to change what it wrote, optionally strictly bounded to a marked passage or slide region. */
-  revise(id: string, wish: string, target?: RevisionTarget): Promise<void>;
+  revise(id: string, wish: string, target?: RevisionTarget, carry?: string, standing?: boolean): Promise<void>;
   /** Saves direct user edits to an AI-designed editable slide deck as a new version (preserving prior versions). */
-  saveDeck(id: string, deckJson: string): Promise<void>;
+  saveDeck(id: string, deckJson: string, expected: string): Promise<void>;
   /** Exports available original sources and dependencies for Paper or Slides as a user-directed ZIP archive. */
-  exportFiles(id: string, which: number | 'draft'): Promise<ExportSummary>;
+  exportFiles(id: string, which: number | 'draft', firstReference?: number): Promise<ExportSummary>;
   /** Without names, a window to choose them opens. */
-  addFiles(files?: string[]): Promise<void>;
+  addFiles(files?: string[]): Promise<string[]>;
+  /** Fetches a public document and adds the whole of it to the project, like a file you chose. */
+  addPage(url: string): Promise<string[]>;
   change(changes: Change[]): Promise<void>;
   returnStep(id: string): Promise<void>;
   /** Looks for free copies of the papers in an approved list, and keeps them in the project folder. */
@@ -456,7 +526,7 @@ export type Api = {
   amend(message: string, changes: Change[]): Promise<void>;
   coordinator(choice: Choice): Promise<void>;
   /** Lets an AI make every decision and starts the work, or takes the decisions back. */
-  pilot(on: boolean): Promise<void>;
+  pilot(on: boolean | 'keys'): Promise<void>;
   useMine(id: string): Promise<void>;
   /** Changes a text you provided, such as the question. It becomes the next version. */
   rewrite(id: string, text: string): Promise<void>;
@@ -510,6 +580,7 @@ export type Api = {
   setHome(): Promise<void>;
   /** These three take only a folder from the list of your projects. */
   openAt(folder: string): Promise<ProjectView>;
+  renameProject(folder: string, name: string): Promise<string>;
   showProject(folder: string): Promise<void>;
   /** What is in the folder that does not belong to the project, and why it cannot be removed now, if so. */
   leaving(folder: string): Promise<{ there: boolean; others: string[]; problem: string }>;
@@ -520,7 +591,10 @@ export type Api = {
   /** The language that agents write to the person in. */
   language(tag: string): Promise<void>;
   look(): Promise<ProjectView | null>;
-  show(id: string | null): Promise<void>;
+  show(id: string | null, version?: number): Promise<void>;
+  folderReview(id: string, version: number): Promise<FolderReview>;
+  saveFolderEdits(id: string, version: number, token: string): Promise<void>;
+  restoreFolder(id: string, version: number, token: string): Promise<void>;
   /** Makes a step from the person's own words, or changes the one that is given. Only a suggestion comes back. id: the step is in the plan already. */
   draft(words: string, now: { id?: string; set: StepSettings; uses: string[] } | null, using?: string): Promise<Draft>;
   /** Asks macOS for the microphone, the first time with its own question. False if the person has turned it off. */

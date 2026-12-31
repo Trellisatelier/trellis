@@ -1,0 +1,9 @@
+DATA RETENTION POLICY, VERSION 4
+
+1. Projects must keep raw data for seven years after the final report. Processed data should be kept for three years.
+
+2. Access logs are not covered by section 1. They may be deleted after 90 days unless an inquiry is open.
+
+3. A project may ask for an exception. Requests have to reach the data office at least 30 days before the planned deletion. The data office answers within 10 working days.
+
+4. This version applies to projects approved on or after 1 March 2026. Earlier projects stay under version 3 until their next renewal.

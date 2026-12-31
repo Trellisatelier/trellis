@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -21,7 +21,7 @@ const bad: Result = { check: 'c', by: 'codex', pass: false, reason: 'no' };
 test('a project is ordinary files, and only approved work is among them', () => {
   const csv = join(fresh(), 'data.csv'); writeFileSync(csv, 'school,change\nA,1.8\n');
   const s = make(undefined, [csv]);
-  assert.deepEqual(readdirSync(s.folder, { recursive: true }).map(String).filter((f) => !f.startsWith('.')).sort(), ['data', 'data/data.csv', 'steps', 'steps/Question.md']);
+  assert.deepEqual(readdirSync(s.folder, { recursive: true }).map(String).filter((f) => !f.startsWith('.') && !f.endsWith('.trellis-version')).sort(), ['data', 'data/data', 'data/data.csv', 'data/data/v1', 'data/data/v1/data.csv', 'steps', 'steps/Question', 'steps/Question.md', 'steps/Question/v1', 'steps/Question/v1/Question.md'].sort());
   assert.equal(s.state('report'), 'waiting');
   const id = drafted(s, 'It rose.');
   assert.equal(s.state('report'), 'needs-you');
@@ -106,6 +106,33 @@ test('closing while an agent works leaves the step stopped', () => {
   const again = Store.open(s.folder);
   assert.equal(again.state('report'), 'stopped'); assert.match(again.project.attempts.report!.note, /closed/);
   again.begin('report');
+});
+
+test('a stopped rerun uses the approval only while the inputs, feedback and instructions match', () => {
+  const s = make();
+  s.change([{ do: 'add', id: 'review', set: step({ name: 'Review', needs: ['report'] }) },
+    { do: 'add', id: 'final', set: step({ name: 'Final', needs: ['review'] }) }]);
+  const ids = ['report', 'review', 'final'];
+  for (const id of ids) s.approve(id, drafted(s, id, [], id));
+  const versions = structuredClone(s.project.versions);
+  const change = (set: Partial<ReturnType<typeof step>>) => s.change([{ do: 'change', id: 'report', set }]);
+  change({ feedback: { review: 1 } });
+  const a = s.begin('report');
+  s.update(a, { state: 'stopped', note: 'You stopped this.' });
+  const states = () => ids.map((id) => s.state(id));
+  const stale = ['stopped', 'out-of-date', 'out-of-date'];
+  assert.deepEqual(states(), stale);
+  change({ feedback: {} });
+  assert.deepEqual(states(), ['accepted', 'accepted', 'accepted']);
+  assert.deepEqual(s.project.versions, versions);
+  assert.equal(Store.open(s.folder).ready('final')?.n, 1);
+  const goal = s.step('report').goal;
+  change({ goal: 'Use a different method.' });
+  assert.deepEqual(states(), stale);
+  change({ goal });
+  s.rewrite('question', 'A new question');
+  assert.deepEqual(states(), stale);
+  assert.equal(s.ready('final'), undefined);
 });
 
 test('stopping between saving and copying repairs itself', () => {
@@ -211,7 +238,7 @@ test('a project from before there were folders stays as it is, until its files a
   mkdirSync(join(at, 'steps')); writeFileSync(join(at, 'steps/Question.md'), 'mine'); assert.throws(() => old.group(), /already a file steps\/Question\.md/); assert.deepEqual([old.outside(), old.project.grouped], [{}, undefined]); rmSync(join(at, 'steps'), { recursive: true });
   writeFileSync(join(at, 'My report.md'), 'edited'); assert.throws(() => old.group(), /edited outside/); writeFileSync(join(at, 'My report.md'), '# R');
   old.group(); for (const x of [old, Store.open(at)]) assert.deepEqual([x.outside(), x.others(), Object.keys(x.made('report', 1)).sort()], [{}, ['other.txt'], ['change.png', 'results.json', 'second-program.py']]);
-  assert.deepEqual(readdirSync(at, { recursive: true }).map(String).filter((f) => !f.startsWith('.') && /\./.test(f)).sort(), ['code/My-report/second-program.py', 'other.txt', 'results/My-report/change.png', 'results/My-report/results.json', 'steps/My report.md', 'steps/Question.md']);
+  assert.deepEqual(readdirSync(at, { recursive: true }).map(String).filter((f) => !f.startsWith('.') && !/\/v\d+\//.test(f) && /\./.test(f)).sort(), ['code/My-report/second-program.py', 'other.txt', 'results/My-report/change.png', 'results/My-report/results.json', 'steps/My report.md', 'steps/Question.md']);
 });
 
 test('files can be added later, and a project from the first version still opens', () => {
@@ -229,7 +256,9 @@ test('where the steps stand is only the picture: it is kept, makes nothing out o
   const s = make(), at = { question: { x: 0.9, y: 0.1 }, report: { x: 0.1, y: 1 } }; s.approve('report', drafted(s, 'It rose.'), ''); s.arrange({ h: 300, at: { ...at, gone: { x: 0, y: 0 } } });
   assert.deepEqual(Store.open(s.folder).project.places, { h: 300, at }); assert.equal(s.state('report'), 'accepted'); assert.throws(() => s.arrange({ h: 300, at: { report: { x: 2, y: 0 } } }));
   const file = join(s.folder, '.trellis/project.json'), p = JSON.parse(readFileSync(file, 'utf8')); writeFileSync(file, JSON.stringify({ ...p, places: { question: { col: 0, lane: 0.5 } } })); assert.equal(Store.open(s.folder).project.places, undefined);
-  s.arrange(null); assert.equal(s.project.places, undefined);
+  assert.throws(() => s.arrange(null), /record changed on disk/);
+  const reopened = Store.open(s.folder);
+  reopened.arrange(null); assert.equal(reopened.project.places, undefined);
 });
 
 test('whatever is on the map can get another name, and nothing has to be done again', () => {
@@ -340,4 +369,89 @@ test('feedback drawn on a proposal follows new ids through rename and approval',
   s.decide(m.id, true);
   assert.deepEqual(s.step('explore').feedback, { assess: 0 });
   assert.deepEqual(s.step('assess').needs, ['explore']);
+});
+
+test('a stale project cannot overwrite a newer decision or its version files', () => {
+  const current = make(), stale = Store.open(current.folder);
+  const old = drafted(stale, 'Old report.');
+  const latest = Store.open(current.folder);
+  latest.discard('report', 'Replace the report.');
+  latest.approve('report', drafted(latest, 'Updated report.'));
+  assert.throws(() => stale.approve('report', old), /record changed on disk/);
+  assert.equal(Store.open(current.folder).read('report'), 'Updated report.');
+});
+
+test('approval revalidates an input even when an earlier evidence scan succeeded', () => {
+  const s = make(), key = drafted(s, 'A new draft.');
+  s.view();
+  const path = s.versionPath(s.step('question'), 1), original = readFileSync(path);
+  writeFileSync(path, 'Changed after the check.');
+  assert.throws(() => s.approve('report', key), /changed after it was checked/);
+  assert.equal(s.current('report'), undefined);
+  writeFileSync(path, original);
+  s.approve('report', key);
+  assert.equal(s.read('report'), 'A new draft.');
+});
+
+test('a failed evidence scan is visible and retryable, and automatic approval waits', () => {
+  const s = make();
+  s.change([{ do: 'change', id: 'report', set: { auto: true } }]);
+  drafted(s, 'Check 154 nodes.', [{ check: 'Clear', by: 'codex', pass: true, reason: 'Fine.' }]);
+  const file = s.versionPath(s.step('question'), 1);
+  const bytes = readFileSync(file);
+  writeFileSync(file, 'Wrong source.');
+  assert.equal(s.view().draftFlags?.report?.unavailable, true);
+  assert.equal(s.acceptIfPassed('report'), false);
+  writeFileSync(file, bytes);
+  assert.equal(s.view().draftFlags?.report?.numbers, 1);
+});
+
+test('version folders isolate edits, reject stale comparisons and save older edits as a new version', () => {
+  const s = make();
+  s.approve('report', drafted(s, 'First.'));
+  s.approve('report', drafted(s, 'Second.'));
+  const root = join(s.folder, 'steps/Report'), one = join(root, 'v1/Report.md');
+  assert.equal(s.versionFolder('report', 1), join(root, 'v1'));
+  assert.deepEqual(s.others(), []);
+  writeFileSync(one, 'Revised.');
+  assert.deepEqual(s.view().folderEdits, { report: [1] });
+  assert.deepEqual(s.outside(), {});
+  const prior = s.folders.review(s, 'report', 1).review;
+  assert.equal(prior.files[0]!.before, 'First.');
+  assert.equal(prior.files[0]!.after, 'Revised.');
+  writeFileSync(one, 'Final.');
+  assert.throws(() => s.saveFolderEdits('report', 1, prior.token), /changed again/);
+  assert.throws(() => s.restoreFolder('report', 1, prior.token), /changed again/);
+  const reopened = Store.open(s.folder);
+  assert.equal(readFileSync(one, 'utf8'), 'Final.');
+  const r = reopened.folders.review(reopened, 'report', 1);
+  reopened.saveFolderEdits('report', 1, r.review.token);
+  assert.deepEqual([1, 2, 3].map((i) => reopened.read('report', i)), ['First.', 'Second.', 'Final.']);
+  assert.equal(readFileSync(one, 'utf8'), 'First.');
+  assert.equal(readFileSync(join(root, 'v3/Report.md'), 'utf8'), 'Final.');
+  assert.equal(readFileSync(join(s.folder, 'steps/Report.md'), 'utf8'), 'Final.');
+  assert.deepEqual(reopened.current('report')!.results, []);
+  assert.equal(reopened.view().folderEdits, undefined);
+  assert.equal(readFileSync(join(root, readdirSync(root).find((f) => f.startsWith('v1-edits-'))!, 'Report.md'), 'utf8'), 'Final.');
+  rmSync(one);
+  const missing = reopened.folders.review(reopened, 'report', 1).review;
+  assert.ok(missing.reason && missing.files[0]!.missing);
+  reopened.restoreFolder('report', 1, missing.token);
+  assert.equal(readFileSync(one, 'utf8'), 'First.');
+  assert.equal(reopened.current('report')!.n, 3);
+});
+
+test('unrelated version folders, including symlinks, cannot be overwritten or imported', () => {
+  const s = make(), path = join(s.folder, 'steps/Report/v1');
+  mkdirSync(path, { recursive: true });
+  writeFileSync(join(path, 'Report.md'), 'Other.');
+  s.approve('report', drafted(s, 'Checked.'));
+  const own = s.versionFolder('report', 1);
+  assert.notEqual(path, own);
+  assert.equal(readFileSync(join(path, 'Report.md'), 'utf8'), 'Other.');
+  const source = join(own, 'Report.md');
+  rmSync(source);
+  symlinkSync(join(path, 'Report.md'), source);
+  assert.ok(s.folders.review(s, 'report', 1).review.reason);
+  assert.equal(s.read('report'), 'Checked.');
 });

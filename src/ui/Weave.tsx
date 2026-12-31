@@ -1,10 +1,10 @@
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useGraphZoom, type GraphPosition } from './GraphZoom.tsx';
 import { useConnections, type ConnectMode } from './Connections.tsx';
 import { Menu, type Entry } from './Menu.tsx';
 import { origin, type Change, type Places, type Project, type ProjectView, type Step, type StepState } from '../shared/types.ts';
 import { draftHistory, modelsOf, notices } from '../shared/plan.ts';
-import { both, scatter, weave } from './layout.ts';
+import { both, implied, scatter, weave } from './layout.ts';
 import { connectedSteps, LOOK, nodeBadge, phoneSteps, WORDS } from './review.ts';
 import './weave.css';
 import { hue, nameOf } from '../shared/who.ts';
@@ -38,14 +38,45 @@ type Props = {
 };
 export type Home = { one?: (() => void) | undefined; all?: (() => void) | undefined };
 
+/** More connections than this cross so often that they cannot be followed. */
+const MANY = 18;
 /** Everywhere on the map, but never so near its side that the name is lost. */
 const spot = (x: number, y: number) => ({ x: Math.min(0.97, Math.max(0.03, x)), y: Math.min(1, Math.max(0, y)) });
+
+/** You added it, and there are steps, but none of them opens it. */
+const unused = (steps: Step[], s: Step) => s.kind === 'you' && s.id !== 'question' && steps.some((x) => x.kind === 'agent') && !steps.some((x) => x.needs.includes(s.id));
 
 export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, onConnect, graphPosition, connectMode, menu }: Props) {
   const [asked, setAsked] = useState<{ x: number; y: number; id: string | null; items: Entry[] } | null>(null), shut = useCallback(() => setAsked(null), []);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [trial, setTrial] = useState<Places | null>(null), drag = useRef<{ x: number; y: number; from: Places; wide: number; tall: number; to?: Places } | null>(null), dragged = useRef(false), wvRef = useRef<HTMLDivElement>(null), kept = trial ?? places;
-  const steps = before ? both(before, after) : after, w = kept ? scatter(steps, kept, band) : weave(steps, band), step = (id: string) => steps.find((s) => s.id === id)!;
+  // The SVG fills the canvas non-uniformly. Uniform zoom leaves this ratio unchanged.
+  const [aspect, setAspect] = useState<number>();
+  const hasReturns = !!kept || after.some((s) => s.feedback);
+  const zoomable = !band && !!onOpen;
+  useLayoutEffect(() => {
+    if (!hasReturns) return;
+    const canvas = wvRef.current!;
+    const update = ({ width, height }: DOMRectReadOnly) => {
+      if (width && height) setAspect(height / width);
+    };
+    update(canvas.getBoundingClientRect());
+    const observer = new ResizeObserver(([entry]) => update(entry!.contentRect));
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [hasReturns, zoomable]);
+  const steps = before ? both(before, after) : after, w = kept ? scatter(steps, kept, band, aspect) : weave(steps, band), step = (id: string) => steps.find((s) => s.id === id)!;
+  // Align labels across the row, but keep stacked inputs close to their own ports.
+  const rowHeight = new Map<number, number>(), stacked = new Set<number>();
+  let minHeight = 0;
+  if (!kept) for (const n of w.nodes) {
+    rowHeight.set(n.top, Math.max(n.stretch, rowHeight.get(n.top) ?? 0));
+    for (const other of w.nodes) if (other.left === n.left && other.top > n.top) {
+      stacked.add(n.left);
+      const gap = other.top - n.top - (other.stretch + n.stretch) / 2;
+      if (gap > 0) minHeight = Math.max(minHeight, (w.height > 400 ? 94 : 124) * 100 / gap);
+    }
+  }
   const states = Object.fromEntries(steps.map((s) => [s.id, known[s.id] ?? 'waiting'])), used = (all: Step[] | undefined, a: string, b: string) => !!all?.find((s) => s.id === b)?.needs.includes(a);
   const change = (a: string, b: string) => (!before ? '' : !used(before, a, b) ? 'new' : !used(after, a, b) ? 'cut' : ''), turned = (id: string) => (!before ? '' : !before.some((s) => s.id === id) ? ' new' : !after.some((s) => s.id === id) ? ' cut' : '');
   const lit = (from: string, to: string) => !change(from, to) && states[from] === 'accepted' && !['waiting', 'stopped', 'failed'].includes(states[to]!);
@@ -53,15 +84,17 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   const spread = new Set(ripple ? [ripple] : []); if (ripple) for (const s of steps) if (s.kind === 'agent' && s.needs.some((n) => spread.has(n))) spread.add(s.id);
   const many = kept ? !!kept.many : w.height > 400, whole = !band && !before && steps.length > 1 && steps.every((s) => states[s.id] === 'accepted');
 
-  const zoomable = !band && !!onOpen;
   const zoom = useGraphZoom(zoomable, graphPosition);
   const editable = !band && !!onConnect && after.length > 1;
-  const links = useConnections({ steps: after, layout: w, versions: versions ?? {}, save: editable ? onConnect : undefined, mode: connectMode });
+  const links = useConnections({ steps: after, layout: w, aspect, states, versions: versions ?? {}, save: editable ? onConnect : undefined, mode: connectMode });
 
   // Highlight focused, hovered, or selected path while gently de-emphasizing unrelated strands/nodes.
-  const activeId = links.source || connectMode ? null : selected ?? focusId;
+  const activeId = links.source || connectMode ? null : focusId ?? selected;
   const related = connectedSteps(steps, activeId);
   const strandHi = (from: string, to: string) => !!activeId && (from === activeId || to === activeId);
+  /** In a big plan, a connection that others already show is drawn only while you look at one of its ends. */
+  const spare = w.strands.length > MANY && !connectMode && !links.source ? implied(steps) : new Set<string>();
+  const strandOff = (from: string, to: string) => spare.has(`${from}>${to}`) && !strandHi(from, to) && change(from, to) !== 'cut' && !(ripple && spread.has(from));
   const strandDim = (from: string, to: string) => !!activeId && related.size > 0 && !strandHi(from, to);
   const nodeHi = (id: string) => !!activeId && id !== activeId && related.has(id);
   const nodeDim = (id: string) => !!activeId && related.size > 0 && !related.has(id);
@@ -85,6 +118,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
       legendModels.set(s.worker.provider, { name: label, color: colorOf(s) });
     }
   }
+  const strands = w.strands.filter((s) => !strandOff(s.from, s.to)), look = (from: string, to: string) => (strandHi(from, to) ? ' hi' : strandOff(from, to) ? ' off' : strandDim(from, to) ? ' dim' : '');
   const bySource = [...Map.groupBy(w.strands, (s) => s.from).entries()];
   const orderedIds = [...w.nodes].sort((a, b) => a.left - b.left || a.top - b.top).map((n) => n.id);
   const focusNode = (id: string) => wvRef.current?.querySelector<HTMLButtonElement>(`button.nd[data-node-id="${CSS.escape(id)}"]:enabled`)?.focus();
@@ -127,6 +161,12 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   const hold = (id: string) => ({
     onKeyDown: onNodeKey(id),
     title: onMove ? `${step(id).name} — Drag to move. Right-click for more` : step(id).name,
+    ...(connectMode ? links.handles(id) : {
+      onClick: () => {
+        if (!dragged.current) onOpen?.(id);
+        dragged.current = false;
+      },
+    }),
     ...(!onMove ? {} : {
       onPointerDown: (e: React.PointerEvent<HTMLElement>) => { dragged.current = false; if (e.button || e.ctrlKey || e.pointerType === 'touch' || trial) return; drag.current = { x: e.clientX, y: e.clientY, ...measure(e.currentTarget) }; e.currentTarget.setPointerCapture(e.pointerId); },
       onPointerMove: (e: React.PointerEvent) => { const d = drag.current; if (!d || (!d.to && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4)) return; dragged.current = true; setTrial((d.to = shift(d.from, id, (e.clientX - d.x) / d.wide, (e.clientY - d.y) / d.tall))); },
@@ -136,6 +176,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   const legend = !band && (zoomable || legendModels.size > 0) && <div className="weave-legend" aria-label="Graph legend">
     <div className="row">{[...legendModels.values()].map((m) => <span key={m.name} className="leg-item"><i className="dot" style={{ background: m.color }} />{m.name}</span>)}</div>
     {!editable && <span className="g leg-note">Taller bars connect more inputs</span>}
+    {strands.length < w.strands.length && <span className="g leg-note">Point at a step to see all its connections</span>}
     {zoom.controls}
   </div>;
   const drawing = (
@@ -143,18 +184,18 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
         <svg viewBox={`0 0 ${w.width} ${w.height}`} preserveAspectRatio="none" fill="none" aria-hidden="true">
           {bySource.map(([fromId, group]) => (
             <g key={fromId} className="src-grp">
-              <g className="casings">{group.map((s) => <path key={s.from + s.to} className={`cs${strandDim(s.from, s.to) ? ' dim' : ''}`} d={s.casing} />)}</g>
-              <g className="base">{group.map((s) => <g key={s.from + s.to} className={`${change(s.from, s.to)}${turned(s.from) || turned(s.to) ? '' : ' alone'}${strandHi(s.from, s.to) ? ' hi' : strandDim(s.from, s.to) ? ' dim' : ''}`} style={{ '--sp': colorOf(step(s.from)) } as React.CSSProperties}><g className="th">{s.threads.map((d, i) => <path key={i} d={d} />)}</g></g>)}</g>
+              <g className="casings">{group.map((s) => <path key={s.from + s.to} className={`cs${look(s.from, s.to).replace(' hi', '')}`} d={s.casing} />)}</g>
+              <g className="base">{group.map((s) => <g key={s.from + s.to} className={`${change(s.from, s.to)}${turned(s.from) || turned(s.to) ? '' : ' alone'}${look(s.from, s.to)}`} style={{ '--sp': colorOf(step(s.from)) } as React.CSSProperties}><g className="th">{s.threads.map((d, i) => <path key={i} d={d} />)}</g></g>)}</g>
               {group.map((s) => (
-                <g key={s.from + s.to} className={`${spread.has(s.from) && step(s.to).kind === 'agent' ? 'st spread' : 'st'}${strandHi(s.from, s.to) ? ' hi' : strandDim(s.from, s.to) ? ' dim' : ''}`} data-from={s.from} data-to={s.to} data-lit={lit(s.from, s.to)} style={{ '--l': `${s.length}px`, '--sp': colorOf(step(s.from)), '--o': lit(s.from, s.to) ? '0px' : `${s.length}px` } as React.CSSProperties}>
+                <g key={s.from + s.to} className={`${spread.has(s.from) && step(s.to).kind === 'agent' ? 'st spread' : 'st'}${look(s.from, s.to)}`} data-from={s.from} data-to={s.to} data-lit={lit(s.from, s.to)} style={{ '--l': `${s.length}px`, '--sp': colorOf(step(s.from)), '--o': lit(s.from, s.to) ? '0px' : `${s.length}px` } as React.CSSProperties}>
                   <g className="th">{s.threads.map((d, i) => <path key={i} d={d} />)}</g>
                   {flowing(s.from, s.to) && <path className="fl" d={s.casing} />}
                 </g>
               ))}
             </g>
           ))}
-          {editable && w.strands.map(({ from, to, casing }) => used(after, from, to) &&
-            <path key={from + ':' + to} className="link-hit" data-from={from} data-to={to} d={casing} onClick={() => links.open({ from, to })}>
+          {editable && strands.map(({ from, to, casing }) => used(after, from, to) &&
+            <path key={from + ':' + to} className="link-hit" d={casing} {...links.route(from, to)}>
               <title>{step(from).name} → {step(to).name}</title>
             </path>)}
         </svg>
@@ -162,7 +203,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
         {w.nodes.map((n) => {
           const s = step(n.id), st = states[n.id]!;
           const hist = versions && attempts ? draftHistory({ versions, attempts, tries }, n.id) : null;
-          const { label, look } = nodeBadge(s, st, { outside, queued, decided, offers, turned: turned(n.id), histLabel: hist?.label });
+          const { label, look } = nodeBadge(s, st, { outside, queued, decided, offers, turned: turned(n.id), histLabel: hist?.label, unused: unused(after, s) });
           const badgeKind = s.kind === 'you' && st === 'accepted' && !outside[n.id] && !offers[n.id] ? 'in' : look;
           const multiForProvider = s.kind === 'agent' && !!s.worker && (providerModels.get(s.worker.provider)?.size ?? 0) > 1;
           const sub = hist ? `${hist.attempts} ${hist.attempts === 1 ? 'attempt' : 'attempts'}`
@@ -173,23 +214,18 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
             : multiForProvider ? s.worker!.name : '';
           return (
             <Fragment key={n.id}>
-              <button data-node-id={n.id}
+              <button data-node-id={n.id} data-stack={stacked.has(n.left) ? (n.left === w.nodes[0]?.left ? 'inputs' : 'branch') : undefined}
                 data-link={links.source === n.id ? 'source' : links.targets.has(n.id) ? 'target' : undefined}
                 aria-pressed={connectMode ? links.source === n.id : undefined}
                 className={`nd ${look}${selected === n.id ? ' sel' : ''}${nodeHi(n.id) ? ' hi' : ''}${nodeDim(n.id) ? ' dim' : ''}${turned(n.id)}`} {...hold(n.id)}
                 onMouseEnter={() => setFocusId(n.id)} onMouseLeave={() => setFocusId((cur) => (cur === n.id ? null : cur))}
                 onFocus={() => setFocusId(n.id)} onBlur={() => setFocusId((cur) => (cur === n.id ? null : cur))}
                 onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, n.id))}
-                onClick={() => {
-                  if (connectMode) links.pick(n.id);
-                  else if (!dragged.current) onOpen?.(n.id);
-                  dragged.current = false;
-                }}
                 disabled={!onOpen || !known[n.id] || (!!connectMode && !after.some((x) => x.id === n.id))}
                 aria-label={connectMode ? s.name : `Open ${s.name} (${sub ? `${label}, ${sub}` : label})`}
                 aria-keyshortcuts={onMove ? 'ArrowLeft ArrowRight Home End Shift+ArrowLeft Shift+ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+F10' : 'ArrowLeft ArrowRight Home End'}
-                style={{ left: `${n.left}%`, top: `${n.top}%`, '--s': `${n.stretch}%`, '--d': `${n.delay}s`, ...(n.room ? { '--g': n.room } : {}), '--e': Math.min(n.left, 100 - n.left), '--c': colorOf(s) } as React.CSSProperties}>
-                <i /><b>{s.name}</b>
+                style={{ left: `${n.left}%`, top: `${n.top}%`, '--s': `${n.stretch}%`, '--label-gap': (stacked.has(n.left) ? 0 : (rowHeight.get(n.top) ?? n.stretch) - n.stretch) / 2 + 'cqh', '--d': `${n.delay}s`, ...(n.room ? { '--g': n.room } : {}), '--e': Math.min(n.left, 100 - n.left), '--c': colorOf(s) } as React.CSSProperties}>
+                <i /><b title={s.name}>{s.name}</b>
                 <span><em className={`st-badge ${badgeKind}`}>{label}</em>{sub && <small>{sub}</small>}</span>
               </button>
               {links.port(n, s)}
@@ -200,10 +236,11 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
   );
   return (
     <>
-      <div ref={zoom.viewport} onKeyDown={zoom.key} className={`map${zoomable ? ' zoomable' : ''}${trial ? ' moving' : ''}${band ? ' band' : ''}${many ? ' many' : ''}${whole ? ' whole' : ''}`} role="region" aria-label="Project pipeline graph" onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, null))}>
+      {links.guide}
+      <div ref={zoom.viewport} onKeyDown={zoom.key} className={`map${zoomable ? ' zoomable' : ''}${trial ? ' moving' : ''}${band ? ' band' : ''}${band && w.height > 250 ? ' tight' : ''}${many ? ' many' : ''}${whole ? ' whole' : ''}`} role="region" aria-label="Project pipeline graph" onContextMenu={menu && ((e) => ask(e, e.clientX, e.clientY, null))}>
         {asked && <Menu x={asked.x} y={asked.y} name={asked.id ? step(asked.id).name : 'Steps'} items={asked.items} onClose={shut} />}
         {zoomable ? (
-          <div ref={zoom.canvas} {...zoom.background} className="map-canvas" data-enlarged={zoom.scale > 1 || undefined} data-editable={editable || undefined} style={{ '--g': w.gap, zoom: zoom.scale } as React.CSSProperties}>
+          <div ref={zoom.canvas} {...zoom.background} className="map-canvas" data-enlarged={zoom.scale > 1 || undefined} data-editable={editable || undefined} style={{ '--g': w.gap, zoom: zoom.scale, ...(minHeight ? { minHeight: Math.ceil(minHeight) + 104 } : {}) } as React.CSSProperties}>
             {drawing}
           </div>
         ) : drawing}
@@ -233,7 +270,7 @@ export function StepList({ phone, view, onOpen }: { phone?: boolean; view: Proje
             return (
               <tr key={s.id}>
                 <td><i className="dot" style={{ background: colorOf(s) }} /> <b>{s.name}</b>{ver && <small className="g"> v{ver.n}</small>}</td>
-                <td><span className={`st-badge ${badgeKind}`}>{hist ? hist.summary : label}</span>{warn && <small className="warn"> · {warn.says}</small>}</td>
+                <td><span className={`st-badge ${badgeKind}`}>{hist ? hist.summary : label}</span>{view.reviewNotes?.[s.id]?.length && <small className="warn"> · {view.reviewNotes[s.id]![0]}</small>}{warn && <small className="warn"> · {warn.says}</small>}</td>
                 {!phone && <><td className="g">{s.needs.length ? [...s.needs.map(stepName), ...Object.entries(s.feedback ?? {}).map(([x, n]) => `↶ ${stepName(x)} ${n ? 'v' + n : '—'}`)].join(', ') : s.kind === 'you' ? 'Provided input' : 'None'}</td>
                 <td className="g">{s.kind === 'you' ? 'You' : modelsOf(s).map((m) => m.name).join(' / ')}</td></>}
                 <td><button className="b sm" aria-label={`Open ${s.name}`} onClick={() => onOpen(s.id)}>Open</button></td>

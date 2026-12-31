@@ -81,7 +81,7 @@ describe('AI-designed editable Slides alongside retained LaTeX Beamer option', (
         async ask() {
           if (!revMode) return { document: formatSlideDeck(SAMPLE_DECK), remarks: '' };
           const updated: SlideDeck = {
-            ...SAMPLE_DECK,
+            ...SAMPLE_DECK, title: 'Edited',
             slides: SAMPLE_DECK.slides.map((s, i) => (i === 1 ? { ...s, title: 'Headline Power Results' } : s)),
           };
           return { document: formatSlideDeck(updated), remarks: '' };
@@ -113,8 +113,23 @@ describe('AI-designed editable Slides alongside retained LaTeX Beamer option', (
     assert.ok(marks.some(([k, w]) => k === 'unverified' && w === '33.7'));
     assert.equal(flagCounts(ev).numbers, 1);
 
-    // Approve v1
-    store.approve(slidesId, a.sha!);
+    // Inline edits must retire all previous verdicts, including a review in flight.
+    const firstText = store.draft(slidesId);
+    store.saveDeck(slidesId, formatSlideDeck({ ...SAMPLE_DECK, title: 'Edited' }), a.sha);
+    const editedDraft = store.project.attempts[slidesId]!;
+    assert.notEqual(editedDraft.id, a.id);
+    assert.equal(editedDraft.given, undefined);
+    assert.equal(editedDraft.unsupported, undefined);
+    assert.equal(editedDraft.results.length, 1);
+    assert.equal(editedDraft.results[0]!.pass, false);
+    assert.throws(() => store.saveDeck(slidesId, firstText, a.sha), /not the draft/);
+    assert.throws(() => store.approve(slidesId, editedDraft.sha!), /Say why/);
+    assert.equal(Store.open(store.folder).tried(slidesId, 0).before, firstText);
+    await runner.retryReview(store, slidesId);
+    const reviewed = store.project.attempts[slidesId]!;
+    assert.equal(reviewed.sha, editedDraft.sha);
+    assert.ok(reviewed.results.some((r) => r.by === 'codex' && r.pass));
+    store.approve(slidesId, reviewed.sha!);
     assert.equal(store.versions(slidesId).length, 1);
     const v1 = store.read(slidesId, 1);
 

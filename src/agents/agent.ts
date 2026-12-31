@@ -1,11 +1,13 @@
 import type { AgentInfo, Allowance, Choice, Provider } from '../shared/types.ts';
 import { Plain } from '../shared/types.ts';
-import type { Account } from './process.ts';
+import type { Account, Traffic } from './process.ts';
 
 /** The engine knows only this. Everything about one provider stays in that provider's file. */
-export type Job = { choice: Choice; prompt: string; signal: AbortSignal; note: (what: string) => void; /** What this is for, such as "writing Report". */ doing?: string };
+export type Job = { /** Told now and then how much went back and forth. */ traffic?: (t: Traffic) => void; /** Its program could not get through and tries again by itself. Told with the reason it gives, and with nothing once it got through. */ trouble?: (why: string) => void; usage?: (reported: unknown) => void; choice: Choice; prompt: string; signal: AbortSignal; note: (what: string) => void; /** What this is for, such as "writing Report". */ doing?: string };
 
 export type Agent = {
+  /** Effective model for this attempt, including a replacement after an outage. */
+  current?(): Choice;
   info(): Promise<AgentInfo>;
   /** Why it may not be used now, for example because the person disconnected it. */
   off?(): string | undefined;
