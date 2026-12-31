@@ -65,6 +65,14 @@ export async function launch(env: Record<string, string> = {}, size = (process.e
         for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: (x + right) / 2, y: (y + bottom) / 2, button: 'left', clickCount: 1 });
       }
     },
+    enableTouch: () => send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }),
+    async pinch(selector: string, from: number, to: number) {
+      const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
+      const points = (gap: number) => [0, 1].map((id) => ({ id, x: x + (id - 0.5) * gap, y }));
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: points(from) });
+      for (const t of [0.25, 0.5, 0.75, 1]) await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: points(from + t * (to - from)) });
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    },
     async hover(selector: string) {
       const [x, y] = await run(`const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });

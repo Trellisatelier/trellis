@@ -50,7 +50,7 @@ node --test test/devices.test.ts test/companion.test.ts test/updates.test.ts
 node --test --test-name-pattern='devices: a phone' test/app.test.ts
 ```
 
-Set `TRELLIS_APP` to the executable inside a packaged app to test that build, for example `$PWD/dist/mac-arm64/Trellis.app/Contents/MacOS/Trellis`. This branch also includes [the iOS app and simulator test](../ios/README.md). Use Trellis for Mac 0.2.7 or later to enable the shared workspace.
+Set `TRELLIS_APP` to the executable inside a packaged app to test that build, for example `$PWD/dist/mac-arm64/Trellis.app/Contents/MacOS/Trellis`. This branch also includes [the iOS app and simulator test](../ios/README.md). Use Trellis for Mac 0.3.0 to test all current Companion features.
 
 ## Maintain assets
 

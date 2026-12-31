@@ -2657,5 +2657,6 @@
  "Text fits inside the PDF pages": "النص ضمن حدود صفحات PDF",
  "Text extends beyond the PDF page boundary on pages {0}.": "يتجاوز النص حدود الصفحة في الصفحات {0}.",
  "Check pages {0} manually. Their text could not be measured.": "تحقق من الصفحات {0} يدويًا. تعذر قياس النص فيها.",
- "Trellis checked the text bounds locally on every page. This does not assess visual design.": "تحقق Trellis محليًا من حدود النص في كل صفحة. لا يشمل هذا تقييم التصميم المرئي."
+ "Trellis checked the text bounds locally on every page. This does not assess visual design.": "تحقق Trellis محليًا من حدود النص في كل صفحة. لا يشمل هذا تقييم التصميم المرئي.",
+ "Update Trellis on your Mac to use feedback and round notes.": "حدّث Trellis على جهاز Mac لاستخدام الملاحظات الراجعة وملاحظات الجولات."
 }

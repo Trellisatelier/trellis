@@ -12,6 +12,7 @@ type Props = {
   steps: Step[];
   layout: Weave;
   aspect?: number;
+  workflowLoops: boolean;
   versions: Project['versions'];
   states: Record<string, StepState>;
   save?: (change: Change) => Promise<void>;
@@ -25,13 +26,15 @@ const point = (node: Node): Point => ({ x: node.left, y: node.top });
 const position = (p: Point) => ({ left: `${p.x}%`, top: `${p.y}%` });
 
 /** Preview the same change for a highlighted destination and for the confirmation dialog. */
-function preview(steps: Step[], versions: Project['versions'], from: Step, to: Step, n: number) {
+function preview(steps: Step[], versions: Project['versions'], from: Step, to: Step, n: number, workflowLoops: boolean) {
   const live = to.needs.includes(from.id), pin = to.feedback?.[from.id];
   const loop = pin !== undefined || builtOn(steps, to.id).has(from.id);
   const remove = live || n === -1;
   let change: Change | undefined, error = '', after: Step[] | undefined;
   if (to.kind === 'you' && !live && (!to.goal || versions[to.id]?.length)) {
     error = 'This is a provided input. Drag from it to a step that uses it.';
+  } else if (loop && !workflowLoops) {
+    error = 'Update Trellis on your Mac to use feedback and round notes.';
   } else if (live && to.kind === 'agent' && to.needs.length === 1) {
     error = `Connect another input to ${to.name} before disconnecting this one.`;
   } else {
@@ -45,7 +48,7 @@ function preview(steps: Step[], versions: Project['versions'], from: Step, to: S
 }
 
 /** Both direct manipulation and two-step selection use the same confirmation. */
-export function useConnections({ steps, layout, aspect, versions, states, save, mode }: Props) {
+export function useConnections({ steps, layout, aspect, workflowLoops, versions, states, save, mode }: Props) {
   const [edit, setEdit] = useState<Edit | null>(null);
   const [context, setContext] = useState<(Point & { pairs: Pair[] }) | null>(null);
   const [line, setLine] = useState<(Point & Pair) | null>(null);
@@ -126,8 +129,8 @@ export function useConnections({ steps, layout, aspect, versions, states, save, 
     const from = source && steps.find((s) => s.id === source);
     if (!from) return new Set<string>();
     const latest = versions[from.id]?.length ?? 0;
-    return new Set(steps.filter((to) => to !== from && !preview(steps, versions, from, to, latest).error).map((to) => to.id));
-  }, [steps, versions, source]);
+    return new Set(steps.filter((to) => to !== from && !preview(steps, versions, from, to, latest, workflowLoops).error).map((to) => to.id));
+  }, [steps, versions, source, workflowLoops]);
   const port = (node: Node, step: Step) => save && !mode && steps.some((s) => s.id === step.id) &&
     <button data-port={step.id} className="step-port" style={position(point(node))} title="Drag to another step or click to manage connections" aria-label={`Connect from ${step.name}`} {...handles(step.id)}>
       <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
@@ -163,7 +166,7 @@ export function useConnections({ steps, layout, aspect, versions, states, save, 
         return [{ label: `Disconnect ${label}`, go: () => open({ from, to }, true) }];
       })} />}
     {edit && save && steps.some((s) => s.id === edit.from) &&
-      createPortal(<ConnectionDialog {...{ steps, versions, states, save }} pair={edit} close={() => setEdit(null)} />, document.body)}
+      createPortal(<ConnectionDialog {...{ steps, versions, states, workflowLoops, save }} pair={edit} close={() => setEdit(null)} />, document.body)}
   </>;
   const guide = mode && <ConnectionGuide steps={steps} mode={mode} open={open} />;
   return { port, overlay, source, targets, route, handles, guide };
@@ -190,7 +193,7 @@ function ConnectionGuide({ steps, mode, open }: { steps: Step[]; mode: ConnectMo
   </div>;
 }
 
-function ConnectionDialog({ pair, steps, versions, states, save, close }: Pick<Props, 'steps' | 'versions' | 'states'> & { pair: Edit; save: NonNullable<Props['save']>; close: () => void }) {
+function ConnectionDialog({ pair, steps, versions, states, workflowLoops, save, close }: Pick<Props, 'steps' | 'versions' | 'states' | 'workflowLoops'> & { pair: Edit; save: NonNullable<Props['save']>; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const box = dialog.current!; box.showModal(); return () => box.close(); }, []);
   const connected = (s: Step) => s.needs.includes(pair.from) || s.feedback?.[pair.from] !== undefined;
@@ -201,7 +204,7 @@ function ConnectionDialog({ pair, steps, versions, states, save, close }: Pick<P
   const from = steps.find((s) => s.id === pair.from)!, to = steps.find((s) => s.id === id);
   const history = versions[from.id] ?? [], latest = history.length;
   const n = choice ?? to?.feedback?.[from.id] ?? latest;
-  const { change, error, after, loop, remove, pin } = to ? preview(steps, versions, from, to, n) : {};
+  const { change, error, after, loop, remove, pin } = to ? preview(steps, versions, from, to, n, workflowLoops) : {};
   // Undoing a new link can restore an approved result. Only warn about work
   // that is current now and would be invalidated by this change.
   const affected = after ? redone(steps, after, (x) => states[x] === 'accepted' || states[x] === 'needs-you').map((s) => s.name) : [];
@@ -213,7 +216,7 @@ function ConnectionDialog({ pair, steps, versions, states, save, close }: Pick<P
       <optgroup label="New connections">{steps.filter((s) => s !== from && !connected(s) && (s.kind === 'agent' || s.id === pair.to || (s.goal && !versions[s.id]?.length))).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</optgroup>
       <optgroup label="Existing connections">{steps.filter(connected).map((s) => <option key={s.id} value={s.id}>{s.name}{s.needs.includes(from.id) ? ' ✓' : ' ↶'}</option>)}</optgroup>
     </select>}
-    {!pair.disconnect && loop && to?.kind === 'agent' && <select className="inp" aria-label="Feedback version" disabled={saving} value={n} onChange={(e) => { setFailure(''); setChoice(Number(e.target.value)); }}>
+    {!pair.disconnect && workflowLoops && loop && to?.kind === 'agent' && <select className="inp" aria-label="Feedback version" disabled={saving} value={n} onChange={(e) => { setFailure(''); setChoice(Number(e.target.value)); }}>
       {/* Isolate the date so its first number cannot join the version in RTL text. */}
       {history.toReversed().map((v) => <option key={v.n} value={v.n}>v{v.n} · {`\u2068${new Date(v.at).toLocaleString(dates())}\u2069`}{pin === v.n ? ' ✓' : ''}</option>)}
       <option value={0}>First pass without feedback</option>

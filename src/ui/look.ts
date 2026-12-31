@@ -1,4 +1,6 @@
 // Appearance. A theme is only a background, words, and an accent for dark and for light surfaces.
+import { ios } from './ios.ts';
+
 // Every other color is worked out from these and moved until it can be read.
 type Five = [string, string, string, string, string]; // claude, codex, gemini, you, this computer
 type Theme = { name: string; bg: string; ink: string; dark: string; light: string; /** A light theme has its own agent colors and softer strands. */ own?: Five; faint?: string };
@@ -77,6 +79,8 @@ let sheet: CSSStyleSheet | undefined;
 /** Shows the chosen look. Called before anything is drawn, and again after each choice. */
 export function dress(look = chosen()) {
   const { stage, page, light, dark } = colors(look, look.theme === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'daylight' : 'loom') : look.theme);
+  // Keep status icons legible without overriding the system when the theme follows iOS.
+  void ios?.appearance(look.theme === 'auto' ? 'auto' : light ? 'light' : 'dark').catch(() => {});
   if (!sheet) { sheet = new CSSStyleSheet(); document.adoptedStyleSheets = [sheet]; matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => dress()); }
   sheet.replaceSync(`:root{color-scheme:${light ? 'light' : 'dark'};${vars(stage)};--ui:${fontOf('app', look.app)};--read:${fontOf('font', look.font)};--mono:${fontOf('code', look.code)};--pw:${WIDTH[look.width] ?? '1060px'}}:is(.sheet,.leave){color-scheme:${dark ? 'dark' : 'light'};${vars(page)}}`);
   Object.assign(document.documentElement.dataset, { tone: light ? 'light' : 'dark', strand: look.strand, info: look.info, motion: look.motion, size: look.size });

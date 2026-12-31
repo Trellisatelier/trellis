@@ -2,15 +2,17 @@
 // are mounted, never PDF scripts, links, annotations or form controls.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { getDocument, PDFWorker, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from 'pdfjs-dist';
+import { pinchZoom } from './GraphZoom.tsx';
 import ReaderWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker';
 
 type Paper = { pdf: PDFDocumentProxy; ratio: number };
 type Props = {
   file: Blob; name: string; percent: number; page?: number; jump: number;
+  change: (percent: number) => void;
   onFailure: () => void;
 };
 
-export default function PaperPdf({ file, name, percent, page, jump, onFailure }: Props) {
+export default function PaperPdf({ file, name, percent, change, page, jump, onFailure }: Props) {
   const [paper, setPaper] = useState<Paper>();
   const [width, setWidth] = useState(0);
   const viewport = useRef<HTMLDivElement>(null);
@@ -45,6 +47,19 @@ export default function PaperPdf({ file, name, percent, page, jump, onFailure }:
     measure();
     return () => resize.disconnect();
   }, []);
+  const zoom = useRef(percent);
+  const anchor = useRef<{ x: number; y: number } | null>(null);
+  useLayoutEffect(() => { zoom.current = percent; }, [percent]);
+  useEffect(() => {
+    const box = viewport.current!;
+    if (!navigator.maxTouchPoints) return;
+    return pinchZoom(box, () => zoom.current, (next, center) => {
+      const rect = box.getBoundingClientRect();
+      const scale = rect.width / box.offsetWidth;
+      anchor.current = { x: (center.clientX - rect.left) / scale, y: (center.clientY - rect.top) / scale };
+      change(next);
+    });
+  }, [change]);
   const scaled = Math.round(width * percent / 100);
   useLayoutEffect(() => {
     if (!paper || !scaled) return;
@@ -55,9 +70,12 @@ export default function PaperPdf({ file, name, percent, page, jump, onFailure }:
       box.scrollTo(Math.min((scaled - width) / 2, scaled * 0.05), element.offsetTop);
     } else if (before.width && before.width !== scaled) {
       const factor = scaled / before.width;
-      box.scrollTop = (box.scrollTop + box.clientHeight / 2) * factor - box.clientHeight / 2;
-      box.scrollLeft = (box.scrollLeft + width / 2) * factor - width / 2;
+      const { x, y } = anchor.current ?? { x: width / 2, y: box.clientHeight / 2 };
+      box.scrollTop = (box.scrollTop + y) * factor - y;
+      const margin = Math.max(0, (width - before.width) / 2);
+      box.scrollLeft = (box.scrollLeft + x - margin) * factor - x;
     }
+    anchor.current = null;
     last.current = { width: scaled, jump, page: target };
   }, [paper, scaled, width, page, jump]);
 

@@ -4,6 +4,41 @@ export type GraphPosition = { percent: number; left: number; top: number };
 
 const levels = [25, 33, 50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250];
 const min = levels[0]!, max = levels.at(-1)!;
+const current = (paper: HTMLElement) => Math.round((Number(paper.style.zoom) || 1) * 100);
+
+/** A pinch belongs to the viewer only when both fingers started inside it. Keep one-finger scrolling native. */
+export function pinchZoom(view: HTMLElement, readPercent: () => number, change: (target: number, center: { clientX: number; clientY: number }) => void) {
+  let pinch: { distance: number; percent: number; clientX: number; clientY: number } | undefined;
+  const start = (e: TouchEvent) => {
+    pinch = undefined;
+    if (e.touches.length !== 2) return;
+    const a = e.touches[0]!, b = e.touches[1]!;
+    if (!view.contains(a.target as Node) || !view.contains(b.target as Node)) return;
+    const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (!distance) return;
+    e.preventDefault();
+    pinch = { distance, percent: readPercent(), clientX: (a.clientX + b.clientX) / 2, clientY: (a.clientY + b.clientY) / 2 };
+  };
+  const move = (e: TouchEvent) => {
+    if (!pinch || e.touches.length !== 2) return;
+    e.preventDefault();
+    const a = e.touches[0]!, b = e.touches[1]!;
+    const ratio = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) / pinch.distance;
+    const next = Math.max(Math.min(pinch.percent, min), Math.min(max, Math.round(pinch.percent * ratio)));
+    if (next !== readPercent()) change(next, pinch);
+  };
+  const end = () => { pinch = undefined; };
+  view.addEventListener('touchstart', start, { passive: false });
+  view.addEventListener('touchmove', move, { passive: false });
+  view.addEventListener('touchend', end);
+  view.addEventListener('touchcancel', end);
+  return () => {
+    view.removeEventListener('touchstart', start);
+    view.removeEventListener('touchmove', move);
+    view.removeEventListener('touchend', end);
+    view.removeEventListener('touchcancel', end);
+  };
+}
 
 /** Shared by Weave and the PDF reader. Each viewer owns its scale and scroll position. */
 export function ZoomButtons({ percent, change }: { percent: number; change: (n: number) => void }) {
@@ -26,7 +61,7 @@ export function useGraphZoom(enabled: boolean, position?: React.RefObject<GraphP
   const remember = () => {
     if (!position) return;
     const view = viewport.current!;
-    position.current = { percent: Math.round(Number(canvas.current!.style.zoom) * 100), left: view.scrollLeft, top: view.scrollTop };
+    position.current = { percent: current(canvas.current!), left: view.scrollLeft, top: view.scrollTop };
   };
   const change = (target: number, pointer?: { clientX: number; clientY: number }) => {
     const view = viewport.current!, paper = canvas.current!;
@@ -66,15 +101,17 @@ export function useGraphZoom(enabled: boolean, position?: React.RefObject<GraphP
     const wheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey) || !e.deltaY) return;
       e.preventDefault();
-      const now = Math.round(Number(paper.style.zoom) * 100);
+      const now = current(paper);
       const delta = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
       const next = Math.max(Math.min(now, min), Math.min(max, (now + remainder) * Math.exp(-Math.max(-100, Math.min(100, delta)) / 400)));
       remainder = next - Math.round(next);
       if (Math.round(next) !== now) change(Math.round(next), e);
     };
+    const stopPinch = navigator.maxTouchPoints ? pinchZoom(view, () => current(paper), change) : undefined;
     view.addEventListener('wheel', wheel, { passive: false });
     view.addEventListener('scroll', remember);
     return () => {
+      stopPinch?.();
       view.removeEventListener('wheel', wheel);
       view.removeEventListener('scroll', remember);
     };

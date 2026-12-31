@@ -4,6 +4,8 @@
 
 # Trellis
 
+**[Trellis Companion for iPhone and iPad](ios/README.md)** · Development build 1.1.0 (8) for Mac 0.3.0 · [Mac source](https://github.com/Trellisatelier/trellis/tree/main)
+
 **An atelier of AI agents**
 
 Plan a project, assign work to different models, and decide which results need your approval.

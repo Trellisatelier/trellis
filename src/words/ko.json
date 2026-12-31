@@ -2657,5 +2657,6 @@
  "Text fits inside the PDF pages": "텍스트가 PDF 페이지 안에 들어갑니다",
  "Text extends beyond the PDF page boundary on pages {0}.": "PDF의 {0}페이지에서 텍스트가 페이지 경계를 벗어납니다.",
  "Check pages {0} manually. Their text could not be measured.": "{0}페이지를 직접 확인하세요. 텍스트 범위를 측정할 수 없습니다.",
- "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis가 모든 페이지의 텍스트 범위를 로컬에서 확인했습니다. 시각적 디자인은 평가하지 않습니다."
+ "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis가 모든 페이지의 텍스트 범위를 로컬에서 확인했습니다. 시각적 디자인은 평가하지 않습니다.",
+ "Update Trellis on your Mac to use feedback and round notes.": "피드백과 라운드 메모를 사용하려면 Mac에서 Trellis를 업데이트하세요."
 }

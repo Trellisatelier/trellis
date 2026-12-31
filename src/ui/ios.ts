@@ -1,3 +1,13 @@
+import { compareSemver, parseStableSemver } from '../shared/updates.ts';
+
+// The released 0.2.8 and 0.3.0 hosts support round notes but predate the
+// capability flag. Respect an explicit false from a host that supplies it.
+export async function supportsRounds(flag: boolean | undefined, info: () => Promise<{ currentVersion: string }>) {
+  if (flag !== undefined) return flag;
+  const version = await info().then((v) => parseStableSemver(v.currentVersion), () => null);
+  return !!version && compareSemver(version, [0, 2, 8]) >= 0;
+}
+
 // The installed app bundles this same renderer. Native code owns its paired connection.
 type Handler = { postMessage(message: Record<string, string>): Promise<string> };
 type Host = Window & { webkit?: { messageHandlers?: { trellisIOS?: Handler } } };
@@ -18,6 +28,7 @@ export const ios = handler && {
   dictate: (token: string) => handler.postMessage({ action: 'dictate', token }),
   cancelDictation: (token: string) => handler.postMessage({ action: 'cancelDictation', token }),
   opened: () => handler.postMessage({ action: 'opened' }),
+  appearance: (scheme: 'light' | 'dark' | 'auto') => handler.postMessage({ action: 'appearance', scheme }),
   connection: () => handler.postMessage({ action: 'connection' }),
   companionVersion: () => handler.postMessage({ action: 'companionVersion' }),
   openAppStore: () => handler.postMessage({ action: 'openAppStore' }),

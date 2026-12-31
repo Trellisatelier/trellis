@@ -2657,5 +2657,6 @@
  "Text fits inside the PDF pages": "Văn bản nằm trong phạm vi trang PDF",
  "Text extends beyond the PDF page boundary on pages {0}.": "Văn bản vượt ra ngoài ranh giới trang PDF ở các trang {0}.",
  "Check pages {0} manually. Their text could not be measured.": "Hãy kiểm tra thủ công các trang {0}. Không thể đo phạm vi văn bản trên các trang này.",
- "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis đã kiểm tra phạm vi văn bản trên từng trang ngay trên máy. Bước này không đánh giá thiết kế trực quan."
+ "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis đã kiểm tra phạm vi văn bản trên từng trang ngay trên máy. Bước này không đánh giá thiết kế trực quan.",
+ "Update Trellis on your Mac to use feedback and round notes.": "Cập nhật Trellis trên máy Mac để sử dụng phản hồi và ghi chú từng vòng."
 }

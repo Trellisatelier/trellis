@@ -15,3 +15,7 @@ if [ ! -x "$NODE_BINARY" ] || [ ! -d node_modules/vite ]; then
   exit 1
 fi
 "$NODE_BINARY" ios/bundle.mjs
+
+case "${CONFIGURATION:-}:${PLATFORM_NAME:-}:${OTHER_SWIFT_FLAGS:-}" in
+  Debug:iphonesimulator:*TRELLIS_TEST*) cp test/ios/pdf-smoke.js "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/Web/" ;;
+esac

@@ -82,16 +82,28 @@ test('mobile navigation keeps drafts and fits long names in Settings, menus and 
     await phone.type('#chat', 'Just for this project');
     await phone.run("document.querySelector('.switcher').click()");
     await phone.until("document.querySelector('.menu')");
-    for (const [width, height, zoom] of [[768, 800, 1], [375, 667, 1.25], [320, 300, 1.25]] as const) {
-      await phone.run(`document.documentElement.style.zoom = '${zoom}'; document.documentElement.style.setProperty('--zoom', '${zoom}')`);
+    // Supply the system insets that the browser test window lacks, including a landscape cutout.
+    for (const [width, height, zoom, top, bottom, side] of [[768, 800, 1, 24, 20, 0], [375, 667, 1.25, 54, 34, 0], [844, 390, 1, 0, 21, 59], [320, 300, 1.25, 0, 0, 0]] as const) {
+      await phone.run(`
+        const root = document.documentElement.style;
+        root.zoom = '${zoom}'; root.setProperty('--zoom', '${zoom}');
+        root.setProperty('--safe-top', '${top / zoom}px'); root.setProperty('--safe-bottom', '${bottom / zoom}px');
+        root.setProperty('--safe-left', '${side / zoom}px'); root.setProperty('--safe-right', '${side / zoom}px');
+      `);
       await phone.resize(width, height);
       await phone.settle();
       assert.ok(await phone.run(`
+        const app = document.querySelector('.app').getBoundingClientRect();
+        const header = document.querySelector('.top').getBoundingClientRect();
+        // On a browser phone the composer scrolls inside the overview. Check its visible viewport.
+        const content = document.querySelector('.phone-overview, .foot').getBoundingClientRect();
         const menu = document.querySelector('.menu');
         const r = menu.getBoundingClientRect();
-        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+        return app.top === 0 && Math.abs(app.bottom - innerHeight) < 1 &&
+          header.top >= ${top} - 1 && content.bottom <= innerHeight - ${bottom} + 1 &&
+          r.left >= ${side} && r.right <= innerWidth - ${side} && r.top >= ${top} && r.bottom <= innerHeight - ${bottom} &&
           menu.scrollWidth <= menu.clientWidth && menu.clientHeight > 0;
-      `), `Project menu at ${width}×${height} with ${zoom}x text`);
+      `), `Full screen and safe controls at ${width}×${height} with ${zoom}x text`);
     }
     await phone.click('ProjectXXX');
     await phone.until("document.querySelector('.switcher span')?.innerText.startsWith('ProjectXXX')");

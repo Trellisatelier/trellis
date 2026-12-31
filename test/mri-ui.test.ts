@@ -371,8 +371,14 @@ test('PDF text can be selected and revised directly on a zoomed draft', { timeou
   const w = await launch({ ...fakes({ turns: [{ write: { 'Draft.tex': edited } }] }).env, TRELLIS_DATA: data });
   try {
     await w.project();
+    await w.enableTouch();
     await w.click('Open Draft');
     await w.until("document.querySelector('.pdf-text span') && document.querySelector('.pdf-page canvas')");
+    await w.pinch('.pdf-scroll', 100, 150);
+    await w.until("document.querySelector('.pdf-zoom .zoom-level')?.innerText === '150%'");
+    assert.equal(await w.run('return visualViewport.scale'), 1);
+    await w.run("document.querySelector('.pdf-zoom .zoom-level').click()");
+    await w.until("document.querySelector('.pdf-zoom .zoom-level')?.innerText === '100%'");
     await w.click('Zoom in');
     await w.settle();
     await w.run("const s = [...document.querySelectorAll('.pdf-text span')].find(el=>el.textContent.includes('proposed study'));s.id='passage';s.scrollIntoView({block:'center'})");

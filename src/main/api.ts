@@ -144,12 +144,12 @@ export function answer(window: () => BrowserWindow | undefined) {
       once('history', !note, note, 0); once('files', true, '', 0);
       const canWrite = (() => { try { mkdirSync(app.getPath('userData'), { recursive: true }); accessSync(app.getPath('userData'), constants.W_OK); return true; } catch { return false; } })();
       once('computer', canWrite, canWrite ? '' : 'Trellis cannot save its settings on this computer.', 0);
-      if (me.away && known.length) { for (const p of ['claude', 'codex'] as const) { const i = known.find((a) => a.provider === p)!; once(p, i.ok, i.note, 0, true); } once('limits', true, '', 0); return { view, agents: known, lost }; } // this computer looked already
+      if (me.away && known.length) { for (const p of ['claude', 'codex'] as const) { const i = known.find((a) => a.provider === p)!; once(p, i.ok, i.note, 0, true); } once('limits', true, '', 0); return { view, agents: known, lost, workflowLoops: true }; } // this computer looked already
       const held = Promise.all([claude, codex].filter((a) => !a.off?.()).map((a) => a.limits())).then((x) => x.every(Boolean), () => false).then((ok) => once('limits', ok, ok ? '' : 'The installed Claude Code or Codex cannot be held to its limits. Updating both may help.', 0));
       const more = [await accounts.info('gemini'), ...await others()], enough = more.some((a) => a.ok); // with another service, a program that is missing does not stop the opening
       known = [...await Promise.all((['claude', 'codex'] as const).map((p) => accounts.info(p).then((i): AgentInfo => once(p, i.ok, i.note, i, i.at === 'off' || enough)))), ...more];
       await held; void openRest();
-      return { view, agents: known, lost };
+      return { view, agents: known, lost, workflowLoops: true };
     },
     async agents() { return everyone(); },
     async connect(p, how) { if (how === 'computer') await accounts.useComputer(named(p)); else await accounts.signIn(named(p)); const all = await everyone(); runner.resume(); return all; },

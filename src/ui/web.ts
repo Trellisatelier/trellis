@@ -1,5 +1,5 @@
 // Trellis in the browser of another device. It asks the computer where Trellis runs for everything, as the window there does.
-import { ios } from './ios.ts';
+import { ios, supportsRounds } from './ios.ts';
 import type { Bridge } from '../main/preload.ts';
 
 const LOST = 'The computer where Trellis runs cannot be reached. It has to be awake, with Trellis open.';
@@ -55,6 +55,11 @@ export function web(): Bridge {
     es.onerror = () => { document.body.append(note); slow ??= window.setTimeout(() => { note.hidden = false; }, 2500); if (es.readyState === EventSource.CLOSED) setTimeout(() => void fetch('/me').then((r) => (r.status === 401 || r.status === 403 ? location.reload() : connect()), connect), 2000); };
   };
   const own: Partial<Bridge> = {
+    async start() {
+      const result = await call('start');
+      if (ios) result.workflowLoops = await supportsRounds(result.workflowLoops, () => call('updateInfo'));
+      return result;
+    },
     onReady: hear('ready'), onChange: hear('changed'), onAll: hear('all'), onTalk: hear('talk'), onSigning: hear('signing'), onDevices: hear('devices'),
     pickFiles: () => pick(true), async addFiles() { const f = await pick(true); return f.length ? await call('addFiles', f) : []; },
     async give(id, text) { if (text !== null) return call('give', id, text); const [f] = await pick(false); if (f) await call('give', id, null, f); },

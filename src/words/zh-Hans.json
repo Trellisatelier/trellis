@@ -2657,5 +2657,6 @@
  "Text fits inside the PDF pages": "文字位于 PDF 页面范围内",
  "Text extends beyond the PDF page boundary on pages {0}.": "第 {0} 页的文字超出了 PDF 页面边界。",
  "Check pages {0} manually. Their text could not be measured.": "请手动检查第 {0} 页。无法测量这些页面的文字范围。",
- "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis 已在本地检查每页的文字边界。这项检查不评估视觉设计。"
+ "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis 已在本地检查每页的文字边界。这项检查不评估视觉设计。",
+ "Update Trellis on your Mac to use feedback and round notes.": "请更新 Mac 上的 Trellis，以使用反馈和轮次笔记。"
 }

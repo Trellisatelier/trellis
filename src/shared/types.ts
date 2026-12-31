@@ -385,7 +385,8 @@ export const PARTS = ['folder', 'claude', 'files', 'codex', 'history', 'limits',
 export type Part = (typeof PARTS)[number];
 export type Ready = { part: Part; ok: boolean; note: string; /** You chose this, so the app opens without asking. */ chosen?: boolean };
 
-export type Start = { view: ProjectView | null; agents: AgentInfo[]; /** The last project's folder, if it is no longer there. */ lost: string | null };
+// An installed companion can be newer than its Mac host.
+export type Start = { workflowLoops?: boolean; view: ProjectView | null; agents: AgentInfo[]; /** The last project's folder, if it is no longer there. */ lost: string | null };
 
 export type DeviceRoute = 'network' | 'tailscale';
 export type DeviceKind = 'phone' | 'tablet' | 'computer';

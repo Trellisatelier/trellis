@@ -2657,5 +2657,6 @@
  "Text fits inside the PDF pages": "テキストが PDF の各ページ内に収まっている",
  "Text extends beyond the PDF page boundary on pages {0}.": "PDF の {0} ページでテキストがページ外にはみ出しています。",
  "Check pages {0} manually. Their text could not be measured.": "{0} ページを手動で確認してください。テキストの範囲を測定できませんでした。",
- "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis は各ページのテキスト範囲をローカルで確認しました。視覚的なデザインは評価していません。"
+ "Trellis checked the text bounds locally on every page. This does not assess visual design.": "Trellis は各ページのテキスト範囲をローカルで確認しました。視覚的なデザインは評価していません。",
+ "Update Trellis on your Mac to use feedback and round notes.": "フィードバックとラウンドのメモを使うには、Mac の Trellis をアップデートしてください。"
 }

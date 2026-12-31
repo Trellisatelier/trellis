@@ -7,11 +7,15 @@ struct Workspace: View {
     let id: UUID
     @State private var tools = FileTools()
     @State private var voice = VoiceInput()
+    @State private var appearance: ColorScheme?
     @Environment(\.scenePhase) private var scene
     @State private var slow = false
 
     var body: some View {
-        Renderer(session: session, id: id, tools: tools, voice: voice)
+        Renderer(session: session, id: id, tools: tools, voice: voice, appearance: $appearance)
+            // Let the workspace paint behind the system bars. SwiftUI still handles the keyboard.
+            .ignoresSafeArea(.container)
+            .preferredColorScheme(session.phase == .online ? appearance : nil)
             .sheet(isPresented: $voice.presented, onDismiss: { if !voice.presented { voice.dismiss() } }) {
                 DictationSheet(voice: voice).presentationDetents([.medium, .large])
             }
@@ -118,6 +122,7 @@ private struct Renderer: UIViewRepresentable {
     let id: UUID
     let tools: FileTools
     let voice: VoiceInput
+    @Binding var appearance: ColorScheme?
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -210,7 +215,34 @@ private struct Renderer: UIViewRepresentable {
                     guard session.renderer == id, session.phase == .online else { return ("", nil) }
                     return (words, nil)
                 case "cancelDictation": owner.voice.cancel(body["token"] ?? "")
-                case "opened": owner.tools.opened = true
+                case "opened":
+                    owner.tools.opened = true
+                    #if DEBUG && TRELLIS_TEST && targetEnvironment(simulator)
+                    if ProcessInfo.processInfo.environment["TRELLIS_TEST_PDF"] == "1",
+                       let web = message.webView,
+                       let url = Bundle.main.url(forResource: "pdf-smoke", withExtension: "js", subdirectory: "Web") {
+                        Task {
+                            let output = FileManager.default.temporaryDirectory.appending(path: "pdf-smoke.txt")
+                            do {
+                                let script = try String(contentsOf: url, encoding: .utf8)
+                                web.callAsyncJavaScript(script, arguments: [:], in: nil, in: .page) { result in
+                                    let status: String
+                                    switch result {
+                                    case .success(let value): status = value as? String ?? "No result"
+                                    case .failure(let error): status = error.localizedDescription
+                                    }
+                                    try? status.write(to: output, atomically: true, encoding: .utf8)
+                                }
+                            } catch { try? error.localizedDescription.write(to: output, atomically: true, encoding: .utf8) }
+                        }
+                    }
+                    #endif
+                case "appearance":
+                    switch body["scheme"] {
+                    case "light": owner.appearance = .light
+                    case "dark": owner.appearance = .dark
+                    default: owner.appearance = nil
+                    }
                 case "connection": session.showConnection = true
                 case "companionVersion": return (CompanionUpdates.installed, nil)
                 case "openAppStore": try await visit(CompanionUpdates.appStore)

@@ -23,7 +23,7 @@ The browser supports file uploads and draft review. Manage sign-ins, service key
 
 Look for [Trellis Companion on the App Store](https://apps.apple.com/app/id6852337401). If the app is unavailable, use the browser steps above.
 
-**Trellis Companion 1.0** requires Trellis for Mac 0.2.7 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
+**Trellis Companion 1.1.0 (development)** targets Trellis for Mac 0.3.0. Shared workspaces require Mac 0.2.7 or later and feedback requires 0.2.8 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
 
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
 2. In Trellis Companion on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.
@@ -75,16 +75,6 @@ trellis://join#v=1&pin=<sha256>&code=<one-use-code>&until=<unix-ms>&at=https%3A%
 - HTTP 201 returns `{version,id,name,token,routes}`. Save the opaque token and pin in Keychain and keep the routes for reconnect. Only the hash of the secret is persisted by Trellis. If the response was lost, inspect Devices and remove the incomplete pairing before starting again.
 
 Use `Authorization: Bearer <token>` after pairing. Native calls never carry cookies or an Origin header. Use `Content-Type: application/json` for every POST except the binary upload described below. `GET /v1/me` returns the current `{version,features,id,name,routes}` for a paired client. Refresh cached routes on reconnect, retaining the verified pin.
-
-### Shared iOS workspace
-
-The bundled web UI requires `web-ui-v1` in the `features` array of `GET /v1/me`. Keep the pairing when this feature is missing and prompt for a Mac update. Use the same native authorization, TLS pin and `X-Trellis-Page` header for all three routes.
-
-- Open `GET /v1/web/events` and wait for `hello`. The stream sends the browser’s full `ready`, `changed`, `all` and `talk` events, plus `access` on revocation.
-- Send a JSON argument array to `POST /v1/web/api/<method>`. This uses the browser’s remote permissions and response format, including `$bytes` for binary values.
-- Send an attachment to `POST /v1/web/file` as `application/octet-stream` with the percent-encoded filename in `X-Name`. The Mac accepts up to 50 MB and returns a reference for the current page.
-
-The shared workspace and original companion have separate project sessions even if they supply the same page ID. The remaining endpoints describe the original companion.
 
 ### Shared iOS workspace
 

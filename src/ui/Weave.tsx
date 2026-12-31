@@ -30,6 +30,7 @@ type Props = {
   band?: boolean;
   onOpen?: (id: string) => void;
   /** Where the person put the steps. */ places?: Places | undefined;
+  workflowLoops?: boolean;
   graphPosition?: React.RefObject<GraphPosition | null>;
   connectMode?: ConnectMode;
   onConnect?: (change: Change) => Promise<void>;
@@ -46,7 +47,7 @@ const spot = (x: number, y: number) => ({ x: Math.min(0.97, Math.max(0.03, x)), 
 /** You added it, and there are steps, but none of them opens it. */
 const unused = (steps: Step[], s: Step) => s.kind === 'you' && s.id !== 'question' && steps.some((x) => x.kind === 'agent') && !steps.some((x) => x.needs.includes(s.id));
 
-export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, onConnect, graphPosition, connectMode, menu }: Props) {
+export function Weave({ steps: after, before, states: known, outside = {}, queued = [], decided = [], busy = {}, offers = {}, versions, attempts, tries, ripple, selected, band, onOpen, places, onMove, onConnect, workflowLoops = true, graphPosition, connectMode, menu }: Props) {
   const [asked, setAsked] = useState<{ x: number; y: number; id: string | null; items: Entry[] } | null>(null), shut = useCallback(() => setAsked(null), []);
   const [focusId, setFocusId] = useState<string | null>(null);
   const [trial, setTrial] = useState<Places | null>(null), drag = useRef<{ x: number; y: number; from: Places; wide: number; tall: number; to?: Places } | null>(null), dragged = useRef(false), wvRef = useRef<HTMLDivElement>(null), kept = trial ?? places;
@@ -86,7 +87,7 @@ export function Weave({ steps: after, before, states: known, outside = {}, queue
 
   const zoom = useGraphZoom(zoomable, graphPosition);
   const editable = !band && !!onConnect && after.length > 1;
-  const links = useConnections({ steps: after, layout: w, aspect, states, versions: versions ?? {}, save: editable ? onConnect : undefined, mode: connectMode });
+  const links = useConnections({ steps: after, layout: w, aspect, workflowLoops, states, versions: versions ?? {}, save: editable ? onConnect : undefined, mode: connectMode });
 
   // Highlight focused, hovered, or selected path while gently de-emphasizing unrelated strands/nodes.
   const activeId = links.source || connectMode ? null : focusId ?? selected;
