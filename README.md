@@ -4,7 +4,7 @@
 
 # Trellis
 
-**[Trellis Companion for iPhone and iPad](ios/README.md)** · Development build 1.1.0 (8) for Mac 0.3.0 · [Mac source](https://github.com/Trellisatelier/trellis/tree/main)
+**[Trellis Companion for iPhone and iPad](ios/README.md)** · Version 1.3.0 (8) for Mac 0.3.0 · [Mac source](https://github.com/Trellisatelier/trellis/tree/main)
 
 **An atelier of AI agents**
 

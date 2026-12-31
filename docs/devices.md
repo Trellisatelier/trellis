@@ -23,7 +23,7 @@ The browser supports file uploads and draft review. Manage sign-ins, service key
 
 Look for [Trellis Companion on the App Store](https://apps.apple.com/app/id6852337401). If the app is unavailable, use the browser steps above.
 
-**Trellis Companion 1.1.0 (development)** targets Trellis for Mac 0.3.0. Shared workspaces require Mac 0.2.7 or later and feedback requires 0.2.8 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
+**Trellis Companion 1.3.0** targets Trellis for Mac 0.3.0. Shared workspaces require Mac 0.2.7 or later and feedback requires 0.2.8 or later. If the app prompts you to update the Mac, install the update, reopen Trellis and tap **Try again**. Your existing pairing is saved.
 
 1. On the Mac, select **iOS app (preview)**. One invitation includes the available local and Tailscale routes.
 2. In Trellis Companion on the iPhone or iPad, choose **Scan QR code**. To pair without the camera, select **Copy the link** on the Mac and use **Paste** in the app. You only need one method.

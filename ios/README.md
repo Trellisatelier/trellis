@@ -1,6 +1,6 @@
 # Trellis Companion for iPhone and iPad
 
-**Companion 1.1.0, development build 8** bundles the Trellis 0.3.0 workspace for iPhone and iPad. Use the [0.3.0 Mac release](https://github.com/Trellisatelier/trellis/releases/tag/v0.3.0) for the full workflow. Older hosts with shared workspace support can pair, but newer actions may be unavailable.
+**Companion 1.3.0, build 8** bundles the Trellis 0.3.0 workspace for iPhone and iPad. Use the [0.3.0 Mac release](https://github.com/Trellisatelier/trellis/releases/tag/v0.3.0) for the full workflow. Older hosts with shared workspace support can pair, but newer actions may be unavailable.
 
 Check out `ios-development-0.3.0` for this Xcode project and its Swift tests. The `main` branch maintains the Mac app and pairing service. When bringing later Mac changes into this branch, preserve the native client and simulator tests.
 
