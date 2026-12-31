@@ -86,16 +86,6 @@ The bundled web UI requires `web-ui-v1` in the `features` array of `GET /v1/me`.
 
 The shared workspace and original companion have separate project sessions even if they supply the same page ID. The remaining endpoints describe the original companion.
 
-### Shared iOS workspace
-
-The bundled web UI requires `web-ui-v1` in the `features` array of `GET /v1/me`. Keep the pairing when this feature is missing and prompt for a Mac update. Use the same native authorization, TLS pin and `X-Trellis-Page` header for all three routes.
-
-- Open `GET /v1/web/events` and wait for `hello`. The stream sends the browser’s full `ready`, `changed`, `all` and `talk` events, plus `access` on revocation.
-- Send a JSON argument array to `POST /v1/web/api/<method>`. This uses the browser’s remote permissions and response format, including `$bytes` for binary values.
-- Send an attachment to `POST /v1/web/file` as `application/octet-stream` with the percent-encoded filename in `X-Name`. The Mac accepts up to 50 MB and returns a reference for the current page.
-
-The shared workspace and original companion have separate project sessions even if they supply the same page ID. The remaining endpoints describe the original companion.
-
 ### Open a session and use a project
 
 Generate a random page identifier per scene, such as a UUID. Supply it in `X-Trellis-Page` for the stream and commands. Open `GET /v1/events` and wait for the SSE event `hello` with a boolean `fresh` field before issuing commands. The page owns the current project independently of other windows.
@@ -149,4 +139,4 @@ For a saved version with a separate `text` digest, use it to verify the extracte
 
 ### Verification
 
-Run `npm run build`, then `node --test test/devices.test.ts test/companion.test.ts` on macOS. These tests exercise the service and the Mac app with temporary projects and a loopback listener. Set `TRELLIS_APP` to the packaged Trellis executable to test that build. This branch includes the [Swift client](../ios/README.md) and its `npm run test:ios` interoperability test.
+Run `npm run build`, then `node --test test/devices.test.ts test/companion.test.ts` on macOS. These tests exercise the service and the Mac app with temporary projects and a loopback listener. Set `TRELLIS_APP` to the packaged Trellis executable to test that build. The [Companion branch](https://github.com/Trellisatelier/trellis/tree/ios-development-0.3.0/ios) contains the native Swift client, simulator instructions and `npm run test:ios` interoperability test.

@@ -4,3 +4,7 @@ dist/
 vendor/
 .DS_Store
 *.log
+# Local Xcode files can remain when switching from Companion development.
+/ios/DerivedData/
+/ios/**/xcuserdata/
+/ios/**/*.xcuserstate

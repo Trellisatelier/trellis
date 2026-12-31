@@ -170,6 +170,8 @@ New steps have no fixed time limit by default. Set a per-try limit in **Edit ste
 
 ## Development
 
+The Mac app and device service live on `main`. For the native iPhone and iPad app, see the [Companion development branch](https://github.com/Trellisatelier/trellis/tree/ios-development-0.3.0/ios).
+
 Trellis uses TypeScript, Electron, and React. See [Building and releasing](docs/building.md) for the Node.js 24 setup, local packaging, optional Tailscale helper, tests, and signed distribution. Report bugs or request features in [Issues](https://github.com/Trellisatelier/trellis/issues).
 
 ## License

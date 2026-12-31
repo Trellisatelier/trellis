@@ -19,7 +19,6 @@
     "test": "node --test --test-concurrency=4 'test/*.test.ts'",
     "verify": "npm run types && npm run build && npm test",
     "verify:app": "npm run app && codesign --verify --deep --strict dist/mac-arm64/Trellis.app && TRELLIS_APP=\"$PWD/dist/mac-arm64/Trellis.app/Contents/MacOS/Trellis\" node --test --test-name-pattern='template preview explains|unavailable evidence|Evidence highlights the right|one connected company|numbered references|History compares and saves' test/app.test.ts test/mri-ui.test.ts",
-    "test:ios": "node --test test/ios/interop.ts",
     "test:live": "TRELLIS_LIVE=1 node --test 'test/live/*.test.ts'"
   },
   "devDependencies": {
